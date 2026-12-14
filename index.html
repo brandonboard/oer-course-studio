@@ -13,7 +13,16 @@
   <script src="assets/curriculum-engine.js"></script>
   <script src="assets/studio-store.js"></script>
   <script src="assets/studio-shell.js"></script>
-  <style>html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }</style>
+  <style>
+    html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+    @keyframes shimmerProgress {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(250%); }
+    }
+    .animate-shimmer-bar {
+      animation: shimmerProgress 1.5s infinite ease-in-out;
+    }
+  </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
   <div id="root"></div>
@@ -50,9 +59,147 @@
       { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" }
     ];
 
+    const OPEN_PEDAGOGY_AGENCY_DEFAULT =
+      "Student Agency & Licensing Policy: You retain full copyright over your work. If you choose to share your artifact publicly in our course OER companion guide, you may select your preferred Creative Commons license (such as CC BY 4.0 or CC BY-NC-SA 4.0) and attribution name (real name or pseudonym). An equivalent private submission option is always available with zero impact on your grade.";
+
+    // Reusable Animated AI Progress Banner Component
+    function AiProgressBanner({ title, steps, activeStepIndex }) {
+      const pct = Math.min(95, Math.round(((activeStepIndex + 0.65) / Math.max(1, steps.length)) * 100));
+      return (
+        <div className="bg-indigo-950 text-white rounded-xl p-4 shadow-lg border border-indigo-700/80 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <svg className="animate-spin h-4 w-4 text-indigo-300 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span className="text-xs font-bold tracking-wide text-indigo-100">{title}</span>
+            </div>
+            <span className="text-[11px] font-mono font-bold text-indigo-300">{pct}%</span>
+          </div>
+
+          <div className="w-full h-2 bg-indigo-900 rounded-full overflow-hidden relative">
+            <div
+              className="h-full bg-gradient-to-r from-indigo-400 via-sky-400 to-emerald-400 transition-all duration-500 rounded-full"
+              style={{ width: pct + "%" }}
+            />
+            <div className="absolute inset-0 w-1/3 bg-white/25 animate-shimmer-bar rounded-full" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+            {steps.map((stepLabel, idx) => {
+              const done = idx < activeStepIndex;
+              const active = idx === activeStepIndex;
+              return (
+                <div
+                  key={idx}
+                  className={
+                    "px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 transition-all " +
+                    (done
+                      ? "bg-emerald-950/60 border-emerald-600/50 text-emerald-200"
+                      : active
+                      ? "bg-indigo-800/80 border-indigo-400 text-white font-semibold shadow-sm"
+                      : "bg-indigo-900/30 border-indigo-800/40 text-indigo-400")
+                  }
+                >
+                  <span>{done ? "✓" : active ? "●" : "○"}</span>
+                  <span className="truncate">{stepLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // Safe wrappers around IAIEngine functions so errors never trap modals or UI
+    function safeComputeLayout(nodes, edges, viewportWidth = 820) {
+      try {
+        if (typeof E.computeAcyclicLayout === "function") {
+          const res = E.computeAcyclicLayout(nodes, edges, viewportWidth);
+          if (res && Array.isArray(res.nodes) && res.nodes.length) return res;
+        }
+      } catch (err) {
+        console.warn("computeAcyclicLayout fallback:", err);
+      }
+      const cols = Math.max(2, Math.floor((viewportWidth - 40) / 245));
+      const laidOut = (nodes || []).map((n, idx) => {
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
+        return {
+          ...n,
+          x: 24 + col * 240,
+          y: 24 + row * 124,
+          height: 92,
+          band: row,
+          isReversedRow: false
+        };
+      });
+      return { nodes: laidOut, edges: edges || [] };
+    }
+
+    function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, targetCount, modality, aiAuditMap) {
+      try {
+        if (typeof E.buildDeterministicModulePlan === "function") {
+          const plan = E.buildDeterministicModulePlan(courseCode, courseTitle, graph, oerSources, targetCount, modality, aiAuditMap);
+          if (plan && Array.isArray(plan.modules) && plan.modules.length) return plan;
+        }
+      } catch (err) {
+        console.warn("buildDeterministicModulePlan fallback:", err);
+      }
+      const nodes = graph?.nodes || [];
+      const count = Math.max(1, targetCount || 16);
+      const oerLabel = oerSources?.[0]?.title ? oerSources[0].title + " — Aligned Section" : "Aligned OER Chapter & Study Guide";
+      const modules = [];
+      for (let i = 0; i < count; i++) {
+        const mapped = nodes.length
+          ? [nodes[i % nodes.length]]
+          : [];
+        const focusNode = mapped[0];
+        modules.push({
+          moduleNumber: i + 1,
+          title: focusNode ? focusNode.label : "Module " + (i + 1) + " Core Concepts",
+          pacing: "Week " + (i + 1),
+          conceptIds: mapped.map((n) => n.id),
+          oerReadings: [oerLabel],
+          activeLearning:
+            modality === "Online Asynchronous"
+              ? "Structured asynchronous inquiry discussion and applied problem-solving workshop on " + (focusNode?.label || "module concepts") + "."
+              : "Collaborative problem-solving seminar and guided practice workshop on " + (focusNode?.label || "module concepts") + ".",
+          formativeCheck: "Low-stakes concept check quiz and reflection ticket aligned to " + (focusNode?.label || "Module " + (i + 1)) + "."
+        });
+      }
+      return { courseCode, courseTitle, modality, modules };
+    }
+
+    function buildDefaultRenewableAssignment(targetNode, oerSources = []) {
+      const label = targetNode?.label || "Core Concept";
+      const desc = targetNode?.description || label;
+      const oerTitle = oerSources?.[0]?.title || "our course OER text";
+      return {
+        enabled: true,
+        artifactType: "Student-Authored Worked Example & OER Companion Section",
+        prompt:
+          "Create an openly licensed study resource explaining \"" + label + "\" for incoming students next semester. Include: (1) a plain-language concept summary connecting to " +
+          oerTitle + ", (2) one original real-world or Illinois-based worked example demonstrating \"" + desc + "\", and (3) two self-check questions with annotated solutions.",
+        publicValue: "Peer-reviewed submissions will be compiled into the course's open OER Study Companion for future cohorts.",
+        studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT
+      };
+    }
+
     function createDefaultAssessment(courseCode, targetNode, oerSources = []) {
-      if (typeof E.buildDeterministicAssessment === "function") {
-        return E.buildDeterministicAssessment(courseCode, targetNode, oerSources);
+      try {
+        if (typeof E.buildDeterministicAssessment === "function") {
+          const base = E.buildDeterministicAssessment(courseCode, targetNode, oerSources);
+          if (base && base.quiz) {
+            return {
+              ...base,
+              renewableAssignment: base.renewableAssignment || buildDefaultRenewableAssignment(targetNode, oerSources)
+            };
+          }
+        }
+      } catch (err) {
+        console.warn("buildDeterministicAssessment fallback:", err);
       }
       const label = targetNode?.label || "Core Concept";
       const desc = targetNode?.description || label;
@@ -99,11 +246,31 @@
             "Tabulate observations and explain how the results demonstrate " + label + "."
           ]
         },
+        renewableAssignment: buildDefaultRenewableAssignment(targetNode, oerSources),
         rubric: [
           { criterion: "Conceptual Accuracy", exemplary: "Applies concepts accurately with zero errors.", proficient: "Applies concepts with minor errors.", developing: "Partial understanding with conceptual gaps." },
           { criterion: "Evidence & Reasoning", exemplary: "Supports conclusions with complete quantitative/textual evidence.", proficient: "Supports conclusions with adequate evidence.", developing: "Limited supporting evidence." }
         ]
       };
+    }
+
+    function applyOpenPedagogyToModules(modules, enabled, oerSources = []) {
+      const oerName = oerSources?.[0]?.title || "aligned OER chapter";
+      const marker = "[Open Pedagogy]";
+      return (modules || []).map((m) => {
+        const baseActivity = String(m.activeLearning || "").replace(/\s*\[Open Pedagogy\][\s\S]*$/, "").trim();
+        if (!enabled) {
+          return { ...m, activeLearning: baseActivity };
+        }
+        const opSuffix =
+          " " + marker + " Collaborative Social Annotation (Hypothes.is / Perusall) on " +
+          ((m.oerReadings && m.oerReadings[0]) || oerName) +
+          " + Student-Authored Quiz Item: each student drafts 1 multiple-choice question with rationale for the shared cohort bank.";
+        return {
+          ...m,
+          activeLearning: (baseActivity ? baseActivity : "Guided inquiry seminar.") + opSuffix
+        };
+      });
     }
 
     function inferBloomFromText(text) {
@@ -254,6 +421,11 @@
       // Single-page active tab: "modules" | "graph" | "oer" | "assessments" | "export"
       const [activeTab, setActiveTab] = useState("modules");
 
+      // Open Pedagogy Mode state
+      const [openPedagogyMode, setOpenPedagogyMode] = useState(() => {
+        try { return localStorage.getItem("iai_open_pedagogy_mode") === "true"; } catch (e) { return false; }
+      });
+
       // Graph state
       const [canvasViewport, setCanvasViewport] = useState({ width: 820, height: 640 });
       const [colorMode, setColorMode] = useState("module");
@@ -284,6 +456,8 @@
       const [isReadingFile, setIsReadingFile] = useState(false);
       const [isDragOverFile, setIsDragOverFile] = useState(false);
       const [isImporting, setIsImporting] = useState(false);
+      const [importStepIndex, setImportStepIndex] = useState(0);
+      const [importErrorMsg, setImportErrorMsg] = useState("");
 
       // Tab 1: Modules state
       const [expandedModNum, setExpandedModNum] = useState(1);
@@ -291,9 +465,11 @@
       // Tab 3: OER Library & Alignment state
       const [newOerForm, setNewOerForm] = useState({ title: "", url: "", license: "CC BY 4.0", chapters: "" });
       const [isAuditingOer, setIsAuditingOer] = useState(false);
+      const [auditStepIndex, setAuditStepIndex] = useState(0);
 
       // Tab 4: Assessments, Scenarios & Virtual Labs state
       const [isGeneratingAssess, setIsGeneratingAssess] = useState(false);
+      const [assessStepIndex, setAssessStepIndex] = useState(0);
       const [assessDraft, setAssessDraft] = useState(null);
 
       const modules = studio.generatedModulePlan?.modules || [];
@@ -308,12 +484,14 @@
         [studio.graph.nodes, studio.assessTargetId, selectedNode]
       );
 
-      // Sync or initialize assessment draft for selected target node
       useEffect(() => {
         if (!assessTargetNode) return;
         const existing = studio.generatedAssessment;
         if (existing && existing.targetNodeId === assessTargetNode.id) {
-          setAssessDraft(existing);
+          setAssessDraft({
+            ...existing,
+            renewableAssignment: existing.renewableAssignment || buildDefaultRenewableAssignment(assessTargetNode, studio.oerSources)
+          });
         } else {
           const built = createDefaultAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
           setAssessDraft({
@@ -345,7 +523,7 @@
           if (rect.width > 120 && rect.height > 120) {
             setCanvasViewport({ width: rect.width, height: rect.height });
             studio.setGraph((prev) => {
-              const relaid = E.computeAcyclicLayout(prev.nodes, prev.edges, rect.width);
+              const relaid = safeComputeLayout(prev.nodes, prev.edges, rect.width);
               fitGraphToViewport(relaid, { width: rect.width, height: rect.height });
               return relaid;
             });
@@ -392,7 +570,37 @@
         return set;
       }, [selectedNode, studio.graph.edges]);
 
-      // --- Syllabus & IAI Import ---
+      // --- Toggle Open Pedagogy Mode ---
+      const handleToggleOpenPedagogy = () => {
+        const nextVal = !openPedagogyMode;
+        setOpenPedagogyMode(nextVal);
+        try { localStorage.setItem("iai_open_pedagogy_mode", String(nextVal)); } catch (e) {}
+
+        if (studio.generatedModulePlan?.modules) {
+          const updatedModules = applyOpenPedagogyToModules(studio.generatedModulePlan.modules, nextVal, studio.oerSources);
+          const nextPlan = { ...studio.generatedModulePlan, modules: updatedModules };
+          studio.setGeneratedModulePlan(nextPlan);
+          try {
+            studio.syncDownstreamStages(
+              studio.courseCode,
+              studio.courseTitle,
+              studio.graph,
+              studio.oerSources,
+              nextPlan,
+              updatedModules.length,
+              studio.courseModality,
+              studio.aiAuditMap
+            );
+          } catch (e) {}
+        }
+        studio.setStatusBanner(
+          nextVal
+            ? "Open Pedagogy Mode ON: Added social annotation & peer-authored question prompts across modules."
+            : "Open Pedagogy Mode OFF: Restored standard active learning activities."
+        );
+      };
+
+      // --- Syllabus & IAI Import (with animated progress & guaranteed completion) ---
       const openImportModal = (tab = "syllabus") => {
         setImportSourceType(tab);
         setImportModality(studio.courseModality || "In-Person");
@@ -400,26 +608,35 @@
         setImportCourseCode("");
         setImportCourseTitle("");
         setUploadedFileName("");
+        setImportErrorMsg("");
+        setIsImporting(false);
+        setImportStepIndex(0);
         setShowImportModal(true);
       };
 
       const handleSyllabusFileDropOrSelect = async (file) => {
         if (!file) return;
         setIsReadingFile(true);
+        setImportErrorMsg("");
         setUploadedFileName(file.name);
         try {
           const extracted = await extractTextFromUploadedFile(file);
           setSyllabusPasteText(extracted);
         } catch (err) {
-          studio.setStatusBanner("Could not extract text from file; try pasting the syllabus text directly.");
+          setImportErrorMsg("Could not extract text from file; please paste the syllabus text directly below.");
         } finally {
           setIsReadingFile(false);
         }
       };
 
       const handleImportCourseContent = async () => {
-        if (!syllabusPasteText.trim()) return;
+        if (!syllabusPasteText.trim() || isImporting) return;
         setIsImporting(true);
+        setImportErrorMsg("");
+        setImportStepIndex(0);
+
+        const stepTimer1 = setTimeout(() => setImportStepIndex(1), 650);
+        const stepTimer2 = setTimeout(() => setImportStepIndex(2), 1400);
 
         try {
           const ts = Date.now().toString(36);
@@ -431,52 +648,60 @@
           let scheduleHints = [];
 
           if (studio.apiKey) {
-            const sourceLabel = importSourceType === "iai"
-              ? "Illinois Articulation Initiative (IAI) Course Description"
-              : "Existing College Course Syllabus";
-            const prompt =
-              "Extract a structured prerequisite curriculum graph from this " + sourceLabel + ".\n" +
-              "Target Modality: " + importModality + "\n" +
-              "Target Number of Modules: " + targetCount + "\n" +
-              "Provided Course Code (if any): " + (importCourseCode.trim() || "Extract from text") + "\n" +
-              "Provided Course Title (if any): " + (importCourseTitle.trim() || "Extract from text") + "\n" +
-              "Document Text:\n" + syllabusPasteText.slice(0, 9000) + "\n\n" +
-              'Return strict JSON: { "courseCode": "...", "courseTitle": "...", "scheduleHints": ["Week 1 topic", ...], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "Full student learning outcome statement", "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "prerequisite" }] }';
+            try {
+              const sourceLabel = importSourceType === "iai"
+                ? "Illinois Articulation Initiative (IAI) Course Description"
+                : "Existing College Course Syllabus";
+              const prompt =
+                "Extract a structured prerequisite curriculum graph from this " + sourceLabel + ".\n" +
+                "Target Modality: " + importModality + "\n" +
+                "Target Number of Modules: " + targetCount + "\n" +
+                "Provided Course Code (if any): " + (importCourseCode.trim() || "Extract from text") + "\n" +
+                "Provided Course Title (if any): " + (importCourseTitle.trim() || "Extract from text") + "\n" +
+                "Document Text:\n" + syllabusPasteText.slice(0, 9000) + "\n\n" +
+                'Return strict JSON: { "courseCode": "...", "courseTitle": "...", "scheduleHints": ["Week 1 topic", ...], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "Full student learning outcome statement", "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "prerequisite" }] }';
 
-            const res = await studio.callGeminiJson(prompt);
-            if (res?.data?.nodes?.length) {
-              if (!importCourseCode.trim() && res.data.courseCode) finalCode = res.data.courseCode;
-              if (!importCourseTitle.trim() && res.data.courseTitle) finalTitle = res.data.courseTitle;
-              scheduleHints = Array.isArray(res.data.scheduleHints) ? res.data.scheduleHints : [];
-              const slug = finalCode.replace(/\s+/g, "-");
-              const idMap = new Map();
+              const res = await studio.callGeminiJson(prompt);
+              if (res?.data?.nodes?.length) {
+                if (!importCourseCode.trim() && res.data.courseCode) finalCode = res.data.courseCode;
+                if (!importCourseTitle.trim() && res.data.courseTitle) finalTitle = res.data.courseTitle;
+                scheduleHints = Array.isArray(res.data.scheduleHints) ? res.data.scheduleHints : [];
+                const slug = finalCode.replace(/\s+/g, "-");
+                const idMap = new Map();
 
-              createdNodes = res.data.nodes.map((n, idx) => {
-                const uid = (importSourceType === "iai" ? "iai_" : "syl_") + ts + "_" + idx;
-                idMap.set(n.id, uid);
-                return {
-                  id: uid,
-                  origin: "iai",
-                  label: n.label || ("Outcome " + (idx + 1)),
-                  module: n.module || "Core Outcomes",
-                  bloom: (E.BLOOM_COLORS && E.BLOOM_COLORS[n.bloom]) ? n.bloom : inferBloomFromText(n.description || n.label),
-                  skosUri: "iai:" + slug + "/" + uid,
-                  description: n.description || n.label,
-                  oerIdea: n.oerIdea || ("OER reading and practice for " + n.label)
-                };
-              });
+                createdNodes = res.data.nodes.map((n, idx) => {
+                  const uid = (importSourceType === "iai" ? "iai_" : "syl_") + ts + "_" + idx;
+                  idMap.set(n.id, uid);
+                  return {
+                    id: uid,
+                    origin: "iai",
+                    label: n.label || ("Outcome " + (idx + 1)),
+                    module: n.module || "Core Outcomes",
+                    bloom: (E.BLOOM_COLORS && E.BLOOM_COLORS[n.bloom]) ? n.bloom : inferBloomFromText(n.description || n.label),
+                    skosUri: "iai:" + slug + "/" + uid,
+                    description: n.description || n.label,
+                    oerIdea: n.oerIdea || ("OER reading and practice for " + n.label)
+                  };
+                });
 
-              createdEdges = (res.data.edges || [])
-                .map((e) => ({
-                  source: idMap.get(e.source),
-                  target: idMap.get(e.target),
-                  label: "prerequisite"
-                }))
-                .filter((e) => e.source && e.target && e.source !== e.target);
+                createdEdges = (res.data.edges || [])
+                  .map((e) => ({
+                    source: idMap.get(e.source),
+                    target: idMap.get(e.target),
+                    label: "prerequisite"
+                  }))
+                  .filter((e) => e.source && e.target && e.source !== e.target);
+              }
+            } catch (aiErr) {
+              console.warn("Gemini syllabus extraction fell back to deterministic parser:", aiErr);
             }
           }
 
+          setImportStepIndex(1);
+
           if (!createdNodes.length) {
+            // Brief yield so progress bar animation renders visibly even in offline mode
+            await new Promise((r) => setTimeout(r, 350));
             const parsed = parseCourseDocumentLocally(syllabusPasteText, importSourceType, finalCode, finalTitle);
             if (!importCourseCode.trim()) finalCode = parsed.courseCode;
             if (!importCourseTitle.trim()) finalTitle = parsed.courseTitle;
@@ -507,6 +732,9 @@
             }
           }
 
+          setImportStepIndex(2);
+          await new Promise((r) => setTimeout(r, 250));
+
           studio.setCourseCode(finalCode);
           studio.setCourseTitle(finalTitle);
           studio.setCourseDescription(createdNodes.map((n, i) => (i + 1) + ". " + n.description).join(NL));
@@ -514,12 +742,14 @@
           if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(targetCount);
           if (typeof studio.setSyllabusText === "function") studio.setSyllabusText(syllabusPasteText);
 
-          const relaid = E.computeAcyclicLayout(createdNodes, createdEdges, canvasViewport.width);
+          const relaid = safeComputeLayout(createdNodes, createdEdges, canvasViewport.width);
           studio.setGraph(relaid);
-          studio.setSelectedNodeId(createdNodes[0].id);
-          studio.setAssessTargetId(createdNodes[0].id);
+          if (createdNodes[0]?.id) {
+            studio.setSelectedNodeId(createdNodes[0].id);
+            studio.setAssessTargetId(createdNodes[0].id);
+          }
 
-          const builtPlan = E.buildDeterministicModulePlan(
+          const builtPlan = safeBuildModulePlan(
             finalCode,
             finalTitle,
             relaid,
@@ -536,18 +766,33 @@
             }));
           }
 
+          if (openPedagogyMode && builtPlan?.modules) {
+            builtPlan.modules = applyOpenPedagogyToModules(builtPlan.modules, true, studio.oerSources);
+          }
+
           studio.setGeneratedModulePlan(builtPlan);
-          studio.syncDownstreamStages(finalCode, finalTitle, relaid, studio.oerSources, builtPlan, targetCount, importModality, studio.aiAuditMap);
+          try {
+            if (typeof studio.syncDownstreamStages === "function") {
+              studio.syncDownstreamStages(finalCode, finalTitle, relaid, studio.oerSources, builtPlan, targetCount, importModality, studio.aiAuditMap);
+            }
+          } catch (syncErr) {
+            console.warn("syncDownstreamStages warning:", syncErr);
+          }
 
           studio.setStatusBanner(
-            "Built " + targetCount + "-module " + importModality + " course (" + finalCode + ") from " +
-            (importSourceType === "iai" ? "IAI descriptor" : (uploadedFileName || "syllabus")) + "."
+            "Built " + targetCount + "-module " + importModality + " course (" + finalCode + ") with " +
+            createdNodes.length + " extracted outcomes."
           );
 
           setShowImportModal(false);
           setActiveTab("modules");
           setExpandedModNum(1);
+        } catch (err) {
+          console.error("Import failed:", err);
+          setImportErrorMsg("Build encountered an issue: " + (err?.message || "Unexpected error") + ". Please try again.");
         } finally {
+          clearTimeout(stepTimer1);
+          clearTimeout(stepTimer2);
           setIsImporting(false);
         }
       };
@@ -557,7 +802,7 @@
         const count = Math.max(4, Math.min(20, parseInt(nextCount, 10) || studio.desiredModuleCount || 16));
         if (typeof studio.setCourseModality === "function") studio.setCourseModality(nextModality);
         if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(count);
-        const rebuilt = E.buildDeterministicModulePlan(
+        const rebuilt = safeBuildModulePlan(
           studio.courseCode,
           studio.courseTitle,
           studio.graph,
@@ -566,8 +811,13 @@
           nextModality,
           studio.aiAuditMap
         );
+        if (openPedagogyMode && rebuilt?.modules) {
+          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, studio.oerSources);
+        }
         studio.setGeneratedModulePlan(rebuilt);
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, studio.oerSources, rebuilt, count, nextModality, studio.aiAuditMap);
+        try {
+          studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, studio.oerSources, rebuilt, count, nextModality, studio.aiAuditMap);
+        } catch (e) {}
         studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + ").");
       };
 
@@ -578,20 +828,23 @@
         );
         const nextPlan = { ...studio.generatedModulePlan, modules: nextModules };
         studio.setGeneratedModulePlan(nextPlan);
-        studio.syncDownstreamStages(
-          studio.courseCode,
-          studio.courseTitle,
-          studio.graph,
-          studio.oerSources,
-          nextPlan,
-          nextModules.length,
-          studio.courseModality,
-          studio.aiAuditMap
-        );
+        try {
+          studio.syncDownstreamStages(
+            studio.courseCode,
+            studio.courseTitle,
+            studio.graph,
+            studio.oerSources,
+            nextPlan,
+            nextModules.length,
+            studio.courseModality,
+            studio.aiAuditMap
+          );
+        } catch (e) {}
       };
 
       // --- Graph Handlers ---
       const handleExpandSubconcepts = async (singleNode = null) => {
+        if (isExpandingSubconcepts) return;
         setIsExpandingSubconcepts(true);
         const target = singleNode || selectedNode || studio.graph.nodes.find((n) => n.origin !== "subconcept") || studio.graph.nodes[0];
         try {
@@ -611,28 +864,30 @@
                 idMap.set(n.id, uid);
                 return { ...n, id: uid, origin: "subconcept", skosUri: "iai:" + slug + "/" + uid };
               });
-              const sanitizedEdges = (res.data.newEdges || []).map((e) => ({
+              const sanitizedEdges = (res.data.edges || res.data.newEdges || []).map((e) => ({
                 source: idMap.get(e.source) || e.source,
                 target: idMap.get(e.target) || e.target,
                 label: "prerequisite"
               }));
-              const relaid = E.computeAcyclicLayout([...studio.graph.nodes, ...sanitizedNew], [...studio.graph.edges, ...sanitizedEdges], canvasViewport.width);
+              const relaid = safeComputeLayout([...studio.graph.nodes, ...sanitizedNew], [...studio.graph.edges, ...sanitizedEdges], canvasViewport.width);
               studio.setGraph(relaid);
               fitGraphToViewport(relaid, canvasViewport);
-              studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources);
+              try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources); } catch (e) {}
               studio.setStatusBanner("Added " + sanitizedNew.length + " supporting lesson topics.");
-              setIsExpandingSubconcepts(false);
               return;
             }
           }
-          if (target) {
+          await new Promise((r) => setTimeout(r, 400));
+          if (target && typeof E.generateLocalSubconceptsForNode === "function") {
             const { newNodes, nextEdges } = E.generateLocalSubconceptsForNode(target, studio.graph.edges, studio.courseCode);
-            const relaid = E.computeAcyclicLayout([...studio.graph.nodes, ...newNodes], nextEdges, canvasViewport.width);
+            const relaid = safeComputeLayout([...studio.graph.nodes, ...newNodes], nextEdges, canvasViewport.width);
             studio.setGraph(relaid);
             fitGraphToViewport(relaid, canvasViewport);
-            studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources);
+            try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources); } catch (e) {}
             studio.setStatusBanner('Broke "' + target.label + '" down into 2 supporting lesson topics.');
           }
+        } catch (err) {
+          studio.setStatusBanner("Could not scaffold subtopics: " + (err?.message || "Unknown error"));
         } finally {
           setIsExpandingSubconcepts(false);
         }
@@ -641,9 +896,9 @@
       const handleSaveNodeEdit = () => {
         if (!editDraft) return;
         const updatedNodes = studio.graph.nodes.map((n) => (n.id === editDraft.id ? editDraft : n));
-        const relaid = E.computeAcyclicLayout(updatedNodes, studio.graph.edges, canvasViewport.width);
+        const relaid = safeComputeLayout(updatedNodes, studio.graph.edges, canvasViewport.width);
         studio.setGraph(relaid);
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources);
+        try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources); } catch (e) {}
         setIsEditingNode(false);
       };
 
@@ -651,13 +906,13 @@
         if (!selectedNode || !newPrereqId || newPrereqId === selectedNode.id) return;
         if (studio.graph.edges.some((e) => e.source === newPrereqId && e.target === selectedNode.id)) return;
         const nextEdges = [...studio.graph.edges, { source: newPrereqId, target: selectedNode.id, label: "prerequisite" }];
-        studio.setGraph(E.computeAcyclicLayout(studio.graph.nodes, nextEdges, canvasViewport.width));
+        studio.setGraph(safeComputeLayout(studio.graph.nodes, nextEdges, canvasViewport.width));
         setNewPrereqId("");
       };
 
       const handleRemoveEdge = (src, tgt) => {
         const nextEdges = studio.graph.edges.filter((e) => !(e.source === src && e.target === tgt));
-        studio.setGraph(E.computeAcyclicLayout(studio.graph.nodes, nextEdges, canvasViewport.width));
+        studio.setGraph(safeComputeLayout(studio.graph.nodes, nextEdges, canvasViewport.width));
       };
 
       const handleAddNewNode = () => {
@@ -675,10 +930,10 @@
         };
         const nextNodes = [...studio.graph.nodes, added];
         const nextEdges = newNodeForm.prereqId ? [...studio.graph.edges, { source: newNodeForm.prereqId, target: newId, label: "prerequisite" }] : studio.graph.edges;
-        const relaid = E.computeAcyclicLayout(nextNodes, nextEdges, canvasViewport.width);
+        const relaid = safeComputeLayout(nextNodes, nextEdges, canvasViewport.width);
         studio.setGraph(relaid);
         studio.setSelectedNodeId(newId);
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources);
+        try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, relaid, studio.oerSources); } catch (e) {}
         setShowAddNodeModal(false);
         setNewNodeForm({ label: "", origin: "subconcept", module: "Foundations", bloom: "Apply", description: "", prereqId: "" });
       };
@@ -687,10 +942,10 @@
         if (!selectedNode || studio.graph.nodes.length <= 1) return;
         const nextNodes = studio.graph.nodes.filter((n) => n.id !== selectedNode.id);
         const nextEdges = studio.graph.edges.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id);
-        const laidOut = E.computeAcyclicLayout(nextNodes, nextEdges, canvasViewport.width);
+        const laidOut = safeComputeLayout(nextNodes, nextEdges, canvasViewport.width);
         studio.setGraph(laidOut);
         studio.setSelectedNodeId(laidOut.nodes[0]?.id || "");
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, laidOut, studio.oerSources);
+        try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, laidOut, studio.oerSources); } catch (e) {}
       };
 
       // --- Tab 3: OER Library & Alignment Handlers ---
@@ -706,7 +961,7 @@
         };
         const nextSources = [...studio.oerSources, added];
         studio.setOerSources(nextSources);
-        const rebuilt = E.buildDeterministicModulePlan(
+        const rebuilt = safeBuildModulePlan(
           studio.courseCode,
           studio.courseTitle,
           studio.graph,
@@ -715,8 +970,11 @@
           studio.courseModality || "In-Person",
           studio.aiAuditMap
         );
+        if (openPedagogyMode && rebuilt?.modules) {
+          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, nextSources);
+        }
         studio.setGeneratedModulePlan(rebuilt);
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, nextSources, rebuilt);
+        try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, nextSources, rebuilt); } catch (e) {}
         if (!preset) setNewOerForm({ title: "", url: "", license: "CC BY 4.0", chapters: "" });
         studio.setStatusBanner("Added OER source & updated module readings: " + added.title);
       };
@@ -724,7 +982,7 @@
       const handleRemoveOerSource = (id) => {
         const nextSources = studio.oerSources.filter((s) => s.id !== id);
         studio.setOerSources(nextSources);
-        studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, nextSources);
+        try { studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, nextSources); } catch (e) {}
       };
 
       const handleRunOerCoverageAudit = async () => {
@@ -732,7 +990,12 @@
           studio.setStatusBanner("Add at least one OER textbook or resource first.");
           return;
         }
+        if (isAuditingOer) return;
         setIsAuditingOer(true);
+        setAuditStepIndex(0);
+        const t1 = setTimeout(() => setAuditStepIndex(1), 500);
+        const t2 = setTimeout(() => setAuditStepIndex(2), 1100);
+
         try {
           if (studio.apiKey) {
             const prompt =
@@ -742,12 +1005,14 @@
               'Return JSON: { "audit": { "<nodeId>": { "status": "full|partial|uncovered", "label": "Full OER Match|Partial Match|OER Gap", "rationale": "Specific chapter/section alignment note" } } }';
             const res = await studio.callGeminiJson(prompt);
             if (res?.data?.audit) {
+              setAuditStepIndex(2);
               studio.setAiAuditMap(res.data.audit);
               studio.setStatusBanner("Completed AI OER coverage audit across all outcomes.");
-              setIsAuditingOer(false);
               return;
             }
           }
+          await new Promise((r) => setTimeout(r, 450));
+          setAuditStepIndex(1);
           const nextAudit = {};
           const oerBlob = studio.oerSources.map((s) => (s.title + " " + s.chapters).toLowerCase()).join(" ");
           studio.graph.nodes.forEach((n, idx) => {
@@ -767,40 +1032,64 @@
               };
             }
           });
+          setAuditStepIndex(2);
+          await new Promise((r) => setTimeout(r, 250));
           studio.setAiAuditMap(nextAudit);
           studio.setStatusBanner("Audited OER coverage across " + studio.graph.nodes.length + " outcomes.");
         } finally {
+          clearTimeout(t1);
+          clearTimeout(t2);
           setIsAuditingOer(false);
         }
       };
 
-      // --- Tab 4: Assessment, Scenario & Virtual Lab Handlers ---
+      // --- Tab 4: Assessment, Scenario, Virtual Lab & Renewable Open Pedagogy Handlers ---
       const handleGenerateAssessmentForTarget = async () => {
-        if (!assessTargetNode) return;
+        if (!assessTargetNode || isGeneratingAssess) return;
         setIsGeneratingAssess(true);
+        setAssessStepIndex(0);
+        const t1 = setTimeout(() => setAssessStepIndex(1), 600);
+        const t2 = setTimeout(() => setAssessStepIndex(2), 1300);
+
         try {
           if (studio.apiKey) {
             const prompt =
-              "Create a college-level aligned assessment package for this outcome:\n" +
+              "Create a college-level aligned assessment package including a Renewable Open Pedagogy assignment for this outcome:\n" +
               "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
               "Outcome: " + assessTargetNode.label + " (" + assessTargetNode.bloom + ") - " + assessTargetNode.description + "\n" +
-              'Return JSON: { "title": "...", "quiz": [{ "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "rationale": "..." }], "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "..." }, "virtualLab": { "toolName": "...", "objective": "...", "procedureSteps": ["Step 1...", "Step 2...", "Step 3..."] }, "rubric": [{ "criterion": "...", "exemplary": "...", "proficient": "...", "developing": "..." }] }';
+              'Return JSON: { "title": "...", "quiz": [{ "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "rationale": "..." }], "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "..." }, "virtualLab": { "toolName": "...", "objective": "...", "procedureSteps": ["Step 1...", "Step 2...", "Step 3..."] }, "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }, "rubric": [{ "criterion": "...", "exemplary": "...", "proficient": "...", "developing": "..." }] }';
             const res = await studio.callGeminiJson(prompt);
             if (res?.data?.quiz) {
-              const updated = { ...res.data, targetNodeId: assessTargetNode.id };
+              setAssessStepIndex(2);
+              const updated = {
+                ...res.data,
+                targetNodeId: assessTargetNode.id,
+                renewableAssignment: {
+                  enabled: true,
+                  artifactType: res.data.renewableAssignment?.artifactType || "Student-Authored OER Artifact",
+                  prompt: res.data.renewableAssignment?.prompt || buildDefaultRenewableAssignment(assessTargetNode, studio.oerSources).prompt,
+                  publicValue: res.data.renewableAssignment?.publicValue || "Added to the cohort OER companion guide.",
+                  studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT
+                }
+              };
               setAssessDraft(updated);
               studio.setGeneratedAssessment(updated);
-              studio.setStatusBanner("Generated AI quiz, scenario, virtual lab & rubric for " + assessTargetNode.label);
-              setIsGeneratingAssess(false);
+              studio.setStatusBanner("Generated AI quiz, scenario, virtual lab & renewable open pedagogy assignment.");
               return;
             }
           }
+          await new Promise((r) => setTimeout(r, 450));
+          setAssessStepIndex(1);
           const built = createDefaultAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
+          setAssessStepIndex(2);
+          await new Promise((r) => setTimeout(r, 250));
           const updated = { ...built, targetNodeId: assessTargetNode.id };
           setAssessDraft(updated);
           studio.setGeneratedAssessment(updated);
-          studio.setStatusBanner("Generated assessment package for " + assessTargetNode.label);
+          studio.setStatusBanner("Generated assessment & open pedagogy package for " + assessTargetNode.label);
         } finally {
+          clearTimeout(t1);
+          clearTimeout(t2);
           setIsGeneratingAssess(false);
         }
       };
@@ -833,7 +1122,7 @@
         const htmlLines = [
           "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</title></head><body>",
           "<h1>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
-          "<p><strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + "</p>",
+          "<p><strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + (openPedagogyMode ? " | <strong>Open Pedagogy Enabled</strong>" : "") + "</p>",
           "<hr/>"
         ];
         modules.forEach((m) => {
@@ -846,20 +1135,27 @@
           htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(m.activeLearning || "") + "</p>");
           htmlLines.push("<p><strong>Formative Check:</strong> " + escapeXml(m.formativeCheck || "") + "</p><hr/>");
         });
+        if (assessDraft?.renewableAssignment?.enabled) {
+          htmlLines.push("<h2>Renewable Open Pedagogy Assignment: " + escapeXml(assessDraft.renewableAssignment.artifactType) + "</h2>");
+          htmlLines.push("<p>" + escapeXml(assessDraft.renewableAssignment.prompt) + "</p>");
+          htmlLines.push("<p><em>" + escapeXml(assessDraft.renewableAssignment.studentAgencyClause) + "</em></p>");
+        }
         htmlLines.push("</body></html>");
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Modules_Pages.html", htmlLines.join(NL), "text/html;charset=utf-8");
       };
 
       const handleDownloadCanvasManifest = () => {
         const meta = { code: studio.courseCode, title: studio.courseTitle, description: studio.courseDescription };
-        const xml = E.generateCanvasImsccManifest(meta, studio.graph);
+        const xml = typeof E.generateCanvasImsccManifest === "function"
+          ? E.generateCanvasImsccManifest(meta, studio.graph)
+          : '<?xml version="1.0" encoding="UTF-8"?><manifest identifier="iai_manifest"><metadata><schema>IMS Common Cartridge</schema><schemaversion>1.3.0</schemaversion></metadata></manifest>';
         downloadFile("imsmanifest.xml", xml, "application/xml;charset=utf-8");
       };
 
       const handleDownloadSyllabusMarkdown = () => {
         const lines = [
           "# " + studio.courseCode + ": " + studio.courseTitle,
-          "**Modality:** " + (studio.courseModality || "In-Person") + " | **Modules:** " + modules.length,
+          "**Modality:** " + (studio.courseModality || "In-Person") + " | **Modules:** " + modules.length + (openPedagogyMode ? " | **Open Pedagogy Enabled**" : ""),
           "",
           "## Course Learning Outcomes",
           ...studio.graph.nodes.filter((n) => n.origin !== "subconcept").map((n, i) => (i + 1) + ". [" + n.bloom + "] " + (n.description || n.label)),
@@ -877,6 +1173,11 @@
           lines.push("- **Formative Check:** " + (m.formativeCheck || ""));
           lines.push("");
         });
+        if (assessDraft?.renewableAssignment?.enabled || openPedagogyMode) {
+          lines.push("## Open Pedagogy & Student Intellectual Property Policy");
+          lines.push(assessDraft?.renewableAssignment?.studentAgencyClause || OPEN_PEDAGOGY_AGENCY_DEFAULT);
+          lines.push("");
+        }
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Syllabus_and_Schedule.md", lines.join(NL), "text/markdown;charset=utf-8");
       };
 
@@ -885,7 +1186,6 @@
       const bloomColors = E.BLOOM_COLORS || { Understand: { bg: "#eff6ff", border: "#3b82f6", text: "#1e40af" } };
       const modPalette = E.MODULE_PALETTE || [{ bg: "#eef2ff", border: "#6366f1", text: "#3730a3" }];
 
-      // Right inspector sidebar shown only on the Prerequisite Map tab
       const rightSidebar = activeTab === "graph" ? (
         <aside className="w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-y-auto p-4">
           {selectedNode ? (
@@ -920,9 +1220,15 @@
                       <button
                         onClick={() => handleExpandSubconcepts(selectedNode)}
                         disabled={isExpandingSubconcepts}
-                        className="w-full py-2 px-3 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-semibold"
+                        className="w-full py-2 px-3 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-semibold flex items-center justify-center gap-2"
                       >
-                        {isExpandingSubconcepts ? "Breaking Down..." : "✨ Break Down into Lesson Topics"}
+                        {isExpandingSubconcepts && (
+                          <svg className="animate-spin h-3.5 w-3.5 text-violet-700" viewBox="0 0 24 24" fill="none">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                          </svg>
+                        )}
+                        <span>{isExpandingSubconcepts ? "Breaking Down..." : "✨ Break Down into Lesson Topics"}</span>
                       </button>
                     )}
                     <button
@@ -933,7 +1239,7 @@
                       }}
                       className="w-full py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold text-center"
                     >
-                      Build Quiz, Scenario & Lab →
+                      Build Quiz, Lab & Open Pedagogy →
                     </button>
                   </div>
 
@@ -1016,7 +1322,7 @@
           rightSidebar={rightSidebar}
         >
           <main className="flex-1 flex flex-col relative bg-slate-100 overflow-hidden">
-            {/* Persistent Top Action Bar (Never leaves index.html) */}
+            {/* Persistent Top Action Bar */}
             <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap z-10">
               <div className="flex items-center gap-2 flex-wrap">
                 <button
@@ -1039,7 +1345,7 @@
                     {activeTab === "modules" ? "1. Syllabus & Modules"
                       : activeTab === "graph" ? "2. Prerequisite Map"
                       : activeTab === "oer" ? "3. OER Library & Alignment"
-                      : activeTab === "assessments" ? "4. Assessments & Labs"
+                      : activeTab === "assessments" ? "4. Assessments & Open Pedagogy"
                       : "5. IAI Alignment & Canvas Export"}
                   </strong>
                 </span>
@@ -1057,7 +1363,7 @@
                       <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Course Structure & Delivery</div>
                       <h2 className="text-base font-bold text-slate-900">{studio.courseCode}: {studio.courseTitle}</h2>
                       <p className="text-xs text-slate-500">
-                        Select delivery modality or module count—activities, OER chapters, and pacing update right here.
+                        Select delivery modality, module count, or toggle Open Pedagogy co-creation prompts.
                       </p>
                     </div>
 
@@ -1093,13 +1399,29 @@
                         </select>
                       </div>
 
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-teal-700 mb-1">Open Pedagogy</label>
+                        <button
+                          type="button"
+                          onClick={handleToggleOpenPedagogy}
+                          className={
+                            "px-3 py-1.5 rounded-lg border font-bold transition flex items-center gap-1.5 " +
+                            (openPedagogyMode
+                              ? "bg-teal-600 text-white border-teal-700 shadow-sm"
+                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-teal-50")
+                          }
+                        >
+                          <span>{openPedagogyMode ? "🌱 Co-Creation: ON" : "🌱 Co-Creation: Off"}</span>
+                        </button>
+                      </div>
+
                       <div className="pt-4">
                         <button
                           type="button"
                           onClick={() => setActiveTab("assessments")}
                           className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
                         >
-                          Build Assessments & Labs →
+                          Assessments & Open Pedagogy →
                         </button>
                       </div>
                     </div>
@@ -1132,6 +1454,11 @@
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
+                              {openPedagogyMode && (
+                                <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                  🌱 Open Pedagogy
+                                </span>
+                              )}
                               <span className="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                                 ~6–8 hrs workload
                               </span>
@@ -1235,7 +1562,7 @@
                                   }}
                                   className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
                                 >
-                                  Build Quiz, Scenario & Virtual Lab →
+                                  Build Quiz, Lab & Open Pedagogy →
                                 </button>
                               </div>
                             </div>
@@ -1275,8 +1602,18 @@
 
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button onClick={() => setShowAddNodeModal(true)} className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold">+ Add Topic</button>
-                    <button onClick={() => handleExpandSubconcepts(null)} disabled={isExpandingSubconcepts} className="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold">
-                      {isExpandingSubconcepts ? "Scaffolding..." : "✨ Auto-Scaffold Topics"}
+                    <button
+                      onClick={() => handleExpandSubconcepts(null)}
+                      disabled={isExpandingSubconcepts}
+                      className="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      {isExpandingSubconcepts && (
+                        <svg className="animate-spin h-3 w-3 text-white" viewBox="0 0 24 24" fill="none">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                      )}
+                      <span>{isExpandingSubconcepts ? "Scaffolding..." : "✨ Auto-Scaffold Topics"}</span>
                     </button>
                     <button onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.1).toFixed(2)))} className="px-2 py-1 rounded border border-slate-300 bg-white text-xs font-bold">-</button>
                     <span className="text-xs font-medium w-9 text-center">{Math.round(zoom * 100)}%</span>
@@ -1284,6 +1621,17 @@
                     <button onClick={() => fitGraphToViewport(studio.graph, canvasViewport)} className="px-2 py-1 rounded border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold">Fit</button>
                   </div>
                 </div>
+
+                {/* Animated Progress Overlay while AI scaffolds topics */}
+                {isExpandingSubconcepts && (
+                  <div className="px-4 pt-3 z-20">
+                    <AiProgressBanner
+                      title="Scaffolding Prerequisite Lesson Topics..."
+                      steps={["Analyzing outcome cognitive level", "Generating supporting micro-topics", "Recomputing acyclic graph layout"]}
+                      activeStepIndex={1}
+                    />
+                  </div>
+                )}
 
                 <div
                   ref={canvasContainerRef}
@@ -1369,7 +1717,7 @@
             )}
 
             {/* ===================================================================== */}
-            {/* TAB 3: OER LIBRARY & ALIGNMENT (Inline, Zero Page Reload)             */}
+            {/* TAB 3: OER LIBRARY & ALIGNMENT                                        */}
             {/* ===================================================================== */}
             {activeTab === "oer" && (
               <div className="flex-1 overflow-y-auto p-6">
@@ -1386,11 +1734,25 @@
                       type="button"
                       onClick={handleRunOerCoverageAudit}
                       disabled={isAuditingOer}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm flex items-center gap-2"
                     >
-                      {isAuditingOer ? "Auditing Outcomes..." : "✓ Run OER Coverage Audit"}
+                      {isAuditingOer && (
+                        <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                      )}
+                      <span>{isAuditingOer ? "Auditing Outcomes..." : "✓ Run OER Coverage Audit"}</span>
                     </button>
                   </div>
+
+                  {isAuditingOer && (
+                    <AiProgressBanner
+                      title="Running OER Outcome Coverage Audit..."
+                      steps={["Scanning OER chapters & licenses", "Cross-referencing learning outcomes", "Identifying OER gaps & matches"]}
+                      activeStepIndex={auditStepIndex}
+                    />
+                  )}
 
                   {/* Quick-Add Popular OpenStax Textbooks */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
@@ -1501,7 +1863,6 @@
                         )}
                       </div>
 
-                      {/* Outcome-by-Outcome OER Coverage Matrix */}
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Outcome-by-Outcome OER Coverage</h3>
                         <div className="divide-y divide-slate-100">
@@ -1537,7 +1898,7 @@
             )}
 
             {/* ===================================================================== */}
-            {/* TAB 4: ASSESSMENTS, SCENARIOS & VIRTUAL LABS (Inline)                 */}
+            {/* TAB 4: ASSESSMENTS, VIRTUAL LABS & OPEN PEDAGOGY                      */}
             {/* ===================================================================== */}
             {activeTab === "assessments" && (
               <div className="flex-1 overflow-y-auto p-6">
@@ -1565,9 +1926,15 @@
                         type="button"
                         onClick={handleGenerateAssessmentForTarget}
                         disabled={isGeneratingAssess}
-                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
+                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm flex items-center gap-2"
                       >
-                        {isGeneratingAssess ? "Generating..." : "✨ Regenerate Quiz, Scenario & Lab"}
+                        {isGeneratingAssess && (
+                          <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                          </svg>
+                        )}
+                        <span>{isGeneratingAssess ? "Generating..." : "✨ Regenerate Package"}</span>
                       </button>
                       <button
                         type="button"
@@ -1579,8 +1946,107 @@
                     </div>
                   </div>
 
+                  {isGeneratingAssess && (
+                    <AiProgressBanner
+                      title={"Building Assessment & Open Pedagogy Package for " + (assessTargetNode?.label || "Outcome") + "..."}
+                      steps={["Crafting QTI quiz items", "Designing scenario & virtual lab", "Authoring renewable OER artifact"]}
+                      activeStepIndex={assessStepIndex}
+                    />
+                  )}
+
                   {assessDraft && (
                     <div className="space-y-4 text-xs">
+                      {/* Renewable Open Pedagogy Assignment Card */}
+                      <div className="bg-teal-50/50 border border-teal-200 rounded-xl p-5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-teal-600 text-white">
+                              🌱 Open Pedagogy • Renewable Assignment
+                            </span>
+                            <span className="text-[11px] font-semibold text-teal-900">
+                              Replaces disposable busywork with a student-authored OER artifact
+                            </span>
+                          </div>
+                          <label className="flex items-center gap-1.5 font-bold text-teal-900 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(assessDraft.renewableAssignment?.enabled)}
+                              onChange={(e) =>
+                                saveAssessDraftPatch({
+                                  ...assessDraft,
+                                  renewableAssignment: {
+                                    ...(assessDraft.renewableAssignment || buildDefaultRenewableAssignment(assessTargetNode, studio.oerSources)),
+                                    enabled: e.target.checked
+                                  }
+                                })
+                              }
+                            />
+                            Include in Course Export
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Student-Created Artifact Type</label>
+                            <input
+                              value={assessDraft.renewableAssignment?.artifactType || ""}
+                              onChange={(e) =>
+                                saveAssessDraftPatch({
+                                  ...assessDraft,
+                                  renewableAssignment: { ...assessDraft.renewableAssignment, artifactType: e.target.value }
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-teal-300 rounded bg-white font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Audience & Public Value</label>
+                            <input
+                              value={assessDraft.renewableAssignment?.publicValue || ""}
+                              onChange={(e) =>
+                                saveAssessDraftPatch({
+                                  ...assessDraft,
+                                  renewableAssignment: { ...assessDraft.renewableAssignment, publicValue: e.target.value }
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-teal-300 rounded bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Renewable Assignment Prompt</label>
+                          <textarea
+                            rows={2}
+                            value={assessDraft.renewableAssignment?.prompt || ""}
+                            onChange={(e) =>
+                              saveAssessDraftPatch({
+                                ...assessDraft,
+                                renewableAssignment: { ...assessDraft.renewableAssignment, prompt: e.target.value }
+                              })
+                            }
+                            className="w-full p-2 border border-teal-300 rounded bg-white leading-relaxed"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">
+                            Student Intellectual Property, CC Licensing & Private Opt-Out Clause
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={assessDraft.renewableAssignment?.studentAgencyClause || OPEN_PEDAGOGY_AGENCY_DEFAULT}
+                            onChange={(e) =>
+                              saveAssessDraftPatch({
+                                ...assessDraft,
+                                renewableAssignment: { ...assessDraft.renewableAssignment, studentAgencyClause: e.target.value }
+                              })
+                            }
+                            className="w-full p-2 border border-teal-300 rounded bg-white/90 text-[11px] text-slate-700 leading-relaxed"
+                          />
+                        </div>
+                      </div>
+
                       {/* Multiple Choice Quiz Section */}
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
                         <div className="flex items-center justify-between">
@@ -1734,7 +2200,7 @@
                     <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Canvas LMS Package & IAI Articulation</div>
                     <h2 className="text-lg font-bold text-slate-900 mt-0.5">Export {studio.courseCode}: {studio.courseTitle}</h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      Download Canvas-ready QTI 1.2 quizzes, HTML module overview pages, IMSCC manifest, and your printable syllabus.
+                      Download Canvas-ready QTI 1.2 quizzes, HTML module overview pages (with Open Pedagogy assignments & student agency policy), IMSCC manifest, and your syllabus.
                     </p>
                   </div>
 
@@ -1744,7 +2210,7 @@
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">Canvas LMS Pages</span>
                         <h3 className="text-sm font-bold text-slate-900 pt-1">Canvas Module Overview Pages (.html)</h3>
                         <p className="text-xs text-slate-600 leading-relaxed">
-                          Accessible HTML module pages containing Module Learning Outcomes, aligned OER reading links, active learning prompts, and formative checks for Canvas Pages.
+                          Accessible HTML module pages containing Module Learning Outcomes, aligned OER reading links, active learning prompts, and Renewable Open Pedagogy assignments.
                         </p>
                       </div>
                       <button
@@ -1792,7 +2258,7 @@
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Faculty Document</span>
                         <h3 className="text-sm font-bold text-slate-900 pt-1">Syllabus, OER List & Schedule (.md)</h3>
                         <p className="text-xs text-slate-600 leading-relaxed">
-                          Complete syllabus document with modality, course learning outcomes, OER citations, and module-by-module schedule.
+                          Complete syllabus document with modality, course learning outcomes, OER citations, Student IP/Opt-Out policy, and module schedule.
                         </p>
                       </div>
                       <button
@@ -1878,12 +2344,43 @@
                         Extracts course code, title, learning outcomes, and schedule, then builds your module plan for your selected modality.
                       </p>
                     </div>
-                    <button onClick={() => setShowImportModal(false)} className="text-slate-400 hover:text-slate-700 font-bold text-sm px-1">×</button>
+                    <button
+                      type="button"
+                      disabled={isImporting}
+                      onClick={() => setShowImportModal(false)}
+                      className="text-slate-400 hover:text-slate-700 disabled:opacity-40 font-bold text-sm px-1"
+                    >
+                      ×
+                    </button>
                   </div>
+
+                  {/* Animated AI Progress Banner inside Modal */}
+                  {isImporting && (
+                    <AiProgressBanner
+                      title={
+                        studio.apiKey
+                          ? "AI Extracting Outcomes & Building " + importModuleCount + "-Module Course..."
+                          : "Building " + importModuleCount + "-Module Course Plan..."
+                      }
+                      steps={[
+                        "1. Extracting outcomes & metadata",
+                        "2. Mapping prerequisite sequence",
+                        "3. Generating " + importModuleCount + " module plans"
+                      ]}
+                      activeStepIndex={importStepIndex}
+                    />
+                  )}
+
+                  {importErrorMsg && (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs font-medium">
+                      {importErrorMsg}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
                     <button
                       type="button"
+                      disabled={isImporting}
                       onClick={() => setImportSourceType("syllabus")}
                       className={
                         "py-2 px-3 rounded-md font-bold transition " +
@@ -1894,6 +2391,7 @@
                     </button>
                     <button
                       type="button"
+                      disabled={isImporting}
                       onClick={() => setImportSourceType("iai")}
                       className={
                         "py-2 px-3 rounded-md font-bold transition " +
@@ -1912,6 +2410,7 @@
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">Course Modality *</label>
                         <select
+                          disabled={isImporting}
                           value={importModality}
                           onChange={(e) => setImportModality(e.target.value)}
                           className="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
@@ -1924,6 +2423,7 @@
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">Number of Modules *</label>
                         <select
+                          disabled={isImporting}
                           value={importModuleCount}
                           onChange={(e) => setImportModuleCount(parseInt(e.target.value, 10))}
                           className="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
@@ -1946,7 +2446,7 @@
                         const file = e.dataTransfer?.files?.[0];
                         if (file) handleSyllabusFileDropOrSelect(file);
                       }}
-                      onClick={() => syllabusFileRef.current?.click()}
+                      onClick={() => !isImporting && syllabusFileRef.current?.click()}
                       className={
                         "border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition space-y-1 " +
                         (isDragOverFile
@@ -1961,12 +2461,20 @@
                         onChange={(e) => handleSyllabusFileDropOrSelect(e.target.files?.[0])}
                         className="hidden"
                       />
-                      <div className="text-xs font-bold text-slate-800">
-                        {isReadingFile
-                          ? "Extracting text from syllabus file..."
-                          : uploadedFileName
-                          ? "✓ Loaded: " + uploadedFileName + " (click to replace)"
-                          : "Drag & drop your .docx or .pdf syllabus here, or click to browse"}
+                      <div className="text-xs font-bold text-slate-800 flex items-center justify-center gap-2">
+                        {isReadingFile && (
+                          <svg className="animate-spin h-4 w-4 text-indigo-600" viewBox="0 0 24 24" fill="none">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                          </svg>
+                        )}
+                        <span>
+                          {isReadingFile
+                            ? "Extracting text from syllabus file..."
+                            : uploadedFileName
+                            ? "✓ Loaded: " + uploadedFileName + " (click to replace)"
+                            : "Drag & drop your .docx or .pdf syllabus here, or click to browse"}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500">
                         Automatically extracts course code, title, weekly schedule, and student learning outcomes.
@@ -1978,6 +2486,7 @@
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course / IAI Code (Auto-detected)</label>
                       <input
+                        disabled={isImporting}
                         value={importCourseCode}
                         onChange={(e) => setImportCourseCode(e.target.value)}
                         placeholder={importSourceType === "iai" ? "e.g., M1 902" : "e.g., BIO 101"}
@@ -1987,6 +2496,7 @@
                     <div className="sm:col-span-2">
                       <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course Title (Auto-detected)</label>
                       <input
+                        disabled={isImporting}
                         value={importCourseTitle}
                         onChange={(e) => setImportCourseTitle(e.target.value)}
                         placeholder={importSourceType === "iai" ? "e.g., General Education Statistics" : "e.g., Principles of Biology"}
@@ -2003,6 +2513,7 @@
                     </label>
                     <textarea
                       rows={6}
+                      disabled={isImporting}
                       value={syllabusPasteText}
                       onChange={(e) => setSyllabusPasteText(e.target.value)}
                       placeholder={
@@ -2015,15 +2526,31 @@
                   </div>
 
                   <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                    <button onClick={() => setShowImportModal(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Cancel</button>
                     <button
+                      type="button"
+                      disabled={isImporting}
+                      onClick={() => setShowImportModal(false)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 disabled:opacity-40 text-xs font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleImportCourseContent}
                       disabled={!syllabusPasteText.trim() || isImporting || isReadingFile}
-                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center gap-2"
                     >
-                      {isImporting
-                        ? "Extracting & Building " + importModuleCount + "-Module Course..."
-                        : "Build " + importModuleCount + "-Module " + importModality + " Course →"}
+                      {isImporting && (
+                        <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                      )}
+                      <span>
+                        {isImporting
+                          ? "Extracting & Building " + importModuleCount + "-Module Course..."
+                          : "Build " + importModuleCount + "-Module " + importModality + " Course →"}
+                      </span>
                     </button>
                   </div>
                 </div>
