@@ -6,6 +6,11 @@
     onSelectTab,
     tabCounts = {},
     studio,
+    projects = [],
+    activeProjectId = "",
+    onSwitchProject,
+    onCreateProject,
+    onOpenProjectManager,
     rightSidebar = null,
     children
   }) {
@@ -38,7 +43,7 @@
         { className: "bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 shrink-0 flex-wrap" },
         h(
           "div",
-          { className: "flex items-center gap-3 min-w-0" },
+          { className: "flex items-center gap-3 min-w-0 flex-wrap" },
           h(
             "div",
             { className: "w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-xs tracking-wider shadow-sm shrink-0" },
@@ -52,7 +57,7 @@
               { className: "flex items-center gap-2" },
               h(
                 "span",
-                { className: "text-xs font-extrabold uppercase tracking-wider text-indigo-300" },
+                { className: "text-[11px] font-extrabold uppercase tracking-wider text-indigo-300" },
                 "OER Course-Building Studio"
               ),
               h(
@@ -63,11 +68,61 @@
             ),
             h(
               "h1",
-              { className: "text-sm font-bold text-white truncate" },
+              { className: "text-sm font-bold text-white truncate max-w-xs sm:max-w-md" },
               studio?.courseTitle || "Standalone Curriculum Workbench"
             )
-          )
+          ),
+
+          // Multi-Course Switcher Bar
+          projects.length > 0
+            ? h(
+                "div",
+                { className: "flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-lg px-2 py-1" },
+                h(
+                  "span",
+                  { className: "text-[10px] font-bold uppercase text-slate-400 hidden md:inline" },
+                  "Course:"
+                ),
+                h(
+                  "select",
+                  {
+                    "aria-label": "Switch active course project",
+                    value: activeProjectId,
+                    onChange: (e) => onSwitchProject && onSwitchProject(e.target.value),
+                    className: "bg-slate-800 text-white text-xs font-bold rounded px-1.5 py-0.5 border border-slate-600 focus:outline-none max-w-[210px]"
+                  },
+                  projects.map((p) =>
+                    h(
+                      "option",
+                      { key: p.id, value: p.id },
+                      (p.courseCode || "Course") + " — " + (p.courseTitle || "Untitled")
+                    )
+                  )
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    title: "Start a new course project",
+                    onClick: () => onCreateProject && onCreateProject(),
+                    className: "px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold"
+                  },
+                  "+ New"
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    title: "Manage, duplicate, or delete course projects",
+                    onClick: () => onOpenProjectManager && onOpenProjectManager(),
+                    className: "px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold"
+                  },
+                  "All (" + projects.length + ")"
+                )
+              )
+            : null
         ),
+
         h(
           "div",
           { className: "flex items-center gap-2" },
