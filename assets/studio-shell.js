@@ -12,11 +12,11 @@
     const projectFileInputRef = useRef(null);
 
     const navPages = [
-      { id: "graph", href: "index.html", label: "1. Course Map" },
-      { id: "plan", href: "plan.html", label: "2. Course Plan (" + (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount) + " Mod)" },
-      { id: "oer", href: "oer.html", label: "3. Align OER (" + studio.oerSources.length + ")" },
-      { id: "studio", href: "studio.html", label: "4. Assessments & Studio" },
-      { id: "articulation", href: "articulation.html", label: "5. Articulation" }
+      { id: "graph", href: "index.html", label: "1. Course Workbench" },
+      { id: "plan", href: "plan.html", label: "2. Module Pacing (" + (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount) + ")" },
+      { id: "oer", href: "oer.html", label: "3. OER Library (" + studio.oerSources.length + ")" },
+      { id: "studio", href: "studio.html", label: "4. Assessments & Labs" },
+      { id: "articulation", href: "articulation.html", label: "5. IAI Articulation" }
     ];
 
     const handleTestApiKey = async () => {
@@ -49,7 +49,6 @@
       const projectData = {
         app: "IAI OER Course-Building Studio",
         exportedAt: new Date().toISOString(),
-        selectedPresetKey: studio.selectedPresetKey,
         courseCode: studio.courseCode,
         courseTitle: studio.courseTitle,
         courseDescription: studio.courseDescription,
@@ -91,6 +90,12 @@
           if (parsed.courseDescription) studio.setCourseDescription(parsed.courseDescription);
           studio.setOerSources(nextSources);
           studio.setAiAuditMap(nextAudit);
+          if (parsed.desiredModuleCount && typeof studio.setDesiredModuleCount === "function") {
+            studio.setDesiredModuleCount(parsed.desiredModuleCount);
+          }
+          if (parsed.courseModality && typeof studio.setCourseModality === "function") {
+            studio.setCourseModality(parsed.courseModality);
+          }
           if (parsed.graph?.nodes?.length) {
             const relaid = E.computeAcyclicLayout(parsed.graph.nodes, parsed.graph.edges || [], 820);
             studio.setGraph(relaid);
@@ -107,11 +112,6 @@
       };
       reader.readAsText(file);
       e.target.value = "";
-    };
-
-    const handleResetWorkspace = () => {
-      try { localStorage.removeItem(E.STORAGE_KEY); } catch (e) {}
-      studio.handleSelectPreset("M1 900-1");
     };
 
     const exportContent = useMemo(() => {
@@ -147,7 +147,7 @@
               h("h1", { className: "font-bold text-sm sm:text-base text-slate-900 leading-tight" }, "IAI OER Course-Building Studio"),
               h("span", { className: "text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" }, "✓ Synced " + studio.lastSavedTime)
             ),
-            h("p", { className: "text-[11px] text-slate-500" }, studio.courseCode + ": " + studio.courseTitle + " • Progress follows you across all 5 pages")
+            h("p", { className: "text-[11px] text-slate-500" }, studio.courseCode + ": " + studio.courseTitle + " • " + (studio.courseModality || "In-Person") + " (" + (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount) + " Modules)")
           )
         ),
         h("nav", { className: "flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 overflow-x-auto" },
@@ -172,7 +172,7 @@
             h("span", { className: "w-2 h-2 rounded-full " + (studio.apiKey ? "bg-emerald-500" : "bg-amber-500 animate-pulse") }),
             studio.apiKey ? "Live AI" : "API Key"
           ),
-          h("button", { onClick: () => setShowExportModal(true), className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition" }, "Build & Export")
+          h("button", { onClick: () => setShowExportModal(true), className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition" }, "Canvas & Export")
         )
       ),
       h("div", { className: "flex flex-1 overflow-hidden" },
@@ -180,7 +180,7 @@
           h("div", { className: "space-y-2" },
             h("div", { className: "flex items-center justify-between" },
               h("span", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500" }, "Course Profile"),
-              h("button", { onClick: handleResetWorkspace, className: "text-[10px] text-slate-400 hover:text-rose-600 underline" }, "Reset")
+              h("span", { className: "text-[10px] font-semibold text-indigo-600" }, studio.courseModality || "In-Person")
             ),
             h("div", { className: "grid grid-cols-2 gap-2" },
               h("div", null,
@@ -205,7 +205,7 @@
               onClick: studio.handleGenerateGraph,
               disabled: studio.isGenerating,
               className: "w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition"
-            }, studio.isGenerating ? "Generating Map..." : "Regenerate Course Map"),
+            }, studio.isGenerating ? "Updating Map..." : "Update Course Map"),
             studio.statusBanner ? h("div", { className: "p-2 rounded-md bg-slate-100 border border-slate-200 text-[11px] text-slate-700 break-words leading-relaxed" }, studio.statusBanner) : null
           ),
           h("div", { className: "bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2" },
@@ -229,7 +229,7 @@
             )
           ),
           h("div", { className: "border-t border-slate-200 pt-2.5 mt-auto" },
-            h("div", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5" }, "Course Map Summary"),
+            h("div", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5" }, "Course Summary"),
             h("div", { className: "grid grid-cols-3 gap-2 text-center" },
               h("div", { className: "bg-slate-50 border border-slate-200 rounded-md p-1.5" },
                 h("div", { className: "text-sm font-bold text-indigo-700" }, studio.iaiCoreCount),
@@ -240,8 +240,8 @@
                 h("div", { className: "text-[10px] text-violet-700" }, "Topics")
               ),
               h("div", { className: "bg-slate-50 border border-slate-200 rounded-md p-1.5" },
-                h("div", { className: "text-sm font-bold text-emerald-700" }, studio.graph.edges.length),
-                h("div", { className: "text-[10px] text-slate-500" }, "Prereq Links")
+                h("div", { className: "text-sm font-bold text-emerald-700" }, studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount),
+                h("div", { className: "text-[10px] text-slate-500" }, "Modules")
               )
             )
           )
@@ -258,7 +258,7 @@
           h("p", { className: "text-xs text-slate-600 leading-relaxed" },
             "Stored only in your browser’s ",
             h("code", { className: "bg-slate-100 px-1 rounded" }, "localStorage"),
-            " and shared across all 5 studio pages. Need a free key? ",
+            " and shared across all studio pages. Need a free key? ",
             h("a", { href: E.AI_STUDIO_KEY_URL, target: "_blank", rel: "noreferrer", className: "font-bold text-indigo-600 underline" }, "Get one at Google AI Studio ↗")
           ),
           h("div", { className: "flex gap-2" },
@@ -289,8 +289,8 @@
         h("div", { className: "bg-white rounded-xl max-w-3xl w-full p-5 shadow-xl border border-slate-200 flex flex-col max-h-[88vh]" },
           h("div", { className: "flex items-center justify-between border-b border-slate-200 pb-3" },
             h("div", null,
-              h("h3", { className: "text-base font-bold text-slate-900" }, "Build & Export OER Course Package"),
-              h("p", { className: "text-xs text-slate-500" }, "Exports reflect all edits made across Stages 1–5.")
+              h("h3", { className: "text-base font-bold text-slate-900" }, "Build & Export Canvas / OER Course Package"),
+              h("p", { className: "text-xs text-slate-500" }, "Exports reflect all edits made across your course workbench.")
             ),
             h("button", { onClick: () => setShowExportModal(false), className: "text-slate-400 hover:text-slate-700 font-bold text-lg leading-none" }, "×")
           ),
