@@ -72,36 +72,60 @@
     const OPEN_PEDAGOGY_AGENCY_DEFAULT =
       "Student Agency & Licensing Policy: You retain full copyright over your work. If you choose to share your artifact publicly in our course OER companion guide, you may select your preferred Creative Commons license (such as CC BY 4.0 or CC BY-NC-SA 4.0) and attribution name (real name or pseudonym). An equivalent private submission option is always available with zero impact on your grade.";
 
+    // Defensive helper: normalizes OER chapters regardless of whether it is a string, array, or undefined
+    function getChaptersList(src) {
+      if (!src) return [];
+      const raw = src.chapters ?? src.topics ?? src.sections ?? "";
+      if (Array.isArray(raw)) {
+        return raw.map((c) => String(c || "").trim()).filter(Boolean);
+      }
+      if (typeof raw === "string") {
+        return raw.split(";").map((c) => c.trim()).filter(Boolean);
+      }
+      return [];
+    }
+
+    function getChaptersDisplayString(src) {
+      const list = getChaptersList(src);
+      return list.length ? list.join("; ") : "Full OER Textbook / Resource";
+    }
+
     // Helper: Match a reading string or module to attached OER sources with live URLs
     function resolveOerLinksForModule(mod, oerSources = [], mappedNodes = [], auditMap = {}) {
       const links = [];
       const seenUrls = new Set();
 
-      mappedNodes.forEach((n) => {
-        const audit = auditMap[n.id];
+      (mappedNodes || []).forEach((n) => {
+        const audit = (auditMap || {})[n.id];
         if (audit && audit.matchedSourceId) {
-          const src = oerSources.find((s) => s.id === audit.matchedSourceId);
-          if (src && !seenUrls.has(src.url + "|" + (audit.matchedChapter || ""))) {
-            seenUrls.add(src.url + "|" + (audit.matchedChapter || ""));
-            links.push({
-              title: src.title,
-              chapter: audit.matchedChapter || src.chapters.split(";")[0] || "Aligned Section",
-              url: src.url || "https://openstax.org",
-              license: src.license || "CC BY 4.0"
-            });
+          const src = (oerSources || []).find((s) => s.id === audit.matchedSourceId);
+          if (src) {
+            const firstCh = getChaptersList(src)[0] || "Aligned Section";
+            const chLabel = audit.matchedChapter || firstCh;
+            const key = (src.url || "") + "|" + chLabel;
+            if (!seenUrls.has(key)) {
+              seenUrls.add(key);
+              links.push({
+                title: src.title || "OER Resource",
+                chapter: chLabel,
+                url: src.url || "https://openstax.org",
+                license: src.license || "CC BY 4.0"
+              });
+            }
           }
         }
       });
 
-      (mod.oerReadings || []).forEach((r) => {
-        const matchedSrc = oerSources.find((s) => r.toLowerCase().includes(s.title.toLowerCase().slice(0, 14)));
+      (mod?.oerReadings || []).forEach((r) => {
+        const rStr = String(r || "");
+        const matchedSrc = (oerSources || []).find((s) => s?.title && rStr.toLowerCase().includes(String(s.title).toLowerCase().slice(0, 14)));
         if (matchedSrc) {
-          const key = matchedSrc.url + "|" + r;
+          const key = (matchedSrc.url || "") + "|" + rStr;
           if (!seenUrls.has(key)) {
             seenUrls.add(key);
             links.push({
-              title: matchedSrc.title,
-              chapter: r,
+              title: matchedSrc.title || "OER Resource",
+              chapter: rStr,
               url: matchedSrc.url || "https://openstax.org",
               license: matchedSrc.license || "CC BY 4.0"
             });
@@ -109,12 +133,12 @@
         }
       });
 
-      if (!links.length && oerSources.length) {
+      if (!links.length && Array.isArray(oerSources) && oerSources.length) {
         const primary = oerSources[0];
-        const chapters = primary.chapters.split(";").map((c) => c.trim()).filter(Boolean);
-        const ch = chapters[(Math.max(1, mod.moduleNumber || 1) - 1) % Math.max(1, chapters.length)] || "Core Chapters";
+        const chapters = getChaptersList(primary);
+        const ch = chapters[(Math.max(1, mod?.moduleNumber || 1) - 1) % Math.max(1, chapters.length)] || "Core Chapters";
         links.push({
-          title: primary.title,
+          title: primary.title || "OER Resource",
           chapter: ch,
           url: primary.url || "https://openstax.org",
           license: primary.license || "CC BY 4.0"
@@ -163,13 +187,13 @@
         const focus = activePool.length ? activePool[i % activePool.length] : null;
         const mapped = focus ? [focus] : [];
         const audit = focus ? aiAuditMap[focus.id] : null;
-        const matchedSrc = (audit?.matchedSourceId && oerSources.find((s) => s.id === audit.matchedSourceId)) || oerSources[0];
+        const matchedSrc = (audit?.matchedSourceId && (oerSources || []).find((s) => s.id === audit.matchedSourceId)) || (oerSources || [])[0];
 
         let readingLabel = "Attach an OER textbook in Tab 3 to lock readings";
         if (matchedSrc) {
-          const chapters = matchedSrc.chapters.split(";").map((c) => c.trim()).filter(Boolean);
+          const chapters = getChaptersList(matchedSrc);
           const ch = audit?.matchedChapter || chapters[i % Math.max(1, chapters.length)] || "Core Section";
-          readingLabel = matchedSrc.title + " — " + ch;
+          readingLabel = (matchedSrc.title || "OER Resource") + " — " + ch;
         }
 
         const topicPhrase = focus ? focus.label : "OER-grounded foundational concepts";
@@ -573,6 +597,7 @@
       const [isPackagingCartridge, setIsPackagingCartridge] = useState(false);
 
       const modules = studio.generatedModulePlan?.modules || [];
+      const safeOerSources = Array.isArray(studio.oerSources) ? studio.oerSources : [];
 
       const markSavedNow = () => {
         setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
@@ -599,7 +624,7 @@
         courseModality: studio.courseModality || "In-Person",
         desiredModuleCount: studio.desiredModuleCount || 16,
         graph: studio.graph,
-        oerSources: studio.oerSources,
+        oerSources: safeOerSources,
         aiAuditMap: studio.aiAuditMap,
         generatedModulePlan: studio.generatedModulePlan,
         moduleAssessments,
@@ -645,7 +670,14 @@
             studio.setAssessTargetId(snap.graph.nodes[0].id);
           }
         }
-        if (snap.oerSources) studio.setOerSources(snap.oerSources);
+        if (Array.isArray(snap.oerSources)) {
+          studio.setOerSources(
+            snap.oerSources.map((s) => ({
+              ...s,
+              chapters: getChaptersDisplayString(s)
+            }))
+          );
+        }
         if (snap.aiAuditMap) studio.setAiAuditMap(snap.aiAuditMap);
         if (snap.generatedModulePlan) studio.setGeneratedModulePlan(snap.generatedModulePlan);
         persistModuleAssessments(snap.moduleAssessments || {});
@@ -842,10 +874,10 @@
         const mappedNodes = (mod.conceptIds || [])
           .map((cid) => studio.graph.nodes.find((n) => n.id === cid))
           .filter(Boolean);
-        if (!studio.oerSources.length) {
+        if (!safeOerSources.length) {
           return { status: "no_oer", label: "No OER Attached", mappedNodes, verifiedReading: "" };
         }
-        const verifiedReading = (mod.oerReadings && mod.oerReadings[0]) || (studio.oerSources[0].title + " — Core Section");
+        const verifiedReading = (mod.oerReadings && mod.oerReadings[0]) || (safeOerSources[0].title + " — Core Section");
         const uncovered = mappedNodes.filter((n) => {
           const st = studio.nodeOerAuditMap[n.id]?.status;
           return st === "uncovered";
@@ -869,7 +901,7 @@
         }
         const { mappedNodes, verifiedReading } = getModuleOerCoverageStatus(mod);
         const targetNode = mappedNodes[0] || studio.graph.nodes[0] || { id: "mod_" + mod.moduleNumber, label: mod.title, description: mod.title, bloom: "Apply" };
-        return createDefaultAssessment(studio.courseCode, targetNode, studio.oerSources, verifiedReading);
+        return createDefaultAssessment(studio.courseCode, targetNode, safeOerSources, verifiedReading);
       };
 
       const handleGenerateModuleAssessment = async (mod, forceConfirm = false) => {
@@ -885,7 +917,7 @@
 
         const { mappedNodes, verifiedReading } = getModuleOerCoverageStatus(mod);
         const mappedNode = mappedNodes[0] || studio.graph.nodes[0] || { id: "mod_" + mod.moduleNumber, label: mod.title, description: mod.title, bloom: "Apply" };
-        const oerReadingContext = verifiedReading || (studio.oerSources[0]?.title + ": " + studio.oerSources[0]?.chapters) || "Assigned OER reading";
+        const oerReadingContext = verifiedReading || (safeOerSources[0]?.title + ": " + getChaptersDisplayString(safeOerSources[0])) || "Assigned OER reading";
 
         setGeneratingModNum(mod.moduleNumber);
         setOpenAssessModNum(mod.moduleNumber);
@@ -916,7 +948,7 @@
                   renewableAssignment: {
                     enabled: true,
                     artifactType: res.data.renewableAssignment?.artifactType || "Student-Authored OER Artifact",
-                    prompt: res.data.renewableAssignment?.prompt || buildDefaultRenewableAssignment(mappedNode, studio.oerSources, oerReadingContext).prompt,
+                    prompt: res.data.renewableAssignment?.prompt || buildDefaultRenewableAssignment(mappedNode, safeOerSources, oerReadingContext).prompt,
                     publicValue: res.data.renewableAssignment?.publicValue || "Added to the cohort OER companion guide.",
                     studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT
                   }
@@ -932,7 +964,7 @@
           }
 
           const built = {
-            ...createDefaultAssessment(studio.courseCode, mappedNode, studio.oerSources, oerReadingContext),
+            ...createDefaultAssessment(studio.courseCode, mappedNode, safeOerSources, oerReadingContext),
             moduleNumber: mod.moduleNumber,
             targetNodeId: mappedNode.id
           };
@@ -989,7 +1021,7 @@
         try { localStorage.setItem("iai_open_pedagogy_mode", String(nextVal)); } catch (e) {}
 
         if (studio.generatedModulePlan?.modules) {
-          const updatedModules = applyOpenPedagogyToModules(studio.generatedModulePlan.modules, nextVal, studio.oerSources);
+          const updatedModules = applyOpenPedagogyToModules(studio.generatedModulePlan.modules, nextVal, safeOerSources);
           const nextPlan = { ...studio.generatedModulePlan, modules: updatedModules };
           studio.setGeneratedModulePlan(nextPlan);
           if (typeof studio.syncDownstreamStages === "function") {
@@ -997,7 +1029,7 @@
               studio.courseCode,
               studio.courseTitle,
               studio.graph,
-              studio.oerSources,
+              safeOerSources,
               nextPlan,
               updatedModules.length,
               studio.courseModality,
@@ -1162,7 +1194,7 @@
           const isDifferentCourse =
             finalCode.trim().toUpperCase() !== String(studio.courseCode || "").trim().toUpperCase();
           let targetProjId = activeProjectId;
-          let activeOerForNewCourse = studio.oerSources;
+          let activeOerForNewCourse = safeOerSources;
 
           if (importAsNewProject || isDifferentCourse) {
             targetProjId = "proj_" + Date.now().toString(36);
@@ -1266,17 +1298,17 @@
           studio.courseCode,
           studio.courseTitle,
           studio.graph,
-          studio.oerSources,
+          safeOerSources,
           count,
           nextModality,
           studio.aiAuditMap
         );
         if (openPedagogyMode && rebuilt?.modules) {
-          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, studio.oerSources);
+          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, safeOerSources);
         }
         studio.setGeneratedModulePlan(rebuilt);
         if (typeof studio.syncDownstreamStages === "function") {
-          studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, studio.oerSources, rebuilt, count, nextModality, studio.aiAuditMap);
+          studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, safeOerSources, rebuilt, count, nextModality, studio.aiAuditMap);
         }
         markSavedNow();
         studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + ") aligned to OER topics.");
@@ -1295,7 +1327,7 @@
             studio.courseCode,
             studio.courseTitle,
             studio.graph,
-            studio.oerSources,
+            safeOerSources,
             nextPlan,
             nextModules.length,
             studio.courseModality,
@@ -1305,7 +1337,7 @@
       };
 
       const handleRealignModulesToOerOnly = () => {
-        if (!studio.oerSources.length) {
+        if (!safeOerSources.length) {
           setActiveTab("oer");
           return;
         }
@@ -1314,13 +1346,13 @@
           studio.courseCode,
           studio.courseTitle,
           studio.graph,
-          studio.oerSources,
+          safeOerSources,
           modules.length || studio.desiredModuleCount || 16,
           studio.courseModality || "In-Person",
           studio.aiAuditMap
         );
         if (openPedagogyMode && rebuilt?.modules) {
-          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, studio.oerSources);
+          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, safeOerSources);
         }
         studio.setGeneratedModulePlan(rebuilt);
         persistModuleAssessments({});
@@ -1440,14 +1472,14 @@
 
       // --- Tab 3: OER Library & Multi-Signal Coverage Audit Handlers ---
       const runMultiSignalOerAudit = async (sourcesList, nodesList) => {
-        if (!sourcesList.length) return {};
+        if (!Array.isArray(sourcesList) || !sourcesList.length) return {};
 
         if (studio.apiKey) {
           try {
             const prompt =
               "Perform a rigorous multi-criteria OER curriculum audit for these course outcomes against the attached OER sources.\n" +
               "Evaluate: (1) Semantic concept coverage, (2) Specific chapter/unit alignment, (3) Bloom's cognitive rigor & quantitative/lab scaffolding.\n" +
-              "OER Sources:\n" + sourcesList.map((s) => "- [ID: " + s.id + "] " + s.title + " (" + s.chapters + ")").join("\n") + "\n" +
+              "OER Sources:\n" + sourcesList.map((s) => "- [ID: " + s.id + "] " + s.title + " (" + getChaptersDisplayString(s) + ")").join("\n") + "\n" +
               "Outcomes:\n" + nodesList.map((n) => "- [ID: " + n.id + "] " + n.label + " (Bloom: " + n.bloom + ") — " + n.description).join("\n") + "\n" +
               'Return strict JSON: { "audit": { "<nodeId>": { "status": "full|partial|uncovered", "label": "Full OER Match|Partial Match|Unaddressed in OER", "confidence": 92, "matchedSourceId": "<sourceId>", "matchedChapter": "Specific chapter/section", "evidenceSignals": ["Concept match: ...", "Cognitive level match: ..."], "rationale": "Detailed explanation of how the OER text addresses this outcome (or what is missing)" } } }';
             const res = await studio.callGeminiJson(prompt);
@@ -1462,12 +1494,14 @@
         const nextAudit = {};
         const parsedChapters = [];
         sourcesList.forEach((src) => {
-          src.chapters.split(";").map((c) => c.trim()).filter(Boolean).forEach((ch) => {
+          const chList = getChaptersList(src);
+          const effectiveChapters = chList.length ? chList : [src.title || "Core Text"];
+          effectiveChapters.forEach((ch) => {
             parsedChapters.push({
               sourceId: src.id,
-              sourceTitle: src.title,
+              sourceTitle: src.title || "OER Resource",
               chapter: ch,
-              tokens: new Set(ch.toLowerCase().split(/\W+/).filter((w) => w.length > 3))
+              tokens: new Set(String(ch).toLowerCase().split(/\W+/).filter((w) => w.length > 3))
             });
           });
         });
@@ -1476,7 +1510,7 @@
           const outcomeText = (n.label + " " + n.description + " " + (n.module || "")).toLowerCase();
           const outcomeTokens = outcomeText.split(/\W+/).filter((w) => w.length > 3);
 
-          let bestChapter = parsedChapters[0] || { sourceId: sourcesList[0].id, sourceTitle: sourcesList[0].title, chapter: "Core Text", tokens: new Set() };
+          let bestChapter = parsedChapters[0] || { sourceId: sourcesList[0].id, sourceTitle: sourcesList[0].title || "OER Resource", chapter: "Core Text", tokens: new Set() };
           let bestOverlap = 0;
 
           parsedChapters.forEach((chObj) => {
@@ -1560,7 +1594,7 @@
           license: src.license || "CC BY 4.0",
           chapters: src.chapters.trim() || "Full OER Textbook / Resource"
         };
-        const nextSources = [...studio.oerSources, added];
+        const nextSources = [...safeOerSources, added];
         studio.setOerSources(nextSources);
         if (!preset) setNewOerForm({ title: "", url: "", license: "CC BY 4.0", chapters: "" });
 
@@ -1589,20 +1623,20 @@
       };
 
       const handleUpdateOerLicense = (id, nextLicense) => {
-        const nextSources = studio.oerSources.map((s) => (s.id === id ? { ...s, license: nextLicense } : s));
+        const nextSources = safeOerSources.map((s) => (s.id === id ? { ...s, license: nextLicense } : s));
         studio.setOerSources(nextSources);
         markSavedNow();
         studio.setStatusBanner("Updated OER license to " + nextLicense + ".");
       };
 
       const handleRemoveOerSource = (id) => {
-        const nextSources = studio.oerSources.filter((s) => s.id !== id);
+        const nextSources = safeOerSources.filter((s) => s.id !== id);
         studio.setOerSources(nextSources);
         markSavedNow();
       };
 
       const handleRunOerCoverageAudit = async () => {
-        if (!studio.oerSources.length) {
+        if (!safeOerSources.length) {
           studio.setStatusBanner("Add at least one OER textbook or resource first.");
           return;
         }
@@ -1613,7 +1647,7 @@
           percent: 65
         });
         try {
-          const nextAudit = await runMultiSignalOerAudit(studio.oerSources, studio.graph.nodes);
+          const nextAudit = await runMultiSignalOerAudit(safeOerSources, studio.graph.nodes);
           studio.setAiAuditMap(nextAudit);
           markSavedNow();
           studio.setStatusBanner("Completed multi-signal OER coverage audit across all " + studio.graph.nodes.length + " outcomes.");
@@ -1653,7 +1687,7 @@
       const buildModuleHtmlPage = (mod) => {
         const mappedNodes = (mod.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
         const assess = moduleAssessments[mod.moduleNumber];
-        const oerLinks = resolveOerLinksForModule(mod, studio.oerSources, mappedNodes, studio.nodeOerAuditMap);
+        const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
         const lines = [
           "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - Module " + mod.moduleNumber + ": " + mod.title) + "</title>",
@@ -1706,12 +1740,12 @@
           "<h1>Zero-Cost Open Educational Resources (OER) — " + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
           "<p>All required course readings are freely accessible online under Creative Commons or open licenses.</p>"
         ];
-        if (studio.oerSources.length) {
-          studio.oerSources.forEach((src) => {
+        if (safeOerSources.length) {
+          safeOerSources.forEach((src) => {
             lines.push("<div class='src'>");
             lines.push("<h2><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.title) + " ↗</a></h2>");
-            lines.push("<p><strong>License:</strong> " + escapeXml(src.license) + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "https://openstax.org") + "</a></p>");
-            lines.push("<p><strong>Covered Chapters / Units:</strong> " + escapeXml(src.chapters) + "</p>");
+            lines.push("<p><strong>License:</strong> " + escapeXml(src.license || "CC BY 4.0") + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "https://openstax.org") + "</a></p>");
+            lines.push("<p><strong>Covered Chapters / Units:</strong> " + escapeXml(getChaptersDisplayString(src)) + "</p>");
             lines.push("</div>");
           });
         } else {
@@ -1751,19 +1785,19 @@
             '    <resource identifier="res_qti_bank" type="imsqti_xmlv1p2" href="assessments/quiz_bank.xml"><file href="assessments/quiz_bank.xml"/></resource>'
           ];
 
-          studio.oerSources.forEach((src, sIdx) => {
+          safeOerSources.forEach((src, sIdx) => {
             const resId = "res_oer_link_" + (sIdx + 1);
             const itemId = "item_oer_link_" + (sIdx + 1);
             const wlFile = "oer_links/oer_link_" + (sIdx + 1) + ".xml";
             const webLinkXml = [
               '<?xml version="1.0" encoding="UTF-8"?>',
               '<webLink xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imswl_v1p1">',
-              '  <title>' + escapeXml(src.title + " (" + src.license + ")") + '</title>',
+              '  <title>' + escapeXml((src.title || "OER Resource") + " (" + (src.license || "CC BY 4.0") + ")") + '</title>',
               '  <url href="' + escapeXml(src.url || "https://openstax.org") + '" target="_blank"/>',
               '</webLink>'
             ].join(NL);
             zip.file(wlFile, webLinkXml);
-            orgItems.push('        <item identifier="' + itemId + '" identifierref="' + resId + '"><title>OER Text: ' + escapeXml(src.title) + '</title></item>');
+            orgItems.push('        <item identifier="' + itemId + '" identifierref="' + resId + '"><title>OER Text: ' + escapeXml(src.title || "OER Resource") + '</title></item>');
             resources.push('    <resource identifier="' + resId + '" type="imswl_xmlv1p1" href="' + wlFile + '"><file href="' + wlFile + '"/></resource>');
           });
 
@@ -1838,12 +1872,12 @@
           "<p>" + (associatedIaiCode ? "<strong>IAI Descriptor:</strong> " + escapeXml(associatedIaiCode) + " | " : "") + "<strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + (openPedagogyMode ? " | <strong>Open Pedagogy Enabled</strong>" : "") + "</p>"
         ];
 
-        if (studio.oerSources.length) {
+        if (safeOerSources.length) {
           htmlLines.push("<div class='oer-banner'><strong>Integrated Zero-Cost OER Textbooks (Live Links):</strong><ul>");
-          studio.oerSources.forEach((src) => {
+          safeOerSources.forEach((src) => {
             htmlLines.push(
               "<li><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" +
-              escapeXml(src.title) + "</a> (" + escapeXml(src.license) + ") — " + escapeXml(src.chapters) + "</li>"
+              escapeXml(src.title || "OER Resource") + "</a> (" + escapeXml(src.license || "CC BY 4.0") + ") — " + escapeXml(getChaptersDisplayString(src)) + "</li>"
             );
           });
           htmlLines.push("</ul></div>");
@@ -1853,7 +1887,7 @@
         modules.forEach((m) => {
           const mappedNodes = (m.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
           const assess = moduleAssessments[m.moduleNumber];
-          const oerLinks = resolveOerLinksForModule(m, studio.oerSources, mappedNodes, studio.nodeOerAuditMap);
+          const oerLinks = resolveOerLinksForModule(m, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
           htmlLines.push("<h2>Module " + m.moduleNumber + ": " + escapeXml(m.title) + " (" + escapeXml(m.pacing || "") + ")</h2>");
           htmlLines.push("<h3>Module Learning Outcomes</h3><ul>");
@@ -1900,8 +1934,8 @@
           ...studio.graph.nodes.filter((n) => n.origin !== "subconcept").map((n, i) => (i + 1) + ". [" + n.bloom + "] " + (n.description || n.label)),
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Links",
-          ...(studio.oerSources.length
-            ? studio.oerSources.map((s) => "- **[" + s.title + "](" + (s.url || "https://openstax.org") + ")** (" + s.license + ") — " + s.chapters)
+          ...(safeOerSources.length
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** (" + (s.license || "CC BY 4.0") + ") — " + getChaptersDisplayString(s))
             : ["- No OER sources attached yet"]),
           "",
           "## Course Schedule & Module Plan",
@@ -1909,7 +1943,7 @@
         ];
         modules.forEach((m) => {
           const mappedNodes = (m.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
-          const oerLinks = resolveOerLinksForModule(m, studio.oerSources, mappedNodes, studio.nodeOerAuditMap);
+          const oerLinks = resolveOerLinksForModule(m, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
           const assess = moduleAssessments[m.moduleNumber];
 
           lines.push("### Module " + m.moduleNumber + ": " + m.title + " (" + (m.pacing || "") + ")");
@@ -1941,7 +1975,7 @@
           openPedagogyMode,
           iaiJustificationNotes,
           graph: studio.graph,
-          oerSources: studio.oerSources,
+          oerSources: safeOerSources,
           oerAuditMap: studio.nodeOerAuditMap,
           modulePlan: studio.generatedModulePlan,
           moduleAssessments
@@ -1960,8 +1994,8 @@
           iaiJustificationNotes.trim() || "_All core IAI descriptor outcomes are mapped sequentially across modules with aligned zero-cost OER materials and formative/summative assessments._",
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Hyperlinks",
-          ...(studio.oerSources.length
-            ? studio.oerSources.map((s) => "- **[" + s.title + "](" + (s.url || "https://openstax.org") + ")** — License: `" + s.license + "`")
+          ...(safeOerSources.length
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** — License: `" + (s.license || "CC BY 4.0") + "`")
             : ["- No OER sources attached yet."]),
           "",
           "## Outcome-by-Outcome Transfer Alignment Matrix",
@@ -2122,7 +2156,7 @@
         <window.StudioShell
           activePage={activeTab}
           onSelectTab={setActiveTab}
-          tabCounts={{ modules: modules.length, nodes: studio.graph.nodes.length, oer: studio.oerSources.length }}
+          tabCounts={{ modules: modules.length, nodes: studio.graph.nodes.length, oer: safeOerSources.length }}
           studio={studio}
           projects={projects}
           activeProjectId={activeProjectId}
@@ -2279,7 +2313,7 @@
                   )}
 
                   {/* OER Topic Guardrail Alert if any outcomes are unaddressed in OER */}
-                  {studio.oerSources.length > 0 && unaddressedCount > 0 && (
+                  {safeOerSources.length > 0 && unaddressedCount > 0 && (
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap">
                       <div className="text-amber-950">
                         <strong>⚠️ OER Topic Guardrail:</strong> {unaddressedCount} course outcome{unaddressedCount === 1 ? " is" : "s are"} not yet addressed in your attached OER chapters. Re-align modules so activities and quizzes only reference verified OER topics.
@@ -2405,7 +2439,7 @@
                       const isExpanded = expandedModNum === mod.moduleNumber;
                       const oerCheck = getModuleOerCoverageStatus(mod);
                       const mappedNodes = oerCheck.mappedNodes;
-                      const oerLinks = resolveOerLinksForModule(mod, studio.oerSources, mappedNodes, studio.nodeOerAuditMap);
+                      const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
                       const modAssess = moduleAssessments[mod.moduleNumber];
                       const isAssessDrawerOpen = openAssessModNum === mod.moduleNumber;
                       const activeAssessData = modAssess || (isAssessDrawerOpen ? getOrCreateModuleAssessment(mod) : null);
@@ -2812,7 +2846,7 @@
                                                 updateInlineModuleAssessment(mod.moduleNumber, {
                                                   ...activeAssessData,
                                                   renewableAssignment: {
-                                                    ...(activeAssessData.renewableAssignment || buildDefaultRenewableAssignment(mappedNodes[0], studio.oerSources, oerCheck.verifiedReading)),
+                                                    ...(activeAssessData.renewableAssignment || buildDefaultRenewableAssignment(mappedNodes[0], safeOerSources, oerCheck.verifiedReading)),
                                                     enabled: e.target.checked
                                                   }
                                                 })
@@ -3176,22 +3210,22 @@
                     <div className="lg:col-span-2 space-y-3">
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                          Attached OER Sources ({studio.oerSources.length})
+                          Attached OER Sources ({safeOerSources.length})
                         </h3>
-                        {studio.oerSources.length ? (
+                        {safeOerSources.length ? (
                           <div className="space-y-2">
-                            {studio.oerSources.map((src) => (
+                            {safeOerSources.map((src) => (
                               <div key={src.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex items-start justify-between gap-3">
                                 <div className="space-y-1 flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-xs font-bold text-slate-900">{src.title}</span>
+                                    <span className="text-xs font-bold text-slate-900">{src.title || "OER Resource"}</span>
                                     <select
-                                      aria-label={"License for " + src.title}
-                                      value={src.license}
+                                      aria-label={"License for " + (src.title || "OER")}
+                                      value={src.license || "CC BY 4.0"}
                                       onChange={(e) => handleUpdateOerLicense(src.id, e.target.value)}
                                       className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-pointer"
                                     >
-                                      {!OER_LICENSE_OPTIONS.includes(src.license) && (
+                                      {src.license && !OER_LICENSE_OPTIONS.includes(src.license) && (
                                         <option value={src.license}>{src.license}</option>
                                       )}
                                       {OER_LICENSE_OPTIONS.map((lic) => (
@@ -3199,9 +3233,9 @@
                                       ))}
                                     </select>
                                   </div>
-                                  <p className="text-[11px] text-slate-600">{src.chapters}</p>
-                                  <a href={src.url} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block font-semibold">
-                                    {src.url} ↗
+                                  <p className="text-[11px] text-slate-600">{getChaptersDisplayString(src)}</p>
+                                  <a href={src.url || "https://openstax.org"} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block font-semibold">
+                                    {src.url || "https://openstax.org"} ↗
                                   </a>
                                 </div>
                                 <button
@@ -3227,8 +3261,8 @@
                           {studio.graph.nodes.map((n) => {
                             const audit = studio.nodeOerAuditMap[n.id] || {
                               status: "uncovered",
-                              label: studio.oerSources.length ? "Needs Audit" : "Pending OER Selection",
-                              rationale: studio.oerSources.length
+                              label: safeOerSources.length ? "Needs Audit" : "Pending OER Selection",
+                              rationale: safeOerSources.length
                                 ? "Click Run OER Coverage Audit above to verify chapter alignment and confidence signals."
                                 : "Attach an OER textbook above to map chapters to this outcome."
                             };
@@ -3400,7 +3434,7 @@
                         {oerCoveredCount} / {studio.graph.nodes.length} Topics
                       </div>
                       <p className="text-[11px] text-slate-600 mt-1">
-                        {studio.oerSources.length} CC-licensed OER source{studio.oerSources.length === 1 ? "" : "s"} with live links.
+                        {safeOerSources.length} CC-licensed OER source{safeOerSources.length === 1 ? "" : "s"} with live links.
                       </p>
                     </div>
 
@@ -3520,11 +3554,11 @@
                       <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Multi-LMS &amp; Common Cartridge Portability</div>
                       <h2 className="text-lg font-bold text-slate-900 mt-0.5">Export {studio.courseCode}: {studio.courseTitle}</h2>
                       <p className="text-xs text-slate-500 mt-1">
-                        Every export embeds <strong>live clickable hyperlinks</strong> to all {studio.oerSources.length} attached OER source{studio.oerSources.length === 1 ? "" : "s"}, module pages, and OER-grounded assessments.
+                        Every export embeds <strong>live clickable hyperlinks</strong> to all {safeOerSources.length} attached OER source{safeOerSources.length === 1 ? "" : "s"}, module pages, and OER-grounded assessments.
                       </p>
                     </div>
                     <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      ✓ {studio.oerSources.length} Live OER Link{studio.oerSources.length === 1 ? "" : "s"} Ready
+                      ✓ {safeOerSources.length} Live OER Link{safeOerSources.length === 1 ? "" : "s"} Ready
                     </span>
                   </div>
 
