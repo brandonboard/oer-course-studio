@@ -2,7 +2,7 @@
   const { useState, useMemo, useRef, createElement: h } = React;
   const E = global.IAIEngine;
 
-  function StudioShell({ activePage, studio, children, rightSidebar = null }) {
+  function StudioShell({ activePage, onSelectTab, tabCounts = {}, studio, children, rightSidebar = null }) {
     const [showApiModal, setShowApiModal] = useState(false);
     const [apiKeyDraft, setApiKeyDraft] = useState(studio.apiKey || "");
     const [keyTestStatus, setKeyTestStatus] = useState({ state: "idle", message: "" });
@@ -11,12 +11,16 @@
     const [copiedExport, setCopiedExport] = useState(false);
     const projectFileInputRef = useRef(null);
 
-    const navPages = [
-      { id: "graph", href: "index.html", label: "1. Course Workbench" },
-      { id: "plan", href: "plan.html", label: "2. Module Pacing (" + (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount) + ")" },
-      { id: "oer", href: "oer.html", label: "3. OER Library (" + studio.oerSources.length + ")" },
-      { id: "studio", href: "studio.html", label: "4. Assessments & Labs" },
-      { id: "articulation", href: "articulation.html", label: "5. IAI Articulation" }
+    const modCount = tabCounts.modules ?? (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount || 16);
+    const oerCount = tabCounts.oer ?? (studio.oerSources?.length || 0);
+    const nodeCount = tabCounts.nodes ?? (studio.graph?.nodes?.length || 0);
+
+    const navTabs = [
+      { id: "modules", label: "1. Syllabus & Modules (" + modCount + ")" },
+      { id: "graph", label: "2. Prerequisite Map (" + nodeCount + ")" },
+      { id: "oer", label: "3. OER Library (" + oerCount + ")" },
+      { id: "assessments", label: "4. Assessments & Labs" },
+      { id: "export", label: "5. IAI Alignment & Canvas Export" }
     ];
 
     const handleTestApiKey = async () => {
@@ -42,7 +46,7 @@
       setApiKeyDraft(trimmed);
       setKeyTestStatus({ state: "idle", message: "" });
       setShowApiModal(false);
-      if (trimmed) studio.setStatusBanner("Gemini API key saved across all studio pages.");
+      if (trimmed) studio.setStatusBanner("Gemini API key saved.");
     };
 
     const handleExportProjectFile = () => {
@@ -61,10 +65,7 @@
         selectedNodeId: studio.selectedNodeId,
         assessTargetId: studio.assessTargetId,
         syllabusText: studio.syllabusText,
-        generatedAssessment: studio.generatedAssessment,
-        targetCourseCode: studio.targetCourseCode,
-        targetCourseTitle: studio.targetCourseTitle,
-        targetCourseDesc: studio.targetCourseDesc
+        generatedAssessment: studio.generatedAssessment
       };
       const slug = (studio.courseCode || "iai-course").toLowerCase().replace(/\s+/g, "-");
       const blob = new Blob([JSON.stringify(projectData, null, 2)], { type: "application/json" });
@@ -100,7 +101,7 @@
             const relaid = E.computeAcyclicLayout(parsed.graph.nodes, parsed.graph.edges || [], 820);
             studio.setGraph(relaid);
             studio.setSelectedNodeId(parsed.selectedNodeId || relaid.nodes[0]?.id || "");
-            studio.syncDownstreamStages(nextCode, nextTitle, relaid, nextSources, null, parsed.desiredModuleCount || 8, parsed.courseModality || "In-Person / Hybrid", nextAudit);
+            studio.syncDownstreamStages(nextCode, nextTitle, relaid, nextSources, null, parsed.desiredModuleCount || 16, parsed.courseModality || "In-Person", nextAudit);
           }
           if (parsed.generatedModulePlan) studio.setGeneratedModulePlan(parsed.generatedModulePlan);
           if (parsed.syllabusText) studio.setSyllabusText(parsed.syllabusText);
@@ -138,26 +139,35 @@
       a.click();
     };
 
+    const switchTab = (tabId) => {
+      if (typeof onSelectTab === "function") onSelectTab(tabId);
+    };
+
     return h("div", { className: "flex flex-col h-screen bg-slate-50 text-slate-900 overflow-hidden" },
       h("header", { className: "bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 shrink-0 flex-wrap" },
         h("div", { className: "flex items-center gap-2.5" },
-          h("a", { href: "index.html", className: "w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm" }, "OER"),
+          h("button", {
+            type: "button",
+            onClick: () => switchTab("modules"),
+            className: "w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm"
+          }, "OER"),
           h("div", null,
             h("div", { className: "flex items-center gap-2" },
               h("h1", { className: "font-bold text-sm sm:text-base text-slate-900 leading-tight" }, "IAI OER Course-Building Studio"),
-              h("span", { className: "text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" }, "✓ Synced " + studio.lastSavedTime)
+              h("span", { className: "text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" }, "✓ Saved " + studio.lastSavedTime)
             ),
-            h("p", { className: "text-[11px] text-slate-500" }, studio.courseCode + ": " + studio.courseTitle + " • " + (studio.courseModality || "In-Person") + " (" + (studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount) + " Modules)")
+            h("p", { className: "text-[11px] text-slate-500" }, studio.courseCode + ": " + studio.courseTitle + " • " + (studio.courseModality || "In-Person") + " (" + modCount + " Modules)")
           )
         ),
         h("nav", { className: "flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 overflow-x-auto" },
-          navPages.map((p) =>
-            h("a", {
-              key: p.id,
-              href: p.href,
+          navTabs.map((t) =>
+            h("button", {
+              key: t.id,
+              type: "button",
+              onClick: () => switchTab(t.id),
               className: "px-2.5 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap " +
-                (activePage === p.id ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900")
-            }, p.label)
+                (activePage === t.id ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900")
+            }, t.label)
           )
         ),
         h("div", { className: "flex items-center gap-1.5" },
@@ -172,7 +182,7 @@
             h("span", { className: "w-2 h-2 rounded-full " + (studio.apiKey ? "bg-emerald-500" : "bg-amber-500 animate-pulse") }),
             studio.apiKey ? "Live AI" : "API Key"
           ),
-          h("button", { onClick: () => setShowExportModal(true), className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition" }, "Canvas & Export")
+          h("button", { onClick: () => switchTab("export"), className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition" }, "Canvas Export")
         )
       ),
       h("div", { className: "flex flex-1 overflow-hidden" },
@@ -211,7 +221,11 @@
           h("div", { className: "bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2" },
             h("div", { className: "flex items-center justify-between" },
               h("span", { className: "text-[11px] font-bold uppercase text-slate-700" }, "OER Coverage Audit"),
-              h("a", { href: "oer.html", className: "text-[11px] font-bold text-indigo-700 hover:underline" }, "+ Align OER")
+              h("button", {
+                type: "button",
+                onClick: () => switchTab("oer"),
+                className: "text-[11px] font-bold text-indigo-700 hover:underline"
+              }, "+ Align OER")
             ),
             h("div", { className: "grid grid-cols-3 gap-1.5 text-center" },
               h("div", { className: "bg-emerald-50 border border-emerald-200 rounded p-1" },
@@ -240,7 +254,7 @@
                 h("div", { className: "text-[10px] text-violet-700" }, "Topics")
               ),
               h("div", { className: "bg-slate-50 border border-slate-200 rounded-md p-1.5" },
-                h("div", { className: "text-sm font-bold text-emerald-700" }, studio.generatedModulePlan?.modules?.length || studio.desiredModuleCount),
+                h("div", { className: "text-sm font-bold text-emerald-700" }, modCount),
                 h("div", { className: "text-[10px] text-slate-500" }, "Modules")
               )
             )
@@ -258,7 +272,7 @@
           h("p", { className: "text-xs text-slate-600 leading-relaxed" },
             "Stored only in your browser’s ",
             h("code", { className: "bg-slate-100 px-1 rounded" }, "localStorage"),
-            " and shared across all studio pages. Need a free key? ",
+            ". Need a free key? ",
             h("a", { href: E.AI_STUDIO_KEY_URL, target: "_blank", rel: "noreferrer", className: "font-bold text-indigo-600 underline" }, "Get one at Google AI Studio ↗")
           ),
           h("div", { className: "flex gap-2" },
