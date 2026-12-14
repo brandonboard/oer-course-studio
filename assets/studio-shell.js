@@ -177,27 +177,14 @@
       ),
       h("div", { className: "flex flex-1 overflow-hidden" },
         h("aside", { className: "w-72 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto p-3.5 gap-3" },
-          h("div", null,
-            h("div", { className: "flex items-center justify-between mb-1.5" },
-              h("label", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500" }, "IAI Starter Courses"),
+          h("div", { className: "space-y-2" },
+            h("div", { className: "flex items-center justify-between" },
+              h("span", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500" }, "Course Profile"),
               h("button", { onClick: handleResetWorkspace, className: "text-[10px] text-slate-400 hover:text-rose-600 underline" }, "Reset")
             ),
-            h("div", { className: "grid grid-cols-3 gap-1.5" },
-              Object.keys(E.IAI_PRESETS).map((k) =>
-                h("button", {
-                  key: k,
-                  onClick: () => studio.handleSelectPreset(k),
-                  disabled: studio.isGenerating,
-                  className: "px-2 py-1.5 rounded-md text-xs font-semibold border text-center transition disabled:opacity-50 " +
-                    (studio.selectedPresetKey === k ? "bg-indigo-50 border-indigo-500 text-indigo-700" : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100")
-                }, k)
-              )
-            )
-          ),
-          h("div", { className: "space-y-2" },
             h("div", { className: "grid grid-cols-2 gap-2" },
               h("div", null,
-                h("label", { className: "block text-xs font-semibold text-slate-700 mb-1" }, "IAI Code"),
+                h("label", { className: "block text-xs font-semibold text-slate-700 mb-1" }, "Course / IAI Code"),
                 h("input", { value: studio.courseCode, onChange: (e) => studio.setCourseCode(e.target.value), className: "w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md" })
               ),
               h("div", null,
@@ -206,9 +193,9 @@
               )
             ),
             h("div", null,
-              h("label", { className: "block text-xs font-semibold text-slate-700 mb-1" }, "IAI Course Outcomes Descriptor"),
+              h("label", { className: "block text-xs font-semibold text-slate-700 mb-1" }, "Course Description & Outcomes"),
               h("textarea", {
-                rows: 4,
+                rows: 5,
                 value: studio.courseDescription,
                 onChange: (e) => studio.setCourseDescription(e.target.value),
                 className: "w-full p-2.5 text-xs border border-slate-300 rounded-md leading-relaxed"
@@ -242,15 +229,15 @@
             )
           ),
           h("div", { className: "border-t border-slate-200 pt-2.5 mt-auto" },
-            h("div", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5" }, "Provenance Breakdown"),
+            h("div", { className: "text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5" }, "Course Map Summary"),
             h("div", { className: "grid grid-cols-3 gap-2 text-center" },
               h("div", { className: "bg-slate-50 border border-slate-200 rounded-md p-1.5" },
                 h("div", { className: "text-sm font-bold text-indigo-700" }, studio.iaiCoreCount),
-                h("div", { className: "text-[10px] text-slate-500" }, "IAI Core")
+                h("div", { className: "text-[10px] text-slate-500" }, "Outcomes")
               ),
               h("div", { className: "bg-violet-50 border border-violet-200 rounded-md p-1.5" },
                 h("div", { className: "text-sm font-bold text-violet-700" }, studio.subconceptCount),
-                h("div", { className: "text-[10px] text-violet-700" }, "Subconcepts")
+                h("div", { className: "text-[10px] text-violet-700" }, "Topics")
               ),
               h("div", { className: "bg-slate-50 border border-slate-200 rounded-md p-1.5" },
                 h("div", { className: "text-sm font-bold text-emerald-700" }, studio.graph.edges.length),
