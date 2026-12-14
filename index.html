@@ -20,7 +20,7 @@
 
   <script type="text/babel">
     const { useState, useMemo, useRef, useEffect } = React;
-    const E = window.IAIEngine;
+    const E = window.IAIEngine || {};
     const NL = String.fromCharCode(10);
 
     if (window.pdfjsLib) {
@@ -49,6 +49,62 @@
       { title: "OpenStax College Algebra (2e)", url: "https://openstax.org/details/books/college-algebra-2e", license: "CC BY 4.0", chapters: "Ch. 1 Prerequisites; Ch. 2 Equations & Inequalities; Ch. 3 Functions; Ch. 5 Polynomial & Rational Functions; Ch. 6 Exponential & Logarithmic Functions" },
       { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" }
     ];
+
+    function createDefaultAssessment(courseCode, targetNode, oerSources = []) {
+      if (typeof E.buildDeterministicAssessment === "function") {
+        return E.buildDeterministicAssessment(courseCode, targetNode, oerSources);
+      }
+      const label = targetNode?.label || "Core Concept";
+      const desc = targetNode?.description || label;
+      const bloom = targetNode?.bloom || "Apply";
+      const oerRef = oerSources?.[0]?.title ? " (" + oerSources[0].title + ")" : "";
+      return {
+        targetNodeId: targetNode?.id || "",
+        title: "Assessment & Lab: " + label,
+        quiz: [
+          {
+            question: "Which statement best demonstrates mastery of " + label + " (" + bloom + " level)?",
+            options: [
+              "Accurately applying " + label + " to interpret evidence and justify conclusions",
+              "Memorizing terminology without connecting it to course outcomes",
+              "Ignoring underlying assumptions when analyzing a problem",
+              "Selecting an arbitrary method regardless of problem constraints"
+            ],
+            correctIndex: 0,
+            rationale: "Aligned to " + (courseCode || "course") + " outcome: " + desc
+          },
+          {
+            question: "When evaluating an applied problem involving " + label + ", what is the most essential first step?",
+            options: [
+              "Jump directly to a final conclusion before examining the data",
+              "Identify the governing principles, variables, and assumptions for " + label,
+              "Disregard boundary conditions and context",
+              "Rely solely on intuition rather than structured verification"
+            ],
+            correctIndex: 1,
+            rationale: "Structured verification ensures validity and transferability across contexts."
+          }
+        ],
+        scenario: {
+          context: "Real-world applied case scenario aligned to " + label + oerRef + ".",
+          studentPrompt: "Examine the scenario data, apply the core principles of " + label + ", and write an evidence-based justification addressing: " + desc,
+          deliverable: "2-page structured analysis or worked solution."
+        },
+        virtualLab: {
+          toolName: "PhET / Desmos / LibreTexts Interactive OER Simulation",
+          objective: "Manipulate key parameters related to " + label + " and compare empirical results with theoretical expectations.",
+          procedureSteps: [
+            "Open the simulation workspace and record baseline parameter values.",
+            "Conduct 3 controlled trials varying the primary independent variable.",
+            "Tabulate observations and explain how the results demonstrate " + label + "."
+          ]
+        },
+        rubric: [
+          { criterion: "Conceptual Accuracy", exemplary: "Applies concepts accurately with zero errors.", proficient: "Applies concepts with minor errors.", developing: "Partial understanding with conceptual gaps." },
+          { criterion: "Evidence & Reasoning", exemplary: "Supports conclusions with complete quantitative/textual evidence.", proficient: "Supports conclusions with adequate evidence.", developing: "Limited supporting evidence." }
+        ]
+      };
+    }
 
     function inferBloomFromText(text) {
       const lower = String(text || "").toLowerCase();
@@ -259,41 +315,22 @@
         if (existing && existing.targetNodeId === assessTargetNode.id) {
           setAssessDraft(existing);
         } else {
-          const built = E.buildDeterministicAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
+          const built = createDefaultAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
           setAssessDraft({
-            targetNodeId: assessTargetNode.id,
-            title: built.title || ("Assessment & Lab: " + assessTargetNode.label),
-            quiz: built.quiz || [],
-            scenario: built.scenario || {
-              context: "Real-world applied problem set aligned to " + assessTargetNode.label + ".",
-              studentPrompt: "Analyze the dataset/case below, apply the core principles of " + assessTargetNode.label + ", and justify your recommendation.",
-              deliverable: "2-page structured analysis or worked solution."
-            },
-            virtualLab: built.virtualLab || {
-              toolName: "PhET / Desmos / Interactive OER Simulation",
-              objective: "Manipulate variables related to " + assessTargetNode.label + " and record observations.",
-              procedureSteps: [
-                "Launch the open simulation and set baseline parameters.",
-                "Run 3 experimental trials varying the primary independent variable.",
-                "Record outputs in a table and compare against theoretical predictions."
-              ]
-            },
-            rubric: built.rubric || [
-              { criterion: "Conceptual Accuracy", exemplary: "Applies concepts accurately with zero errors.", proficient: "Applies concepts with minor errors.", developing: "Partial understanding with gaps." },
-              { criterion: "Evidence & Reasoning", exemplary: "Supports conclusions with complete quantitative/textual evidence.", proficient: "Supports conclusions with adequate evidence.", developing: "Limited supporting evidence." }
-            ]
+            ...built,
+            targetNodeId: assessTargetNode.id
           });
         }
       }, [assessTargetNode?.id]);
 
       const svgDimensions = useMemo(() => {
-        const maxX = Math.max(540, ...studio.graph.nodes.map((n) => (n.x || 0) + E.NODE_WIDTH + 48));
+        const maxX = Math.max(540, ...studio.graph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 48));
         const maxY = Math.max(420, ...studio.graph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 48));
         return { width: maxX, height: maxY };
       }, [studio.graph.nodes]);
 
       const fitGraphToViewport = (targetGraph = studio.graph, vp = canvasViewport) => {
-        const gMaxX = Math.max(540, ...targetGraph.nodes.map((n) => (n.x || 0) + E.NODE_WIDTH + 48));
+        const gMaxX = Math.max(540, ...targetGraph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 48));
         const gMaxY = Math.max(420, ...targetGraph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 48));
         const bestZoom = Math.max(0.55, Math.min(1.05, +Math.min((vp.width - 24) / gMaxX, (vp.height - 24) / gMaxY).toFixed(2)));
         setZoom(bestZoom);
@@ -330,7 +367,8 @@
       const moduleColorMap = useMemo(() => {
         const mods = Array.from(new Set(studio.graph.nodes.map((n) => n.module)));
         const map = {};
-        mods.forEach((m, i) => { map[m] = E.MODULE_PALETTE[i % E.MODULE_PALETTE.length]; });
+        const palette = E.MODULE_PALETTE || [{ bg: "#eef2ff", border: "#6366f1", text: "#3730a3" }];
+        mods.forEach((m, i) => { map[m] = palette[i % palette.length]; });
         return map;
       }, [studio.graph.nodes]);
 
@@ -421,7 +459,7 @@
                   origin: "iai",
                   label: n.label || ("Outcome " + (idx + 1)),
                   module: n.module || "Core Outcomes",
-                  bloom: E.BLOOM_COLORS[n.bloom] ? n.bloom : inferBloomFromText(n.description || n.label),
+                  bloom: (E.BLOOM_COLORS && E.BLOOM_COLORS[n.bloom]) ? n.bloom : inferBloomFromText(n.description || n.label),
                   skosUri: "iai:" + slug + "/" + uid,
                   description: n.description || n.label,
                   oerIdea: n.oerIdea || ("OER reading and practice for " + n.label)
@@ -710,7 +748,6 @@
               return;
             }
           }
-          // Deterministic keyword/topic match audit
           const nextAudit = {};
           const oerBlob = studio.oerSources.map((s) => (s.title + " " + s.chapters).toLowerCase()).join(" ");
           studio.graph.nodes.forEach((n, idx) => {
@@ -758,27 +795,8 @@
               return;
             }
           }
-          const built = E.buildDeterministicAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
-          const updated = {
-            targetNodeId: assessTargetNode.id,
-            title: built.title || ("Assessment & Lab: " + assessTargetNode.label),
-            quiz: built.quiz || [],
-            scenario: built.scenario || {
-              context: "Applied case scenario for " + assessTargetNode.label + ".",
-              studentPrompt: "Evaluate the evidence and apply " + assessTargetNode.label + " to propose a justified solution.",
-              deliverable: "Structured written analysis or problem set."
-            },
-            virtualLab: built.virtualLab || {
-              toolName: "Interactive Open Simulation (PhET / Desmos / LibreTexts)",
-              objective: "Investigate system behavior for " + assessTargetNode.label + ".",
-              procedureSteps: [
-                "Configure initial variables in the simulation workspace.",
-                "Collect observations across 3 controlled variations.",
-                "Synthesize findings and connect back to the learning outcome."
-              ]
-            },
-            rubric: built.rubric || []
-          };
+          const built = createDefaultAssessment(studio.courseCode, assessTargetNode, studio.oerSources);
+          const updated = { ...built, targetNodeId: assessTargetNode.id };
           setAssessDraft(updated);
           studio.setGeneratedAssessment(updated);
           studio.setStatusBanner("Generated assessment package for " + assessTargetNode.label);
@@ -863,6 +881,9 @@
       };
 
       const selectedNodeAudit = selectedNode ? studio.nodeOerAuditMap[selectedNode.id] : null;
+      const nodeW = E.NODE_WIDTH || 210;
+      const bloomColors = E.BLOOM_COLORS || { Understand: { bg: "#eff6ff", border: "#3b82f6", text: "#1e40af" } };
+      const modPalette = E.MODULE_PALETTE || [{ bg: "#eef2ff", border: "#6366f1", text: "#3730a3" }];
 
       // Right inspector sidebar shown only on the Prerequisite Map tab
       const rightSidebar = activeTab === "graph" ? (
@@ -970,7 +991,7 @@
                     <div>
                       <label className="block text-xs font-semibold mb-1">Cognitive Level</label>
                       <select value={editDraft.bloom} onChange={(e) => setEditDraft({ ...editDraft, bloom: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white">
-                        {Object.keys(E.BLOOM_COLORS).map((b) => <option key={b} value={b}>{b}</option>)}
+                        {Object.keys(bloomColors).map((b) => <option key={b} value={b}>{b}</option>)}
                       </select>
                     </div>
                   </div>
@@ -1288,12 +1309,12 @@
                         const sameBand = (src.band ?? 0) === (tgt.band ?? 0);
                         let pathD = "";
                         if (sameBand) {
-                          const x1 = src.isReversedRow ? src.x : src.x + E.NODE_WIDTH;
-                          const x2 = src.isReversedRow ? tgt.x + E.NODE_WIDTH : tgt.x;
+                          const x1 = src.isReversedRow ? src.x : src.x + nodeW;
+                          const x2 = src.isReversedRow ? tgt.x + nodeW : tgt.x;
                           const y1 = src.y + srcH / 2, y2 = tgt.y + tgtH / 2, cx = (x1 + x2) / 2;
                           pathD = "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
                         } else {
-                          const x1 = src.x + E.NODE_WIDTH / 2, y1 = src.y + srcH, x2 = tgt.x + E.NODE_WIDTH / 2, y2 = tgt.y, cy = (y1 + y2) / 2;
+                          const x1 = src.x + nodeW / 2, y1 = src.y + srcH, x2 = tgt.x + nodeW / 2, y2 = tgt.y, cy = (y1 + y2) / 2;
                           pathD = "M " + x1 + " " + y1 + " C " + x1 + " " + cy + ", " + x2 + " " + cy + ", " + x2 + " " + y2;
                         }
                         return <path key={i} d={pathD} fill="none" stroke={isHighlighted ? "#4f46e5" : "#cbd5e1"} strokeWidth={isHighlighted ? 2.5 : 1.75} strokeDasharray={src.origin === "subconcept" ? "4 3" : undefined} markerEnd={isHighlighted ? "url(#arrow-active)" : "url(#arrow)"} />;
@@ -1307,7 +1328,7 @@
                         const matchesOrigin = originFilter === "all" || (originFilter === "subconcept" ? isSub : !isSub);
                         const audit = studio.nodeOerAuditMap[n.id] || { status: "uncovered" };
                         const boxH = n.height || 92;
-                        const palette = colorMode === "bloom" ? (E.BLOOM_COLORS[n.bloom] || E.BLOOM_COLORS.Understand) : (moduleColorMap[n.module] || E.MODULE_PALETTE[0]);
+                        const palette = colorMode === "bloom" ? (bloomColors[n.bloom] || bloomColors.Understand) : (moduleColorMap[n.module] || modPalette[0]);
                         const strokeColor = isSelected ? "#4f46e5" : audit.status === "full" ? "#059669" : audit.status === "partial" ? "#d97706" : isSub ? "#7c3aed" : palette.border;
 
                         return (
@@ -1317,8 +1338,8 @@
                             onClick={(ev) => { ev.stopPropagation(); studio.setSelectedNodeId(n.id); setIsEditingNode(false); }}
                             style={{ cursor: "pointer", opacity: matchesSearch && matchesOrigin ? (inLineage ? 1 : 0.45) : 0.16 }}
                           >
-                            <rect width={E.NODE_WIDTH} height={boxH} rx="10" fill={isSub ? "#ffffff" : palette.bg} stroke={strokeColor} strokeWidth={isSelected ? 3.2 : 1.8} strokeDasharray={isSub ? "5 3" : undefined} />
-                            <foreignObject x="10" y="7" width={E.NODE_WIDTH - 20} height={boxH - 12}>
+                            <rect width={nodeW} height={boxH} rx="10" fill={isSub ? "#ffffff" : palette.bg} stroke={strokeColor} strokeWidth={isSelected ? 3.2 : 1.8} strokeDasharray={isSub ? "5 3" : undefined} />
+                            <foreignObject x="10" y="7" width={nodeW - 20} height={boxH - 12}>
                               <div xmlns="http://www.w3.org/1999/xhtml" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "3px" }}>
                                   <span style={{ fontSize: "8.5px", fontWeight: "700", color: palette.text, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1830,7 +1851,7 @@
                   <div className="grid grid-cols-2 gap-2">
                     <input value={newNodeForm.module} onChange={(e) => setNewNodeForm({ ...newNodeForm, module: e.target.value })} placeholder="Unit / Module" className="px-3 py-1.5 text-xs border border-slate-300 rounded-md" />
                     <select value={newNodeForm.bloom} onChange={(e) => setNewNodeForm({ ...newNodeForm, bloom: e.target.value })} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white">
-                      {Object.keys(E.BLOOM_COLORS).map((b) => <option key={b} value={b}>{b}</option>)}
+                      {Object.keys(bloomColors).map((b) => <option key={b} value={b}>{b}</option>)}
                     </select>
                   </div>
                   <select value={newNodeForm.prereqId} onChange={(e) => setNewNodeForm({ ...newNodeForm, prereqId: e.target.value })} className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white">
