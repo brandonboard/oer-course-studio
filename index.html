@@ -44,6 +44,18 @@
       { value: 16, label: "16 Modules (16-Week Semester)" }
     ];
 
+    const OER_LICENSE_OPTIONS = [
+      "CC BY 4.0",
+      "CC BY-SA 4.0",
+      "CC BY-NC 4.0",
+      "CC BY-NC-SA 4.0",
+      "CC BY-ND 4.0",
+      "CC BY-NC-ND 4.0",
+      "CC0 1.0 (Public Domain Dedication)",
+      "Public Domain",
+      "All Rights Reserved (Library Licensed / Free Access)"
+    ];
+
     const QUICK_OER_CATALOG = [
       { title: "OpenStax Introductory Statistics (2e)", url: "https://openstax.org/details/books/introductory-statistics-2e", license: "CC BY 4.0", chapters: "Ch. 1 Sampling & Data; Ch. 2 Descriptive Statistics; Ch. 3 Probability; Ch. 8 Confidence Intervals; Ch. 9 Hypothesis Testing; Ch. 12 Linear Regression" },
       { title: "OpenStax Biology (2e)", url: "https://openstax.org/details/books/biology-2e", license: "CC BY 4.0", chapters: "Unit 1 Chemistry of Life; Unit 2 The Cell; Unit 3 Genetics; Unit 4 Evolutionary Processes; Unit 8 Ecology" },
@@ -306,7 +318,7 @@
         .replace(/'/g, "&apos;");
     }
 
-    function buildCanvasQti12Xml(courseCode, courseTitle, targetLabel, quizItems) {
+    function buildStandardQti12Xml(courseCode, courseTitle, targetLabel, quizItems) {
       const ident = "iai_qti_" + Date.now().toString(36);
       const lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -350,12 +362,42 @@
       return lines.join(NL);
     }
 
+    function buildMoodleXml(courseCode, courseTitle, quizItems) {
+      const lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<quiz>',
+        '  <question type="category">',
+        '    <category><text>$course$/top/' + escapeXml(courseCode + " - " + courseTitle) + '</text></category>',
+        '  </question>'
+      ];
+      (quizItems || []).forEach((q, idx) => {
+        const options = Array.isArray(q.options) && q.options.length ? q.options : ["Option A", "Option B", "Option C", "Option D"];
+        const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
+        lines.push('  <question type="multichoice">');
+        lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+        lines.push('    <questiontext format="html"><text><![CDATA[<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+        if (q.rationale) {
+          lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
+        }
+        lines.push('    <defaultgrade>1.0000000</defaultgrade>');
+        lines.push('    <single>true</single>');
+        lines.push('    <shuffleanswers>true</shuffleanswers>');
+        options.forEach((opt, oIdx) => {
+          const frac = oIdx === correctIdx ? "100" : "0";
+          lines.push('    <answer fraction="' + frac + '" format="html"><text><![CDATA[<p>' + opt + '</p>]]></text></answer>');
+        });
+        lines.push('  </question>');
+      });
+      lines.push('</quiz>');
+      return lines.join(NL);
+    }
+
     function StandaloneCourseWorkbench() {
       const studio = window.useStudioWorkspace(820);
       const canvasContainerRef = useRef(null);
       const syllabusFileRef = useRef(null);
 
-      // Single-page active tab: "modules" | "graph" | "oer" | "assessments" | "export"
+      // Single-page active tab: "modules" | "graph" | "oer" | "assessments" | "alignment" | "export"
       const [activeTab, setActiveTab] = useState("modules");
 
       // UX States: Single clean progress overlay, undo snapshot, auto-save timestamp, onboarding banner
@@ -383,6 +425,11 @@
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz"); // "quiz" | "scenario" | "open_pedagogy"
       const [generatingModNum, setGeneratingModNum] = useState(null);
+
+      // IAI Alignment Page Notes State
+      const [iaiJustificationNotes, setIaiJustificationNotes] = useState(() => {
+        try { return localStorage.getItem("iai_alignment_notes_v1") || ""; } catch (e) { return ""; }
+      });
 
       // Graph state
       const [canvasViewport, setCanvasViewport] = useState({ width: 820, height: 640 });
@@ -1072,6 +1119,13 @@
         studio.setStatusBanner("Added OER source & updated module readings: " + added.title);
       };
 
+      const handleUpdateOerLicense = (id, nextLicense) => {
+        const nextSources = studio.oerSources.map((s) => (s.id === id ? { ...s, license: nextLicense } : s));
+        studio.setOerSources(nextSources);
+        markSavedNow();
+        studio.setStatusBanner("Updated OER license to " + nextLicense + ".");
+      };
+
       const handleRemoveOerSource = (id) => {
         const nextSources = studio.oerSources.filter((s) => s.id !== id);
         studio.setOerSources(nextSources);
@@ -1132,7 +1186,7 @@
         }
       };
 
-      // --- Download Helpers ---
+      // --- Download & Export Helpers ---
       const downloadFile = (filename, content, mime) => {
         const blob = new Blob([content], { type: mime });
         const url = URL.createObjectURL(blob);
@@ -1145,14 +1199,7 @@
         URL.revokeObjectURL(url);
       };
 
-      const handleDownloadModuleQti = (mod) => {
-        const assess = getOrCreateModuleAssessment(mod);
-        if (!assess) return;
-        const xml = buildCanvasQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, assess.quiz || []);
-        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_Canvas_QTI12.xml", xml, "application/xml;charset=utf-8");
-      };
-
-      const handleDownloadAllModulesQti = () => {
+      const getCombinedCourseQuestions = () => {
         const allQuestions = [];
         modules.forEach((m) => {
           const assess = getOrCreateModuleAssessment(m);
@@ -1163,13 +1210,30 @@
             });
           });
         });
-        const xml = buildCanvasQti12Xml(studio.courseCode, studio.courseTitle, "Full Course Quiz Bank", allQuestions);
-        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_FullCourse_Canvas_QTI12.xml", xml, "application/xml;charset=utf-8");
+        return allQuestions;
       };
 
-      const handleDownloadCanvasOverviewHtml = () => {
+      const handleDownloadModuleQti = (mod) => {
+        const assess = getOrCreateModuleAssessment(mod);
+        if (!assess) return;
+        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, assess.quiz || []);
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_QTI12.xml", xml, "application/xml;charset=utf-8");
+      };
+
+      const handleDownloadAllModulesQti = (lmsPrefix = "Canvas") => {
+        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Full Course Quiz Bank", getCombinedCourseQuestions());
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_" + lmsPrefix + "_FullCourse_QTI12.xml", xml, "application/xml;charset=utf-8");
+      };
+
+      const handleDownloadMoodleQuizXml = () => {
+        const xml = buildMoodleXml(studio.courseCode, studio.courseTitle, getCombinedCourseQuestions());
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Moodle_QuestionBank.xml", xml, "application/xml;charset=utf-8");
+      };
+
+      const handleDownloadLmsCourseReaderHtml = (lmsLabel = "LMS") => {
         const htmlLines = [
-          "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</title></head><body>",
+          "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</title>",
+          "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{border-bottom:2px solid #4f46e5;padding-bottom:.5rem}h2{color:#1e1b4b;margin-top:2rem}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:10px}@media print{body{max-width:100%;margin:0}}</style></head><body>",
           "<h1>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
           "<p><strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + (openPedagogyMode ? " | <strong>Open Pedagogy Enabled</strong>" : "") + "</p>",
           "<hr/>"
@@ -1179,13 +1243,13 @@
           const assess = moduleAssessments[m.moduleNumber];
           htmlLines.push("<h2>Module " + m.moduleNumber + ": " + escapeXml(m.title) + " (" + escapeXml(m.pacing || "") + ")</h2>");
           htmlLines.push("<h3>Module Learning Outcomes</h3><ul>");
-          mappedNodes.forEach((n) => htmlLines.push("<li>[" + escapeXml(n.bloom) + "] " + escapeXml(n.description || n.label) + "</li>"));
+          mappedNodes.forEach((n) => htmlLines.push("<li><strong>[" + escapeXml(n.bloom) + "]</strong> " + escapeXml(n.description || n.label) + "</li>"));
           htmlLines.push("</ul>");
-          htmlLines.push("<p><strong>Aligned OER Readings:</strong> " + escapeXml((m.oerReadings || []).join("; ") || "See Canvas OER links") + "</p>");
+          htmlLines.push("<p><strong>Aligned OER Readings:</strong> " + escapeXml((m.oerReadings || []).join("; ") || "See aligned OER links") + "</p>");
           htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(m.activeLearning || "") + "</p>");
           htmlLines.push("<p><strong>Formative Check:</strong> " + escapeXml(m.formativeCheck || "") + "</p>");
           if (assess?.renewableAssignment?.enabled) {
-            htmlLines.push("<div style='border:1px solid #0d9488;padding:12px;background:#f0fdfa;margin-top:8px;'>");
+            htmlLines.push("<div class='op-box'>");
             htmlLines.push("<strong>Renewable Open Pedagogy Assignment (" + escapeXml(assess.renewableAssignment.artifactType) + "):</strong> ");
             htmlLines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
             htmlLines.push("<p><em>" + escapeXml(assess.renewableAssignment.studentAgencyClause) + "</em></p>");
@@ -1194,10 +1258,10 @@
           htmlLines.push("<hr/>");
         });
         htmlLines.push("</body></html>");
-        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Modules_Pages.html", htmlLines.join(NL), "text/html;charset=utf-8");
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_" + lmsLabel + "_Module_Pages.html", htmlLines.join(NL), "text/html;charset=utf-8");
       };
 
-      const handleDownloadCanvasManifest = () => {
+      const handleDownloadImsccManifest = () => {
         const meta = { code: studio.courseCode, title: studio.courseTitle, description: studio.courseDescription };
         const xml = typeof E.generateCanvasImsccManifest === "function"
           ? E.generateCanvasImsccManifest(meta, studio.graph)
@@ -1236,10 +1300,62 @@
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Syllabus_and_Schedule.md", lines.join(NL), "text/markdown;charset=utf-8");
       };
 
+      const handleDownloadCourseJsonBackup = () => {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          courseCode: studio.courseCode,
+          courseTitle: studio.courseTitle,
+          courseModality: studio.courseModality,
+          openPedagogyMode,
+          iaiJustificationNotes,
+          graph: studio.graph,
+          oerSources: studio.oerSources,
+          modulePlan: studio.generatedModulePlan,
+          moduleAssessments
+        };
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Course_Workbench_Backup.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+      };
+
+      const handleDownloadIaiAlignmentReport = () => {
+        const lines = [
+          "# Illinois Articulation Initiative (IAI) Curriculum & OER Alignment Report",
+          "**Course:** " + studio.courseCode + " — " + studio.courseTitle,
+          "**Delivery Modality:** " + (studio.courseModality || "In-Person") + " | **Total Modules:** " + modules.length,
+          "**Generated:** " + new Date().toLocaleDateString(),
+          "",
+          "## Faculty IAI Articulation & Panel Notes",
+          iaiJustificationNotes.trim() || "_All core IAI descriptor outcomes are mapped sequentially across modules with aligned zero-cost OER materials and formative/summative assessments._",
+          "",
+          "## Aligned Zero-Cost OER Textbooks & Licensing",
+          ...(studio.oerSources.length
+            ? studio.oerSources.map((s) => "- **" + s.title + "** — License: `" + s.license + "` (" + s.url + ")")
+            : ["- No OER sources attached yet."]),
+          "",
+          "## Outcome-by-Outcome Transfer Alignment Matrix",
+          "| Outcome / Topic | Type | Bloom’s Rigor | OER Coverage | Mapped Module(s) |",
+          "| :--- | :--- | :--- | :--- | :--- |"
+        ];
+        studio.graph.nodes.forEach((n) => {
+          const audit = studio.nodeOerAuditMap[n.id];
+          const modNums = modules.filter((m) => (m.conceptIds || []).includes(n.id)).map((m) => "Mod " + m.moduleNumber);
+          const kind = n.origin === "subconcept" ? "Lesson Topic" : "IAI / Core Outcome";
+          lines.push("| " + n.label.replace(/\|/g, "/") + " | " + kind + " | " + n.bloom + " | " + (audit?.label || "Aligned OER") + " | " + (modNums.join(", ") || "Integrated") + " |");
+        });
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_IAI_Alignment_Report.md", lines.join(NL), "text/markdown;charset=utf-8");
+      };
+
       const selectedNodeAudit = selectedNode ? studio.nodeOerAuditMap[selectedNode.id] : null;
       const nodeW = E.NODE_WIDTH || 210;
       const bloomColors = E.BLOOM_COLORS || { Understand: { bg: "#eff6ff", border: "#3b82f6", text: "#1e40af" } };
       const modPalette = E.MODULE_PALETTE || [{ bg: "#eef2ff", border: "#6366f1", text: "#3730a3" }];
+
+      // Alignment metrics for Tab 5
+      const coreOutcomeNodes = studio.graph.nodes.filter((n) => n.origin !== "subconcept");
+      const mappedOutcomeCount = coreOutcomeNodes.filter((n) => modules.some((m) => (m.conceptIds || []).includes(n.id))).length;
+      const oerCoveredCount = studio.graph.nodes.filter((n) => {
+        const st = studio.nodeOerAuditMap[n.id]?.status;
+        return st === "full" || st === "partial";
+      }).length;
 
       // Right inspector sidebar shown only on the Prerequisite Map tab
       const rightSidebar = activeTab === "graph" ? (
@@ -1430,7 +1546,8 @@
                       : activeTab === "graph" ? "2. Prerequisite Map"
                       : activeTab === "oer" ? "3. OER Library"
                       : activeTab === "assessments" ? "4. Course Assessment Bank"
-                      : "5. Canvas Export"}
+                      : activeTab === "alignment" ? "5. IAI Transfer Alignment"
+                      : "6. Export & LMS Packages"}
                   </strong>
                 </span>
               </div>
@@ -1499,7 +1616,7 @@
                         <span>
                           <strong>1.</strong> Import your syllabus or an IAI descriptor above →{" "}
                           <strong>2.</strong> Expand any module below to customize activities, quizzes, virtual labs, or open pedagogy artifacts →{" "}
-                          <strong>3.</strong> Attach OpenStax/OER readings in Tab 3 and export to Canvas in Tab 5.
+                          <strong>3.</strong> Verify IAI alignment in Tab 5 and export for your LMS in Tab 6.
                         </span>
                       </div>
                       <button
@@ -1992,7 +2109,7 @@
                                                 })
                                               }
                                             />
-                                            Include in Canvas Export
+                                            Include in LMS &amp; Syllabus Exports
                                           </label>
                                         </div>
                                         <p className="text-[11px] text-teal-800 bg-white/70 border border-teal-200/80 rounded px-2.5 py-1.5 leading-relaxed">
@@ -2262,10 +2379,9 @@
                             onChange={(e) => setNewOerForm({ ...newOerForm, license: e.target.value })}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
                           >
-                            <option value="CC BY 4.0">CC BY 4.0</option>
-                            <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
-                            <option value="CC BY-NC 4.0">CC BY-NC 4.0</option>
-                            <option value="Public Domain">Public Domain</option>
+                            {OER_LICENSE_OPTIONS.map((lic) => (
+                              <option key={lic} value={lic}>{lic}</option>
+                            ))}
                           </select>
                         </div>
                       </div>
@@ -2297,10 +2413,22 @@
                           <div className="space-y-2">
                             {studio.oerSources.map((src) => (
                               <div key={src.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex items-start justify-between gap-3">
-                                <div className="space-y-1">
+                                <div className="space-y-1 flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-xs font-bold text-slate-900">{src.title}</span>
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">{src.license}</span>
+                                    <select
+                                      aria-label={"License for " + src.title}
+                                      value={src.license}
+                                      onChange={(e) => handleUpdateOerLicense(src.id, e.target.value)}
+                                      className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-pointer"
+                                    >
+                                      {!OER_LICENSE_OPTIONS.includes(src.license) && (
+                                        <option value={src.license}>{src.license}</option>
+                                      )}
+                                      {OER_LICENSE_OPTIONS.map((lic) => (
+                                        <option key={lic} value={lic}>{lic}</option>
+                                      ))}
+                                    </select>
                                   </div>
                                   <p className="text-[11px] text-slate-600">{src.chapters}</p>
                                   <a href={src.url} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block">
@@ -2375,15 +2503,15 @@
                       <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Course-Wide Assessment & Open Pedagogy Rollup</div>
                       <h2 className="text-lg font-bold text-slate-900">All Module Quizzes, Labs & Renewable Artifacts</h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Review assessments across all {modules.length} modules, export a combined Canvas QTI quiz bank, or click any module to edit inline.
+                        Review assessments across all {modules.length} modules, download QTI quiz banks, or click any module to edit inline.
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={handleDownloadAllModulesQti}
+                      onClick={() => handleDownloadAllModulesQti("Course")}
                       className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
                     >
-                      ⬇ Export Full-Course Canvas QTI 1.2 (.xml)
+                      ⬇ Export Full-Course QTI 1.2 (.xml)
                     </button>
                   </div>
 
@@ -2437,92 +2565,71 @@
             )}
 
             {/* ===================================================================== */}
-            {/* TAB 5: IAI ALIGNMENT & CANVAS LMS EXPORT                              */}
+            {/* TAB 5: DEDICATED IAI TRANSFER ALIGNMENT PAGE                          */}
             {/* ===================================================================== */}
-            {activeTab === "export" && (
+            {activeTab === "alignment" && (
               <div className="flex-1 overflow-y-auto p-6">
                 <div className="max-w-5xl mx-auto space-y-5">
-                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Canvas LMS Package & IAI Articulation</div>
-                    <h2 className="text-lg font-bold text-slate-900 mt-0.5">Export {studio.courseCode}: {studio.courseTitle}</h2>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Download Canvas-ready QTI 1.2 quizzes, HTML module overview pages (with Open Pedagogy assignments & student agency policy), IMSCC manifest, and your syllabus.
-                    </p>
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Illinois Articulation Initiative (iTransfer)</div>
+                      <h2 className="text-lg font-bold text-slate-900 mt-0.5">IAI Curriculum &amp; Outcome Alignment Verification</h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Verify that every statewide IAI descriptor outcome is mapped to active modules, Bloom’s cognitive rigor, and zero-cost OER materials for panel submission.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadIaiAlignmentReport}
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shrink-0"
+                    >
+                      ⬇ Download IAI Alignment Report (.md)
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">Canvas LMS Pages</span>
-                        <h3 className="text-sm font-bold text-slate-900 pt-1">Canvas Module Overview Pages (.html)</h3>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Accessible HTML module pages containing Module Learning Outcomes, aligned OER reading links, active learning prompts, and Renewable Open Pedagogy assignments.
-                        </p>
+                  {/* Alignment Readiness KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">IAI / Core Outcome Mapping</div>
+                      <div className="text-xl font-extrabold text-indigo-700 mt-1">
+                        {mappedOutcomeCount} / {coreOutcomeNodes.length} Outcomes
                       </div>
-                      <button
-                        onClick={handleDownloadCanvasOverviewHtml}
-                        className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
-                      >
-                        ⬇ Download Canvas Pages (.html)
-                      </button>
+                      <p className="text-[11px] text-slate-600 mt-1">Mapped into {modules.length} scheduled course modules.</p>
                     </div>
 
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Canvas Quizzes</span>
-                        <h3 className="text-sm font-bold text-slate-900 pt-1">Full-Course Canvas QTI 1.2 Quiz Bank (.xml)</h3>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Standard IMS QTI 1.2 XML file combining all module quiz items for Canvas Settings → Import Course Content → QTI .zip/.xml file.
-                        </p>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Zero-Cost OER Coverage</div>
+                      <div className="text-xl font-extrabold text-emerald-700 mt-1">
+                        {oerCoveredCount} / {studio.graph.nodes.length} Topics
                       </div>
-                      <button
-                        onClick={handleDownloadAllModulesQti}
-                        className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                      >
-                        ⬇ Download Full-Course QTI 1.2 Quiz (.xml)
-                      </button>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        {studio.oerSources.length} CC-licensed OER source{studio.oerSources.length === 1 ? "" : "s"} attached.
+                      </p>
                     </div>
 
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">Canvas Common Cartridge</span>
-                        <h3 className="text-sm font-bold text-slate-900 pt-1">Canvas IMSCC Manifest (imsmanifest.xml)</h3>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Structured Common Cartridge manifest organizing your course modules and outcome alignments for Canvas Course Import.
-                        </p>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Instructional Modality</div>
+                      <div className="text-base font-extrabold text-slate-900 mt-1.5">
+                        {studio.courseModality || "In-Person"}
                       </div>
-                      <button
-                        onClick={handleDownloadCanvasManifest}
-                        className="w-full py-2 px-3 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
-                      >
-                        ⬇ Download Canvas Manifest (.xml)
-                      </button>
-                    </div>
-
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Faculty Document</span>
-                        <h3 className="text-sm font-bold text-slate-900 pt-1">Syllabus, OER List & Schedule (.md)</h3>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Complete syllabus document with modality, course learning outcomes, OER citations, Student IP/Opt-Out policy, and module schedule.
-                        </p>
-                      </div>
-                      <button
-                        onClick={handleDownloadSyllabusMarkdown}
-                        className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold"
-                      >
-                        ⬇ Download Syllabus & Schedule (.md)
-                      </button>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        {openPedagogyMode ? "Open Pedagogy co-creation active" : "Standard active learning & assessments"}
+                      </p>
                     </div>
                   </div>
 
+                  {/* IAI Transfer Alignment Matrix */}
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
-                    <h3 className="text-sm font-bold text-slate-900">IAI Transfer Alignment Matrix</h3>
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">Outcome-to-Module Transfer Matrix</h3>
+                      <span className="text-[11px] text-slate-500">Click any module pill to inspect or edit in Tab 1</span>
+                    </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
-                            <th className="p-2.5">Outcome / Topic</th>
+                            <th className="p-2.5">Outcome / Supporting Topic</th>
+                            <th className="p-2.5">Category</th>
                             <th className="p-2.5">Bloom’s Rigor</th>
                             <th className="p-2.5">OER Alignment</th>
                             <th className="p-2.5">Mapped Module(s)</th>
@@ -2531,18 +2638,245 @@
                         <tbody className="divide-y divide-slate-100">
                           {studio.graph.nodes.map((n) => {
                             const audit = studio.nodeOerAuditMap[n.id];
-                            const modNums = modules.filter((m) => (m.conceptIds || []).includes(n.id)).map((m) => "Mod " + m.moduleNumber);
+                            const matchedMods = modules.filter((m) => (m.conceptIds || []).includes(n.id));
                             return (
-                              <tr key={n.id}>
-                                <td className="p-2.5 font-semibold text-slate-900">{n.label}</td>
-                                <td className="p-2.5 text-indigo-700 font-semibold">{n.bloom}</td>
-                                <td className="p-2.5 text-slate-600">{audit?.label || "Aligned OER"}</td>
-                                <td className="p-2.5 text-slate-600">{modNums.join(", ") || "Integrated"}</td>
+                              <tr key={n.id} className="hover:bg-slate-50/70">
+                                <td className="p-2.5">
+                                  <div className="font-bold text-slate-900">{n.label}</div>
+                                  <div className="text-[11px] text-slate-500 line-clamp-1">{n.description}</div>
+                                </td>
+                                <td className="p-2.5">
+                                  <span className={"text-[10px] font-bold uppercase px-2 py-0.5 rounded " + (n.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
+                                    {n.origin === "subconcept" ? "Lesson Topic" : "IAI Outcome"}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-indigo-700 font-bold">{n.bloom}</td>
+                                <td className="p-2.5">
+                                  <span className={"text-[10px] font-bold px-2 py-0.5 rounded " + (audit?.status === "full" ? "bg-emerald-100 text-emerald-800" : audit?.status === "partial" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600")}>
+                                    {audit?.label || "Aligned OER"}
+                                  </span>
+                                </td>
+                                <td className="p-2.5">
+                                  {matchedMods.length ? (
+                                    <div className="flex flex-wrap gap-1">
+                                      {matchedMods.map((m) => (
+                                        <button
+                                          key={m.moduleNumber}
+                                          type="button"
+                                          onClick={() => {
+                                            setExpandedModNum(m.moduleNumber);
+                                            setActiveTab("modules");
+                                          }}
+                                          className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200"
+                                        >
+                                          Mod {m.moduleNumber}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400 italic">Integrated</span>
+                                  )}
+                                </td>
                               </tr>
                             );
                           })}
                         </tbody>
                       </table>
+                    </div>
+                  </div>
+
+                  {/* Faculty IAI Panel Rationale / Articulation Notes */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Faculty Articulation &amp; IAI Panel Submission Notes
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Document prerequisite justifications, lab hour equivalencies, or textbook-to-OER equivalency notes for your IAI panel review packet.
+                    </p>
+                    <textarea
+                      rows={3}
+                      value={iaiJustificationNotes}
+                      onChange={(e) => {
+                        setIaiJustificationNotes(e.target.value);
+                        try { localStorage.setItem("iai_alignment_notes_v1", e.target.value); } catch (err) {}
+                        markSavedNow();
+                      }}
+                      placeholder="e.g., This course satisfies all IAI M1 902 descriptor outcomes using OpenStax Introductory Statistics (2e, CC BY 4.0) with weekly data analysis labs..."
+                      className="w-full p-2.5 text-xs border border-slate-300 rounded-lg bg-slate-50/50"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ===================================================================== */}
+            {/* TAB 6: MULTI-LMS & COURSE EXPORT HUB (Canvas, D2L, Bb, Moodle, Docs)  */}
+            {/* ===================================================================== */}
+            {activeTab === "export" && (
+              <div className="flex-1 overflow-y-auto p-6">
+                <div className="max-w-5xl mx-auto space-y-6">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Multi-LMS &amp; Curriculum Portability</div>
+                    <h2 className="text-lg font-bold text-slate-900 mt-0.5">Export {studio.courseCode}: {studio.courseTitle}</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Download standards-compliant course packages for <strong>Canvas</strong>, <strong>Brightspace D2L</strong>, <strong>Blackboard Ultra</strong>, and <strong>Moodle</strong>, or export standalone faculty &amp; student documents.
+                    </p>
+                  </div>
+
+                  {/* Section 1: LMS Course & Quiz Packages */}
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
+                      1. Learning Management System (LMS) Packages
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Canvas LMS */}
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">Instructure Canvas</span>
+                          <h4 className="text-sm font-bold text-slate-900 pt-1">Canvas QTI 1.2 Quiz Bank &amp; IMSCC Manifest</h4>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Import via <em>Canvas Settings → Import Course Content</em> using QTI .xml for quizzes and IMSCC manifest + HTML pages for module structure.
+                          </p>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadAllModulesQti("Canvas")}
+                            className="flex-1 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                          >
+                            ⬇ Canvas QTI 1.2 (.xml)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDownloadImsccManifest}
+                            className="py-2 px-3 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
+                          >
+                            ⬇ imsmanifest.xml
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Brightspace D2L & Blackboard Ultra */}
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Brightspace D2L &amp; Blackboard Ultra</span>
+                          <h4 className="text-sm font-bold text-slate-900 pt-1">IMS QTI 1.2 Question Library &amp; Content HTML</h4>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Compatible with <em>D2L Import/Export/Copy Components</em> and <em>Blackboard Ultra Question Banks</em> (IMS QTI 1.2 standard + clean HTML module pages).
+                          </p>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadAllModulesQti("D2L_Blackboard")}
+                            className="flex-1 py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                          >
+                            ⬇ D2L / Bb QTI 1.2 (.xml)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadLmsCourseReaderHtml("D2L_Blackboard")}
+                            className="py-2 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold"
+                          >
+                            ⬇ Module Pages (.html)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Moodle LMS */}
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200">Moodle LMS</span>
+                          <h4 className="text-sm font-bold text-slate-900 pt-1">Native Moodle XML Question Bank (.xml)</h4>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Formatted specifically for <em>Moodle Question Bank → Import → Moodle XML format</em>, preserving category structure, answer weights, and feedback.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDownloadMoodleQuizXml}
+                          className="w-full py-2 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold"
+                        >
+                          ⬇ Download Moodle XML Quiz Bank (.xml)
+                        </button>
+                      </div>
+
+                      {/* Universal Accessible HTML Course Reader */}
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">Universal Web / Print</span>
+                          <h4 className="text-sm font-bold text-slate-900 pt-1">Accessible HTML Module Reader (.html)</h4>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Clean, WCAG-friendly HTML packet containing all module outcomes, OER links, active learning prompts, and Open Pedagogy assignments—ready for any LMS or browser print-to-PDF.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadLmsCourseReaderHtml("Universal")}
+                          className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold"
+                        >
+                          ⬇ Download HTML Course Reader (.html)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Faculty Documents & Portable Backup */}
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
+                      2. Syllabus Documents, IAI Report &amp; Portable Backup
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Syllabus &amp; Schedule</span>
+                          <h4 className="text-sm font-bold text-slate-900 mt-1.5">Course Syllabus (.md)</h4>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Complete syllabus with outcomes, OER citations, Student IP/Opt-Out policy, and weekly schedule.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDownloadSyllabusMarkdown}
+                          className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold"
+                        >
+                          ⬇ Download Syllabus (.md)
+                        </button>
+                      </div>
+
+                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">IAI Articulation</span>
+                          <h4 className="text-sm font-bold text-slate-900 mt-1.5">IAI Panel Packet (.md)</h4>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Transfer alignment matrix, OER audit summary, and your articulation notes from Tab 5.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDownloadIaiAlignmentReport}
+                          className="w-full py-2 px-3 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
+                        >
+                          ⬇ Download IAI Report (.md)
+                        </button>
+                      </div>
+
+                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">Archive / Share</span>
+                          <h4 className="text-sm font-bold text-slate-900 mt-1.5">Studio JSON Snapshot (.json)</h4>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Full machine-readable backup of your prerequisite graph, OER library, modules, and quizzes.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDownloadCourseJsonBackup}
+                          className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold"
+                        >
+                          ⬇ Download JSON Backup (.json)
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
