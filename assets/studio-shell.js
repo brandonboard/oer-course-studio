@@ -1,5 +1,5 @@
 (function () {
-  const { useState } = React;
+  const { useState, createElement: h } = React;
 
   function StudioShell({
     activePage,
@@ -29,186 +29,240 @@
       setShowApiModal(false);
     };
 
-    return (
-      <div className="h-full flex flex-col bg-slate-50 text-slate-900">
-        {/* Top Global Header (Redundant Canvas Export button removed) */}
-        <header className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 shrink-0 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-xs tracking-wider shadow-sm shrink-0">
-              IAI
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-300">
-                  OER Course-Building Studio
-                </span>
-                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold">
-                  {studio?.courseCode || "IAI Course"}
-                </span>
-              </div>
-              <h1 className="text-sm font-bold text-white truncate">
-                {studio?.courseTitle || "Standalone Curriculum Workbench"}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
+    return h(
+      "div",
+      { className: "h-full flex flex-col bg-slate-50 text-slate-900" },
+      // Top Global Header
+      h(
+        "header",
+        { className: "bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 shrink-0 flex-wrap" },
+        h(
+          "div",
+          { className: "flex items-center gap-3 min-w-0" },
+          h(
+            "div",
+            { className: "w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-xs tracking-wider shadow-sm shrink-0" },
+            "IAI"
+          ),
+          h(
+            "div",
+            { className: "min-w-0" },
+            h(
+              "div",
+              { className: "flex items-center gap-2" },
+              h(
+                "span",
+                { className: "text-xs font-extrabold uppercase tracking-wider text-indigo-300" },
+                "OER Course-Building Studio"
+              ),
+              h(
+                "span",
+                { className: "hidden sm:inline-block text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold" },
+                studio?.courseCode || "IAI Course"
+              )
+            ),
+            h(
+              "h1",
+              { className: "text-sm font-bold text-white truncate" },
+              studio?.courseTitle || "Standalone Curriculum Workbench"
+            )
+          )
+        ),
+        h(
+          "div",
+          { className: "flex items-center gap-2" },
+          h(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
                 setApiKeyDraft(studio?.apiKey || "");
                 setModelDraft(studio?.model || "gemini-2.5-flash");
                 setShowApiModal(true);
-              }}
-              className={
+              },
+              className:
                 "px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 " +
                 (studio?.apiKey
                   ? "bg-emerald-950/70 border-emerald-700 text-emerald-300 hover:bg-emerald-900/70"
                   : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700")
-              }
-            >
-              <span className={"w-2 h-2 rounded-full " + (studio?.apiKey ? "bg-emerald-400" : "bg-amber-400")} />
-              <span>{studio?.apiKey ? "Gemini AI Ready" : "Configure AI Key"}</span>
-            </button>
+            },
+            h("span", {
+              className: "w-2 h-2 rounded-full " + (studio?.apiKey ? "bg-emerald-400" : "bg-amber-400")
+            }),
+            h("span", null, studio?.apiKey ? "Gemini AI Ready" : "Configure AI Key")
+          ),
+          activePage !== "export" && onSelectTab
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => onSelectTab("export"),
+                  className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs transition"
+                },
+                "Export & LMS →"
+              )
+            : null
+        )
+      ),
 
-            {activePage !== "export" && onSelectTab && (
-              <button
-                type="button"
-                onClick={() => onSelectTab("export")}
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs transition"
-              >
-                Export & LMS →
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* 6-Stage Studio Navigation Bar */}
-        <nav
-          aria-label="Course Studio Workflow"
-          className="bg-white border-b border-slate-200 px-4 flex items-center gap-1 overflow-x-auto shrink-0"
-        >
-          {navTabs.map((tab) => {
-            const isActive = activePage === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelectTab && onSelectTab(tab.id)}
-                className={
-                  "px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 whitespace-nowrap " +
-                  (isActive
-                    ? "border-indigo-600 text-indigo-700 bg-indigo-50/40"
-                    : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50")
-                }
-              >
-                <span
-                  className={
-                    "w-4 h-4 rounded-full text-[10px] font-extrabold inline-flex items-center justify-center " +
-                    (isActive ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")
-                  }
-                >
-                  {tab.step}
-                </span>
-                <span>{tab.label}</span>
-                {typeof tab.badge === "number" && (
-                  <span
-                    className={
+      // 6-Stage Studio Navigation Bar
+      h(
+        "nav",
+        {
+          "aria-label": "Course Studio Workflow",
+          className: "bg-white border-b border-slate-200 px-4 flex items-center gap-1 overflow-x-auto shrink-0"
+        },
+        navTabs.map((tab) => {
+          const isActive = activePage === tab.id;
+          return h(
+            "button",
+            {
+              key: tab.id,
+              type: "button",
+              onClick: () => onSelectTab && onSelectTab(tab.id),
+              className:
+                "px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 whitespace-nowrap " +
+                (isActive
+                  ? "border-indigo-600 text-indigo-700 bg-indigo-50/40"
+                  : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50")
+            },
+            h(
+              "span",
+              {
+                className:
+                  "w-4 h-4 rounded-full text-[10px] font-extrabold inline-flex items-center justify-center " +
+                  (isActive ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")
+              },
+              tab.step
+            ),
+            h("span", null, tab.label),
+            typeof tab.badge === "number"
+              ? h(
+                  "span",
+                  {
+                    className:
                       "text-[10px] px-1.5 py-0.2 rounded-full font-bold " +
                       (isActive ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600")
-                    }
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                  },
+                  tab.badge
+                )
+              : null
+          );
+        })
+      ),
 
-        {/* Optional Status Toast */}
-        {studio?.statusBanner && (
-          <div className="bg-slate-800 text-white px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0">
-            <span>{studio.statusBanner}</span>
-            {typeof studio.setStatusBanner === "function" && (
-              <button
-                type="button"
-                onClick={() => studio.setStatusBanner("")}
-                className="text-slate-300 hover:text-white font-bold px-1"
-              >
-                ×
-              </button>
-            )}
-          </div>
-        )}
+      // Optional Status Toast
+      studio?.statusBanner
+        ? h(
+            "div",
+            { className: "bg-slate-800 text-white px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0" },
+            h("span", null, studio.statusBanner),
+            typeof studio.setStatusBanner === "function"
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => studio.setStatusBanner(""),
+                    className: "text-slate-300 hover:text-white font-bold px-1"
+                  },
+                  "×"
+                )
+              : null
+          )
+        : null,
 
-        {/* Main Body + Optional Right Inspector */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {children}
-          {rightSidebar}
-        </div>
+      // Main Body + Optional Right Inspector
+      h(
+        "div",
+        { className: "flex-1 flex min-h-0 overflow-hidden" },
+        children,
+        rightSidebar
+      ),
 
-        {/* Gemini API Key Modal */}
-        {showApiModal && (
-          <div
-            onClick={(e) => { if (e.target === e.currentTarget) setShowApiModal(false); }}
-            className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4"
-          >
-            <div className="bg-white rounded-xl max-w-md w-full p-5 shadow-xl border border-slate-200 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">Gemini AI Assistant Settings (Optional)</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowApiModal(false)}
-                  className="text-slate-400 hover:text-slate-700 font-bold text-sm"
-                >
-                  ×
-                </button>
-              </div>
-              <p className="text-slate-600 leading-relaxed">
-                All core syllabus parsing, prerequisite mapping, OER auditing, and LMS exports work 100% locally in your browser. Add a Google Gemini API key to enable AI-enriched outcome extraction and custom quiz generation.
-              </p>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Gemini API Key</label>
-                <input
-                  type="password"
-                  value={apiKeyDraft}
-                  onChange={(e) => setApiKeyDraft(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Model</label>
-                <select
-                  value={modelDraft}
-                  onChange={(e) => setModelDraft(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
-                >
-                  <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowApiModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveApiConfig}
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold"
-                >
-                  Save Settings
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      // Gemini API Key Modal
+      showApiModal
+        ? h(
+            "div",
+            {
+              onClick: (e) => {
+                if (e.target === e.currentTarget) setShowApiModal(false);
+              },
+              className: "fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4"
+            },
+            h(
+              "div",
+              { className: "bg-white rounded-xl max-w-md w-full p-5 shadow-xl border border-slate-200 space-y-3 text-xs" },
+              h(
+                "div",
+                { className: "flex items-center justify-between" },
+                h("h3", { className: "text-sm font-bold text-slate-900" }, "Gemini AI Assistant Settings (Optional)"),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setShowApiModal(false),
+                    className: "text-slate-400 hover:text-slate-700 font-bold text-sm"
+                  },
+                  "×"
+                )
+              ),
+              h(
+                "p",
+                { className: "text-slate-600 leading-relaxed" },
+                "All core syllabus parsing, prerequisite mapping, OER auditing, and LMS exports work 100% locally in your browser. Add a Google Gemini API key to enable AI-enriched outcome extraction and custom quiz generation."
+              ),
+              h(
+                "div",
+                null,
+                h("label", { className: "block font-bold text-slate-700 mb-1" }, "Gemini API Key"),
+                h("input", {
+                  type: "password",
+                  value: apiKeyDraft,
+                  onChange: (e) => setApiKeyDraft(e.target.value),
+                  placeholder: "AIzaSy...",
+                  className: "w-full px-3 py-1.5 border border-slate-300 rounded-md"
+                })
+              ),
+              h(
+                "div",
+                null,
+                h("label", { className: "block font-bold text-slate-700 mb-1" }, "Model"),
+                h(
+                  "select",
+                  {
+                    value: modelDraft,
+                    onChange: (e) => setModelDraft(e.target.value),
+                    className: "w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
+                  },
+                  h("option", { value: "gemini-2.5-flash" }, "gemini-2.5-flash (Recommended)"),
+                  h("option", { value: "gemini-2.5-pro" }, "gemini-2.5-pro")
+                )
+              ),
+              h(
+                "div",
+                { className: "flex justify-end gap-2 pt-2" },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setShowApiModal(false),
+                    className: "px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
+                  },
+                  "Cancel"
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: handleSaveApiConfig,
+                    className: "px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold"
+                  },
+                  "Save Settings"
+                )
+              )
+            )
+          )
+        : null
     );
   }
 
