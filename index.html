@@ -11,18 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-29"></script>
-  <script src="assets/ai-providers.js?v=2026-12-29"></script>
-  <script src="assets/studio-store.js?v=2026-12-29"></script>
-  <script src="assets/studio-shell.js?v=2026-12-29"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-29"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-29"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-29"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-29"></script>
-  <script src="assets/openstax-content.js?v=2026-12-29"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-29"></script>
-  <script src="assets/slide-design.js?v=2026-12-29"></script>
-  <script src="assets/course-extras.js?v=2026-12-29"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-30"></script>
+  <script src="assets/ai-providers.js?v=2026-12-30"></script>
+  <script src="assets/studio-store.js?v=2026-12-30"></script>
+  <script src="assets/studio-shell.js?v=2026-12-30"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-30"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-30"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-30"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-30"></script>
+  <script src="assets/openstax-content.js?v=2026-12-30"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-30"></script>
+  <script src="assets/slide-design.js?v=2026-12-30"></script>
+  <script src="assets/course-extras.js?v=2026-12-30"></script>
+  <script src="assets/canvas-cartridge.js?v=2026-12-30"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -396,6 +397,21 @@
       return { readings, repeats };
     }
 
+    // An AI-written applied case, with its dataset kept only when it's a usable table.
+    function normalizeScenario(sc) {
+      if (!sc || typeof sc !== "object") return null;
+      const out = { context: String(sc.context || ""), studentPrompt: String(sc.studentPrompt || ""), deliverable: String(sc.deliverable || "") };
+      const ds = normalizeDataset(sc.dataset);
+      if (ds) out.dataset = ds;
+      return out.studentPrompt || out.context ? out : null;
+    }
+    function normalizeDataset(ds) {
+      if (!ds || !Array.isArray(ds.columns) || !Array.isArray(ds.rows)) return null;
+      const columns = ds.columns.map((c) => String(c)).filter(Boolean).slice(0, 20);
+      const rows = ds.rows.filter(Array.isArray).map((r) => columns.map((c, i) => (r[i] == null ? "" : String(r[i])))).slice(0, 500);
+      return columns.length && rows.length ? { title: String(ds.title || "Data"), columns, rows } : null;
+    }
+
     // App-written activity text; kept in auto* fields so it can be regenerated when
     // outcomes move, but only while faculty haven't edited it.
     function moduleActivityText(modality, nodes, reading) {
@@ -574,7 +590,7 @@
         quiz: [],
         scenario: {
           context: "Applied case scenario strictly scoped to concepts covered in " + oerRef + " for " + label + ".",
-          studentPrompt: "Using the methods and terminology introduced in " + oerRef + ", analyze the scenario data and write an evidence-based justification addressing: " + desc,
+          studentPrompt: "Using the methods and terminology introduced in " + oerRef + ", analyze the situation and write an evidence-based justification addressing: " + desc,
           deliverable: "2-page structured analysis referencing specific sections of " + oerRef + "."
         },
         virtualLab: {
@@ -1021,6 +1037,74 @@
 
     // Simulation lab: suggests only published PhET simulations that match the module,
     // lets faculty preview them, and nothing is exported until one is chosen.
+    // Simple CSV reader (quoted fields, commas, newlines in quotes).
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cell = "", q = false;
+      const t = String(text || "").replace(/\r\n?/g, "\n");
+      for (let i = 0; i < t.length; i++) {
+        const c = t[i];
+        if (q) {
+          if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; }
+          else if (c === '"') q = false;
+          else cell += c;
+        } else if (c === '"') q = true;
+        else if (c === "," || c === "\t") { row.push(cell); cell = ""; }
+        else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+        else cell += c;
+      }
+      if (cell || row.length) { row.push(cell); rows.push(row); }
+      return rows.filter((r) => r.some((v) => String(v).trim()));
+    }
+
+    // The data an applied case gives students: shown as a table, exported to Canvas as a CSV file.
+    function CaseDatasetEditor({ dataset, needsData, hasAi, onChange, onWrite }) {
+      const [pasting, setPasting] = useState(false);
+      const [text, setText] = useState("");
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState("");
+      const write = async () => {
+        setBusy(true); setErr("");
+        try { const msg = await onWrite(); if (msg) setErr(msg); } catch (e) { setErr(e?.message || "That didn't work."); } finally { setBusy(false); }
+      };
+      const usePasted = () => {
+        const rows = parseCsv(text);
+        if (rows.length < 2) { setErr("Paste a header row and at least one row of data."); return; }
+        onChange({ title: (dataset && dataset.title) || "Data", columns: rows[0], rows: rows.slice(1) });
+        setPasting(false); setText(""); setErr("");
+      };
+      return (
+        <div className="space-y-1.5" data-case-dataset>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="block text-[10px] font-bold text-slate-600">Data for students</span>
+            <span className="flex gap-1.5 flex-wrap">
+              {hasAi && <button type="button" onClick={write} disabled={busy} data-write-dataset className="px-2 py-0.5 rounded border border-amber-300 bg-white text-[10px] font-bold text-amber-900 disabled:opacity-50">{busy ? "Writing…" : dataset ? "Rewrite with AI" : "Write a dataset"}</button>}
+              <button type="button" onClick={() => setPasting((v) => !v)} className="px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-bold">{pasting ? "Cancel" : "Paste CSV"}</button>
+              {dataset && <button type="button" onClick={() => onChange(null)} className="px-2 py-0.5 rounded border border-rose-200 bg-white text-[10px] font-bold text-rose-700">Remove</button>}
+            </span>
+          </div>
+          {!dataset && needsData && <p className="text-[11px] text-rose-800 font-semibold" data-dataset-missing>This case asks students to work with data, but none is attached. Write a dataset, paste one, or reword the prompt.</p>}
+          {!dataset && !needsData && <p className="text-[11px] text-slate-500">None. Add data if the case asks students to analyze some; it goes into Canvas as a CSV file and a table.</p>}
+          {pasting && (
+            <div className="space-y-1">
+              <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={"Header row first, then data, comma- or tab-separated (paste from Excel works).\nWeek,Sales\n1,120\n2,135"} className="w-full p-2 border border-slate-300 rounded bg-white font-mono text-[11px]" />
+              <button type="button" onClick={usePasted} className="px-2 py-1 rounded bg-slate-800 text-white text-[10px] font-bold">Use this data</button>
+            </div>
+          )}
+          {err && <p className="text-[11px] text-rose-700" role="alert">{err}</p>}
+          {dataset && (
+            <div className="overflow-x-auto border border-slate-200 rounded bg-white max-h-48">
+              <table className="text-[10px] w-full">
+                <caption className="text-left font-semibold p-1">{dataset.title} · {dataset.rows.length} rows</caption>
+                <thead><tr>{dataset.columns.map((c, i) => <th key={i} scope="col" className="px-1.5 py-0.5 bg-slate-50 text-left">{c}</th>)}</tr></thead>
+                <tbody>{dataset.rows.slice(0, 8).map((r, i) => <tr key={i}>{r.map((v, k) => <td key={k} className="px-1.5 py-0.5 border-t border-slate-100">{v}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     function SimulationPicker({ lab, contextText, outcomeLabel, readingLabel, onChange }) {
       const [suggestions, setSuggestions] = useState(null);
       const [preview, setPreview] = useState("");
@@ -1545,7 +1629,9 @@
               ) : viewing.cards ? (
                 <table className="w-full text-left"><tbody>{viewing.cards.map(([t, d], i) => <tr key={i} className="border-t border-slate-200"><th className="pr-2 align-top">{t}</th><td>{d}</td></tr>)}</tbody></table>
               ) : viewing.problems ? (
-                <ol className="list-decimal pl-5 space-y-1">{viewing.problems.map((pr, i) => <li key={i}>{pr.problem}{viewing.type === "answer_key" && <div className="text-slate-600"><strong>Solution:</strong> {pr.solution}</div>}</li>)}</ol>
+                <ol className="list-decimal pl-5 space-y-1">{viewing.problems.map((pr, i) => <li key={i}>{pr.problem}
+                  {pr.answerType === "multiple_choice" && Array.isArray(pr.choices) && <ol type="A" className="list-[upper-alpha] pl-5">{pr.choices.map((c, k) => <li key={k}>{c}</li>)}</ol>}
+                  {viewing.type === "answer_key" && <div className="text-slate-600">{pr.answerType && <div><strong>Answer:</strong> {pr.answerType === "numeric" ? pr.answer + (pr.tolerance ? " (±" + pr.tolerance + ")" : "") : pr.answerType === "multiple_choice" ? (pr.choices || [])[pr.correct || 0] : (pr.accepted || []).join(" / ")}</div>}<strong>Solution:</strong> {pr.solution}</div>}</li>)}</ol>
               ) : (
                 <div className="prose-sm" dangerouslySetInnerHTML={{ __html: viewing.html || "" }} />
               )}
@@ -2171,18 +2257,37 @@
         const existing = moduleAssessments[mod.moduleNumber];
         // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
         const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
+        // One row per thing being built. The assessments are written in one AI request, so their rows
+        // run and finish together; each material is its own request.
+        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer; })();
+        const assessExpect = studio.apiKey ? 40 : 2;
+        const assessRows = [
+          nQuiz ? { id: "assess:quiz", label: "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ")" } : null,
+          { id: "assess:check", label: "Check-in (3 ungraded questions)" },
+          plan.include?.scenario ? { id: "assess:case", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
+          plan.include?.discussion ? { id: "assess:disc", label: "Discussion prompt" } : null,
+          plan.include?.assignment ? { id: "assess:written", label: "Written assignment" } : null
+        ].filter(Boolean).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: "Reading Module " + mod.moduleNumber + "'s book sections", expect: 2 },
-          { id: "assess", label: studio.apiKey ? "Writing the assessments" : "Building the assessments from the book", expect: studio.apiKey ? 40 : 2 },
-          ...wantKinds.map((k) => ({ id: "mat:" + k, label: "Material: " + window.CourseExtras.typeInfo(k).label, expect: studio.apiKey ? (k === "slides" ? 60 : 35) : 2 }))
+          ...assessRows,
+          ...wantKinds.map((k) => ({ id: "mat:" + k, label: window.CourseExtras.typeInfo(k).label, expect: studio.apiKey ? (k === "slides" ? 60 : 35) : 2 }))
         ].map((t) => ({ ...t, status: "pending" }));
         const stepTitle = "Building Module " + mod.moduleNumber + (wantKinds.length ? " assessments & materials" : " assessments");
         const stage = (id, note) => {
-          const k = steps.findIndex((t) => t.id === id);
-          steps.forEach((t, i) => { if (i < k && t.status !== "failed") t.status = "done"; });
-          if (k >= 0) { steps[k].status = "running"; steps[k].since = Date.now(); steps[k].note = note || ""; }
-          if (batch) return batch.report(steps[k] ? steps[k].label + " (step " + (k + 1) + " of " + steps.length + ")" : "");
-          setAiProgress({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), step: studio.apiKey ? "Usually under a minute per step. A request that gets no reply within 2 minutes is tried once more." : "" });
+          const k = steps.findIndex((t) => t.id === id || t.group === id);
+          const group = k >= 0 ? steps[k].group : null;
+          const now = Date.now();
+          steps.forEach((t, i) => {
+            if (i < k && t.status !== "failed") t.status = "done";
+            else if (i >= k && k >= 0 && (i === k || (group && t.group === group))) { t.status = "running"; t.since = now; t.note = note || ""; }
+          });
+          const running = steps.filter((t) => t.status === "running");
+          if (batch) {
+            const doneCount = steps.filter((t) => t.status === "done").length;
+            return batch.report(running.length ? running.map((t) => t.label).join(", ") : "", { done: doneCount, running: running.length, total: steps.length, since: now, expect: running[0] ? running[0].expect : 2 });
+          }
+          setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling }));
         };
         const progress = (title, step, from, to, expect) => {}; // replaced by stage()
         if (!batch && existing && ((existing.quiz || []).length || existing.generatedAt)) {
@@ -2250,13 +2355,15 @@
                 (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
                 "Only test ideas covered by that reading.\n" +
                 (wanted ? "Quiz: exactly " + wanted + " questions: " + typeLine + ".\n" : "No quiz.\n") +
-                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response).\n" : "") +
+                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise don't refer to data students aren't given.\n" : "") +
+                "Also write 3 quick check-in questions (multiple choice, 4 options) on the module's core ideas for students to self-check before the quiz. Make them different from the quiz questions, with a rationale explaining the right answer.\n" +
                 (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
                 (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "") +
                 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }]' +
-                (plan.include.scenario ? ', "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "..." }' : "") +
+                ', "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }]' +
+                (plan.include.scenario ? ', "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] } }' : "") +
                 (plan.include.discussion ? ', "discussion": { "prompt": "..." }' : "") +
                 (plan.include.assignment ? ', "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "") +
                 (openPedagogyMode ? ', "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : "") +
@@ -2274,7 +2381,11 @@
                     rationale: q.rationale || "",
                     source: "AI-written from " + sectionList
                   })),
-                  scenario: plan.include.scenario ? (d.scenario || templates.scenario) : null,
+                  scenario: plan.include.scenario ? normalizeScenario(d.scenario) || templates.scenario : null,
+                  checkIn: (Array.isArray(d.checkIn) ? d.checkIn : []).filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2).slice(0, 5).map((q) => ({
+                    type: "multiple_choice", question: String(q.question), options: q.options.map(String),
+                    correctIndex: Number.isInteger(q.correctIndex) && q.correctIndex < q.options.length ? q.correctIndex : 0, rationale: String(q.rationale || "")
+                  })),
                   discussion: plan.include.discussion ? (d.discussion || templates.discussion) : null,
                   assignment: plan.include.assignment ? (d.assignment || templates.assignment) : null,
                   renewableAssignment: {
@@ -2310,9 +2421,15 @@
             }
             if (aiFailNote) note = aiFailNote + note.replace(/;? ?the AI request didn't succeed, so add your own\./, "; add your own.");
             if (plan.notes && !studio.apiKey) note += (note ? " " : "") + "Your notes are used when an AI key is set; without one, questions come straight from the book.";
+            const quizTexts = new Set(items.map((q) => String(q.question || "").trim().toLowerCase()));
+            const checkIn = window.OerCoverage && sections.length
+              ? OerCoverage.buildQuestions(sections, { multiple_choice: (counts.multiple_choice || 0) + 3, true_false: 0, short_answer: 0 }, []).items
+                .filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase())).slice(0, 3)
+              : [];
             built = {
               ...base,
               quiz: items,
+              checkIn,
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
@@ -2912,7 +3029,15 @@
                 return { items: [{ ...base, aiWritten: true, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit }] };
               }
               if (kind === "practice" && Array.isArray(d?.problems) && d.problems.length) {
-                const problems = d.problems.map((x) => ({ problem: String(x.problem || ""), solution: String(x.solution || "") }));
+                const problems = d.problems.map((x) => {
+                  const t = ["multiple_choice", "numeric", "short_answer"].includes(x.answerType) ? x.answerType : "";
+                  return {
+                    problem: String(x.problem || ""), solution: String(x.solution || ""), answerType: t,
+                    ...(t === "multiple_choice" ? { choices: (x.choices || []).map(String), correct: Number.isInteger(x.correct) ? x.correct : 0 } : {}),
+                    ...(t === "numeric" ? { answer: Number(x.answer), tolerance: Math.abs(Number(x.tolerance) || 0) } : {}),
+                    ...(t === "short_answer" ? { accepted: (x.accepted || []).map(String).filter(Boolean) } : {})
+                  };
+                });
                 return {
                   items: [
                     { ...base, aiWritten: true, title: "Practice problems: Module " + mod.moduleNumber, problems },
@@ -2948,17 +3073,26 @@
       // passes: a single request can't report real progress.
       // Every AI request from this page goes through aiCall, so Cancel can stop all of them.
       const aiCancelRef = useRef({ controller: null, cancelled: false });
-      const retryNote = ({ waitSec, reason }) =>
-        reason === "no reply" ? "No reply after 2 minutes; trying once more"
-          : (reason === "rate limit" ? "Rate limit reached; " : "Busy; ") + "waiting " + waitSec + " s, then retrying";
+      // What the AI provider is doing between attempts, in words. `now` makes waits count down.
+      const retryNote = (info, now = Date.now()) => {
+        const { waitSec, reason, model, next, attempt, until } = info || {};
+        const left = until ? Math.max(0, Math.ceil((until - now) / 1000)) : waitSec;
+        if (reason === "no reply") return "No reply after 2 minutes; asking again";
+        if (reason === "retrying") return "Asking again" + (attempt ? " (attempt " + attempt + " of 3)" : "") + "…";
+        if (reason === "daily limit") return "Today's free limit is used up on " + model + (next ? "; trying " + next + " instead" : "");
+        if (reason === "switching model") return model + " is rate-limited" + (next ? "; trying " + next + " instead" : "");
+        return (reason === "rate limit" ? "The AI provider's per-minute limit was reached" : "The AI provider is busy") + "; asking again in " + left + " s";
+      };
+      // Every AI request goes through here: Cancel stops it, and retries show once under the checklist.
       const aiCall = (prompt, extra = {}) => {
         if (!extra.onRetry) {
-          extra = { ...extra, onRetry: (info) => setAiProgress((p) => (p && p.tasks ? { ...p, tasks: p.tasks.map((t) => (t.status === "running" ? { ...t, note: retryNote(info) } : t)) } : p && p.wait ? { ...p, step: retryNote(info) } : p)) };
+          extra = { ...extra, onRetry: (info) => setAiProgress((p) => (p ? { ...p, retry: { ...info, at: Date.now() } } : p)) };
         }
         const st = aiCancelRef.current;
         if (st.cancelled) { const err = new Error("Cancelled."); err.cancelled = true; return Promise.reject(err); }
         if (!st.controller) st.controller = new AbortController();
-        return studio.callAiJson(prompt, null, { ...extra, signal: st.controller.signal });
+        const clear = () => setAiProgress((p) => (p && p.retry ? { ...p, retry: null } : p));
+        return studio.callAiJson(prompt, null, { ...extra, signal: st.controller.signal }).then((r) => { clear(); return r; }, (e) => { clear(); throw e; });
       };
       const cancelAi = () => {
         aiCancelRef.current.cancelled = true;
@@ -3451,7 +3585,7 @@
           const id = "m" + mod.moduleNumber;
           setTask(id, { status: "running", since: Date.now(), expect: studio.apiKey ? 40 : 3 });
           try {
-            const r = await handleGenerateModuleAssessment(mod, plan, { batch: { report: (step) => setTask(id, { note: step }) } });
+            const r = await handleGenerateModuleAssessment(mod, plan, { batch: { report: (step, prog) => setTask(id, { note: step, prog: prog || null }) } });
             setTask(id, { status: "done", note: r && r.skipped && r.skipped.length ? "Some materials couldn't be built" : "" });
             results.push({ mod, ok: true, r });
           } catch (err) {
@@ -3840,59 +3974,33 @@
         return lines.join(NL);
       };
 
-      const buildModuleHtmlPage = (mod) => {
+      // A module's Canvas overview page: outcomes, then everything students do this module, linked.
+      // L: { readings, materials: [{ title, link, minutes, external }], checkIn, graded: [{ title, link }] }
+      const buildCanvasOverviewBody = (mod, L) => {
         const mappedNodes = (mod.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
         const assess = (mod.assessmentMode === "own" || mod.assessmentMode === "none") ? null : moduleAssessments[mod.moduleNumber];
-        const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
-
-        const lines = [
-          "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title)) + "</title>",
-          "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{color:#1e1b4b;border-bottom:2px solid #4f46e5;padding-bottom:.4rem}a{color:#2563eb;font-weight:600;text-decoration:underline}.oer-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:12px}</style></head><body>",
-          "<h1>Module " + mod.moduleNumber + ": " + escapeXml(OerRemixCore.stripModulePrefix(mod.title)) + " (" + escapeXml(mod.pacing || "") + ")</h1>",
-          "<p><strong>Course:</strong> " + escapeXml(studio.courseCode + " — " + studio.courseTitle) + (associatedIaiCode ? " (IAI: " + escapeXml(associatedIaiCode) + ")" : "") + " | <strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + "</p>",
-          "<h2>Module Learning Outcomes</h2><ul>"
-        ];
-        mappedNodes.forEach((n) => {
-          lines.push("<li><strong>[" + escapeXml(n.bloom) + "]</strong> " + escapeXml(n.description || n.label) + "</li>");
-        });
-        lines.push("</ul>");
-
-        // Readings live on their own page (Module N Readings) so they can be updated later on their own.
-        const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || oerLinks.length || (mod.oerReadings || []).length;
-        lines.push("<div class='oer-card'><h2>Readings</h2><p><a href='module_" + mod.moduleNumber + "_readings.html'>Module " + mod.moduleNumber + " Readings</a>" +
-          (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</p></div>");
-
-        lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
-        lines.push("<h2>Formative Check</h2><p>" + escapeXml(mod.formativeCheck || "") + "</p>");
-
+        const a = (href, text, external) => "<a href='" + escapeXml(href) + "'" + (external ? " target='_blank' rel='noopener'" : "") + ">" + escapeXml(text) + (external ? " (opens in a new tab)" : "") + "</a>";
+        const lines = [];
+        if (mod.pacing) lines.push("<p><strong>When:</strong> " + escapeXml(mod.pacing) + "</p>");
+        if (mappedNodes.length) {
+          lines.push("<h2>Learning outcomes</h2><ul>" + mappedNodes.map((n) => "<li>" + escapeXml(n.description || n.label) + "</li>").join("") + "</ul>");
+        }
+        const todo = [];
+        const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || (mod.oerReadings || []).length;
+        todo.push("<li>Read: " + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>");
+        (L.materials || []).forEach((x) => todo.push("<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>"));
+        if (L.checkIn) todo.push("<li>Check your understanding: " + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + " (ungraded)</li>");
         const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
-        if (msThisWeek.length) {
-          lines.push("<h2>Project Work This Week</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
-            "<li><a href='../projects/" + escapeXml(project.id) + ".html'>" + escapeXml(project.title) + "</a>: <strong>" + escapeXml(milestone.title) + "</strong>" +
-            (milestone.deliverable ? " — " + escapeXml(milestone.deliverable) : "") + "</li>").join("") + "</ul>");
+        (L.graded || []).forEach((x) => todo.push("<li>" + a(x.link, x.title) + "</li>"));
+        lines.push("<h2>This module</h2><ol>" + todo.join("") + "</ol>");
+        if (!L.checkIn && mod.formativeCheck) lines.push("<h2>Check your understanding</h2><p>" + escapeXml(mod.formativeCheck) + "</p>");
+        if (msThisWeek.length && !(L.graded || []).length) {
+          lines.push("<h2>Project work this module</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
+            "<li>" + escapeXml(project.title) + ": " + escapeXml(milestone.title) + (milestone.deliverable ? " — " + escapeXml(milestone.deliverable) : "") + "</li>").join("") + "</ul>");
         }
-        const studentMaterials = (mod.materials || []).filter((m) => !m.instructorOnly);
-        if (studentMaterials.length) {
-          lines.push("<h2>Course Materials</h2><ul>" + studentMaterials.map((m) => {
-            const label = window.CourseExtras.typeInfo(m.type).label + ": " + (m.title || "");
-            const href = m.url || (m.slides ? "materials/" + m.id + ".pptx" : "materials/" + m.id + ".html");
-            return "<li><a href='" + escapeXml(href) + "' target='_blank' rel='noopener'>" + escapeXml(label) + "</a>" + (parseFloat(m.minutes) > 0 ? " (about " + escapeXml(m.minutes) + " min)" : "") + "</li>";
-          }).join("") + "</ul>");
-        }
-
+        lines.push("<h2>In class</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         if (mod.assessmentMode === "own" && mod.ownAssessment?.description) {
           lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
-        }
-        if (assess?.scenario?.studentPrompt && assess.include?.scenario !== false) {
-          lines.push("<h2>Applied Case Scenario</h2><p><strong>Context:</strong> " + escapeXml(assess.scenario.context || "") + "</p><p>" + escapeXml(assess.scenario.studentPrompt) + "</p>" +
-            (assess.scenario.deliverable ? "<p><strong>Deliverable:</strong> " + escapeXml(assess.scenario.deliverable) + "</p>" : ""));
-        }
-        if (assess?.discussion?.prompt) {
-          lines.push("<h2>Discussion</h2><p>" + escapeXml(assess.discussion.prompt) + "</p>");
-        }
-        if (assess?.assignment?.prompt) {
-          lines.push("<h2>" + escapeXml(assess.assignment.title || "Written Assignment") + "</h2><p>" + escapeXml(assess.assignment.prompt) + "</p>" +
-            (assess.assignment.deliverable ? "<p><strong>Deliverable:</strong> " + escapeXml(assess.assignment.deliverable) + "</p>" : ""));
         }
         {
           const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
@@ -3903,18 +4011,16 @@
         }
         if (assess?.virtualLab?.simUrl && assess.virtualLab.enabled !== false) {
           const lab = assess.virtualLab;
-          lines.push("<h2>Simulation Lab" + (lab.toolName ? ": " + escapeXml(lab.toolName) : "") + "</h2><p>" + escapeXml(lab.objective || "") + "</p>");
-          lines.push("<p><a href='" + escapeXml(lab.simUrl) + "' target='_blank' rel='noopener'>Open the simulation</a></p>");
+          lines.push("<h2>Simulation lab" + (lab.toolName ? ": " + escapeXml(lab.toolName) : "") + "</h2><p>" + escapeXml(lab.objective || "") + "</p>");
+          lines.push("<p>" + a(lab.simUrl, "Open the simulation", true) + "</p>");
           if (lab.embedUrl) lines.push("<p><iframe src='" + escapeXml(lab.embedUrl) + "' width='800' height='600' allowfullscreen title='" + escapeXml(lab.toolName || "Simulation") + "'></iframe></p>");
           if ((lab.procedureSteps || []).filter(Boolean).length) lines.push("<ol>" + lab.procedureSteps.filter(Boolean).map((st) => "<li>" + escapeXml(st) + "</li>").join("") + "</ol>");
         }
         if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
-          lines.push("<div class='op-box'><h2>Renewable Open Pedagogy Assignment: " + escapeXml(assess.renewableAssignment.artifactType) + "</h2>");
+          lines.push("<h2>Renewable open pedagogy assignment: " + escapeXml(assess.renewableAssignment.artifactType) + "</h2>");
           lines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
-          lines.push("<p><em>" + escapeXml(assess.renewableAssignment.studentAgencyClause) + "</em></p></div>");
+          lines.push("<p><em>" + escapeXml(assess.renewableAssignment.studentAgencyClause) + "</em></p>");
         }
-
-        lines.push("</body></html>");
         return lines.join(NL);
       };
 
@@ -4023,6 +4129,24 @@
         return { pages, files, notes, a11y: book.a11y };
       };
 
+      // Writes the data an existing applied case needs (for cases built before datasets were included).
+      const writeCaseDataset = async (mod, assess) => {
+        const sc = assess.scenario || {};
+        const sections = await moduleSections(mod);
+        const prompt =
+          "An applied case for a college course needs a small dataset students will analyze.\n" +
+          "Course: " + studio.courseCode + " - " + studio.courseTitle + "\nModule " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
+          "Reading: " + (sections.length ? sections.map((x) => x.bookTitle + " " + x.number + " " + x.title).join("; ") : (mod.oerReadings || []).join("; ")) + "\n" +
+          "Case context: " + (sc.context || "") + "\nStudent prompt: " + (sc.studentPrompt || "") + "\n" +
+          "Write realistic, internally consistent data that fits the case and lets students do exactly what the prompt asks (10-40 rows; use plain numbers without units in numeric columns; put units in column names). " +
+          'Return JSON { "title": "...", "columns": ["..."], "rows": [["..."]] }.';
+        const res = await aiCall(prompt);
+        const ds = normalizeDataset(res?.data);
+        if (!ds) return "The AI reply didn't include a usable table. Try again, or paste your own data.";
+        updateInlineModuleAssessment(mod.moduleNumber, { ...assess, scenario: { ...sc, dataset: ds } });
+        return "";
+      };
+
       const openCanvasExport = () => {
         if (!remixOerItems.length) { handleDownloadCanvasCommonCartridge({ dest: { mode: "original" } }); return; }
         const d = readingsDestination;
@@ -4083,233 +4207,258 @@
         return lines.join(NL);
       };
 
+      // Body of a full HTML document (Canvas keeps page bodies only and drops <style>); the top <h1> is
+      // dropped because Canvas shows the page title itself.
+      const htmlBody = (doc) => {
+        const m = String(doc || "").match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        return (m ? m[1] : String(doc || "")).replace(/^\s*<h1[^>]*>[\s\S]*?<\/h1>/i, "").trim();
+      };
+
+      // Check-in questions for a module: the ones written with its assessments, or (for modules built
+      // before check-ins existed) three built from the book's section data, different from the quiz.
+      const checkInItemsFor = async (mod, assess) => {
+        if (assess && Array.isArray(assess.checkIn) && assess.checkIn.length) return { items: assess.checkIn, from: "built" };
+        if (!window.OerCoverage) return { items: [], from: "none" };
+        try {
+          const sections = await moduleSections(mod);
+          if (!sections.length) return { items: [], from: "none" };
+          const quizTexts = new Set(((assess && assess.quiz) || []).map((q) => String(q.question || "").trim().toLowerCase()));
+          const { items } = OerCoverage.buildQuestions(sections, { multiple_choice: quizTexts.size + 3, true_false: 0, short_answer: 0 }, []);
+          return { items: items.filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase())).slice(0, 3), from: "book" };
+        } catch (e) {
+          return { items: [], from: "none" };
+        }
+      };
+
       const handleDownloadCanvasCommonCartridge = async (opts = {}) => {
-        if (!window.JSZip) {
-          studio.setStatusBanner("JSZip library still loading—please try again in a moment.");
+        if (!window.JSZip || !window.CanvasCartridge) {
+          studio.setStatusBanner("The export libraries are still loading. Try again in a moment.");
           return;
         }
         const dest = opts.dest || readingsDestination;
+        const CC = window.CanvasCartridge;
+        const CE = window.CourseExtras;
         setIsPackagingCartridge(true);
         try {
-          const zip = new window.JSZip();
-          const courseIdent = "cc_" + (studio.courseCode || "IAI").replace(/\W+/g, "_") + "_" + Date.now().toString(36);
+          const ident = "cc_" + (studio.courseCode || "course").replace(/\W+/g, "_");
+          const pkg = CC.createPackage({ identifier: ident, title: studio.courseCode + ": " + studio.courseTitle + (opts.updateOnly ? " (readings update)" : "") });
+          const notes = [];
           const readings = await prepareReadingsPages(dest, (msg) => setCanvasDialog((d) => (d ? { ...d, busy: msg } : d)));
-          const readingFiles = readings.files.map((f) => f.path);
-          readings.files.forEach((f) => zip.file(f.path, f.blob));
-          modules.forEach((m) => zip.file("modules/module_" + m.moduleNumber + "_readings.html", readings.pages[m.moduleNumber]));
-          const readingResource = (m) => '    <resource identifier="res_read_' + m.moduleNumber + '" type="webcontent" href="modules/module_' + m.moduleNumber + '_readings.html"><file href="modules/module_' + m.moduleNumber + '_readings.html"/>' +
-            readingFiles.filter((f) => (readings.pages[m.moduleNumber] || "").includes(f.replace(/^modules\//, ""))).map((f) => '<file href="' + f + '"/>').join("") + '</resource>';
+          // Reader images become course files; reader links between modules point at the readings pages.
+          const imageLinks = {};
+          readings.files.forEach((f, i) => {
+            const rel = f.path.replace(/^modules\//, "");
+            imageLinks[rel] = pkg.file("reader_img_" + (i + 1), "reader/" + rel, f.blob).link;
+          });
+          const readingsBody = (n) => htmlBody(readings.pages[n]).replace(/^\s*<h2>Module \d+ Readings<\/h2>/, "")
+            .replace(/(src=["'])(images\/[^"']+)(["'])/g, (m, a, p, b) => a + (imageLinks[p] || p) + b)
+            .replace(/href=(["'])module_(\d+)_readings\.html/g, (m, q, k) => "href=" + q + CC.pageLink("module-" + k + "-readings"));
+          const readingPage = {};
+          modules.forEach((m) => {
+            readingPage[m.moduleNumber] = pkg.page("res_read_" + m.moduleNumber, "Module " + m.moduleNumber + " Readings", readingsBody(m.moduleNumber), { urlName: "module-" + m.moduleNumber + "-readings" });
+          });
           const destLabel = { original: "the original sources", later: "the original sources", pressbooks: "your Pressbooks book", website: "your reader website", canvas: "Canvas pages" }[dest.mode] || "the original sources";
+          notes.push(...readings.notes);
 
           if (opts.updateOnly) {
-            // Only the readings pages, with the same identifiers as the full cartridge: importing this into
-            // the Canvas course replaces those pages and leaves everything else alone.
-            const manifestXml = [
-              '<?xml version="1.0" encoding="UTF-8"?>',
-              '<manifest identifier="' + courseIdent + '_readings" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1" xmlns:lomimscc="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/manifest">',
-              '  <metadata><schema>IMS Common Cartridge</schema><schemaversion>1.1.0</schemaversion>',
-              '    <lomimscc:lom><lomimscc:general><lomimscc:title><lomimscc:string language="en-US">' + escapeXml(studio.courseCode + ": readings update") + '</lomimscc:string></lomimscc:title></lomimscc:general></lomimscc:lom>',
-              '  </metadata>',
-              '  <organizations/>',
-              '  <resources>',
-              modules.map(readingResource).join(NL),
-              '  </resources>',
-              '</manifest>'
-            ].join(NL);
-            zip.file("imsmanifest.xml", manifestXml);
+            // Only the readings pages (and their images), with the same identifiers as the full cartridge:
+            // importing this into the Canvas course replaces those pages and leaves everything else alone.
+            const zip = new window.JSZip();
+            const manifest = pkg.manifest([]);
+            Object.entries(pkg.files).forEach(([p, c]) => zip.file(p, c));
+            zip.file("imsmanifest.xml", manifest);
             const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
             downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Readings_Update.imscc", blob, "application/vnd.ims.imsccv1p1");
             setCanvasDialog(null);
-            studio.setStatusBanner("Readings update ready: " + modules.length + " readings pages linking to " + destLabel + ". In Canvas: Settings → Import Course Content → Common Cartridge 1.x. It replaces the Module Readings pages only." +
-              (readings.notes.length ? " " + readings.notes.join(" ") : ""));
+            studio.setStatusBanner("Readings update ready: " + modules.length + " readings pages linking to " + destLabel + ". In Canvas: Settings → Import Course Content → Canvas Course Export Package. It replaces the Module Readings pages only." +
+              (notes.length ? " " + notes.join(" ") : ""));
             return;
           }
 
-          zip.file("syllabus.html", buildLmsCourseReaderHtmlString());
-          zip.file("oer_library.html", buildOerLibraryHtmlPage());
-          const hasRemix = remixOerItems.length > 0;
-          if (hasRemix) zip.file("oer_attributions.html", buildRemixAttributionHtml());
-
-          modules.forEach((m) => {
-            zip.file("modules/module_" + m.moduleNumber + ".html", buildModuleHtmlPage(m));
-          });
-
-          // Multi-week projects: one overview page each (description, schedule, rubric).
-          const CE = window.CourseExtras;
           const graded = lmsSchedule.gradedItems !== false;
           const modByNum = (n) => modules.find((x) => x.moduleNumber === Number(n)) || { moduleNumber: Number(n) };
+          const canvasModules = [];
+
+          // Course information: syllabus, OER library and attributions, project overviews.
+          const info = { id: "mod_info", title: "Course Information", published: true, items: [] };
+          const syl = pkg.page("page_syllabus", "Syllabus and Schedule", htmlBody(buildLmsCourseReaderHtmlString()));
+          info.items.push({ id: "item_syllabus", type: "WikiPage", title: "Syllabus and Schedule", ref: syl.id });
+          const lib = pkg.page("page_oer_library", "Open Educational Resources (OER)", htmlBody(buildOerLibraryHtmlPage()));
+          info.items.push({ id: "item_oer_library", type: "WikiPage", title: "Open Educational Resources (OER)", ref: lib.id });
+          if (remixOerItems.length) {
+            const att = pkg.page("page_oer_attributions", "OER Attributions and Licenses", htmlBody(buildRemixAttributionHtml()));
+            info.items.push({ id: "item_oer_attributions", type: "WikiPage", title: "OER Attributions and Licenses", ref: att.id });
+          }
+          const projectPage = {};
           courseProjects.forEach((p) => {
             const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
             const body =
-              "<h1>" + CE.esc(p.title) + "</h1>" +
               (p.description ? CE.esc(p.description).split("\n\n").map((t) => "<p>" + t + "</p>").join("") : "") +
               (outs.length ? "<h2>Outcomes</h2><ul>" + outs.map((o) => "<li>" + CE.esc(o.description || o.label) + "</li>").join("") + "</ul>" : "") +
-              "<h2>Schedule</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Module</th><th>Milestone</th><th>What to submit</th><th>Points</th></tr>" +
+              "<h2>Schedule</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><thead><tr><th scope='col'>Module</th><th scope='col'>Milestone</th><th scope='col'>What to submit</th><th scope='col'>Points</th></tr></thead><tbody>" +
               (p.milestones || []).slice().sort((a, b) => a.module - b.module).map((ms) => {
                 const mm = modByNum(ms.module);
                 return "<tr><td>Module " + ms.module + (mm?.pacing ? " (" + CE.esc(mm.pacing) + ")" : "") + "</td><td>" + CE.esc(ms.title) + "</td><td>" + CE.esc(ms.deliverable || "") + "</td><td>" + CE.milestonePoints(p, ms) + "</td></tr>";
-              }).join("") + "</table>" +
+              }).join("") + "</tbody></table>" +
               CE.rubricHtml(p).replace("<h3>", "<h2>").replace("</h3>", "</h2>");
-            zip.file("projects/" + p.id + ".html", CE.pageHtml(p.title, body));
+            projectPage[p.id] = pkg.page("page_proj_" + p.id, "Project: " + p.title, body);
+            info.items.push({ id: "item_proj_" + p.id, type: "WikiPage", title: "Project: " + p.title, ref: projectPage[p.id].id });
           });
+          canvasModules.push(info);
 
-          // Gradable items: each project milestone, and each module's applied case and written
-          // assignment, become Canvas assignments (CC 1.3 assignment resources); discussion
-          // prompts become discussion topics.
+          // Graded items by module.
           const gradedByModule = {};
-          const gradedResources = [];
-          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry); gradedResources.push(entry); };
+          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry); };
+          const datasetsMissing = [];
           if (graded) {
             courseProjects.forEach((p, pi) => {
               (p.milestones || []).forEach((ms, mi) => {
                 const id = "asg_p" + (pi + 1) + "_m" + (mi + 1);
                 const mod = modByNum(ms.module);
                 const isFinal = mi === (p.milestones.length - 1);
-                const title = p.title + ": " + ms.title;
                 const html =
-                  "<p><strong>Part of the multi-week project <a href='$IMS-CC-FILEBASE$/projects/" + CE.esc(p.id) + ".html'>" + CE.esc(p.title) + "</a>.</strong></p>" +
+                  "<p><strong>Part of the multi-week project <a href='" + (projectPage[p.id] ? projectPage[p.id].link : "#") + "'>" + CE.esc(p.title) + "</a>.</strong></p>" +
                   "<p>" + CE.esc(ms.deliverable || ms.title) + "</p>" +
                   (ms.minutes ? "<p><em>Estimated time: about " + Math.round(ms.minutes) + " minutes.</em></p>" : "") +
                   (isFinal ? CE.rubricHtml(p) : "") +
                   (p.openPedagogy && mi === 0 ? "<p><em>" + CE.esc(OPEN_PEDAGOGY_AGENCY_DEFAULT) + "</em></p>" : "");
-                addGraded(mod.moduleNumber, { kind: "assignment", id, title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule) });
+                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule) });
               });
             });
-            modules.forEach((m) => {
-              if (m.assessmentMode === "own" || m.assessmentMode === "none") return;
-              const a = moduleAssessments[m.moduleNumber];
-              if (!a) return;
-              const dueAt = CE.dueDateFor(m, lmsSchedule);
-              if (a.scenario && (a.scenario.studentPrompt || a.scenario.context)) {
-                addGraded(m.moduleNumber, {
-                  kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, points: 10,
-                  html: (a.scenario.context ? "<p>" + CE.esc(a.scenario.context) + "</p>" : "") + "<p>" + CE.esc(a.scenario.studentPrompt || "") + "</p>" +
-                    (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "")
-                });
-              }
-              if (a.assignment && a.assignment.prompt) {
-                addGraded(m.moduleNumber, {
-                  kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, points: 20,
-                  html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "")
-                });
-              }
-              if (a.discussion && a.discussion.prompt) {
-                addGraded(m.moduleNumber, {
-                  kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion",
-                  html: "<p>" + CE.esc(a.discussion.prompt) + "</p>"
-                });
-              }
-            });
-            gradedResources.forEach((g) => {
-              zip.file(g.id + "/" + g.id + ".xml", g.kind === "discussion" ? CE.discussionXml(g) : CE.assignmentXml(g));
-            });
           }
-
-          // Student-facing generated materials (instructor-only items stay out of the course).
-          let slideFailures = 0;
           for (const m of modules) {
-            for (const item of (m.materials || []).filter((x) => !x.instructorOnly && x.source === "generated")) {
-              if (item.slides) {
-                try { zip.file("modules/materials/" + item.id + ".pptx", await CE.slidesToPptxBlob(item, item.theme || slideStyle, deckMetaFor(m))); } catch (err) { slideFailures += 1; console.warn(err); }
-              } else {
-                zip.file("modules/materials/" + item.id + ".html", CE.pageHtml(item.title, CE.materialBodyHtml(item)));
+            if (m.assessmentMode === "own" || m.assessmentMode === "none") continue;
+            const a = moduleAssessments[m.moduleNumber];
+            if (!a || !graded) continue;
+            const dueAt = CE.dueDateFor(m, lmsSchedule);
+            if (a.scenario && (a.scenario.studentPrompt || a.scenario.context) && a.include?.scenario !== false) {
+              let dataHtml = "";
+              const ds = a.scenario.dataset;
+              if (ds && Array.isArray(ds.columns) && Array.isArray(ds.rows) && ds.rows.length) {
+                const f = pkg.file("data_case_" + m.moduleNumber, "data/module-" + m.moduleNumber + "-case-data.csv", CC.datasetCsv(ds));
+                dataHtml = "<h2>Data</h2><p><a href='" + f.link + "'>Download the data (CSV, opens in Excel, Google Sheets or any statistics tool)</a></p>" + CC.datasetTableHtml(ds);
+              } else if (CC.mentionsData(a.scenario.studentPrompt + " " + a.scenario.context)) {
+                datasetsMissing.push(m.moduleNumber);
               }
+              addGraded(m.moduleNumber, {
+                kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, points: 10,
+                html: (a.scenario.context ? "<p>" + CE.esc(a.scenario.context) + "</p>" : "") + "<p>" + CE.esc(a.scenario.studentPrompt || "") + "</p>" + dataHtml +
+                  (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "")
+              });
+            }
+            if (a.assignment && a.assignment.prompt && a.include?.assignment !== false) {
+              addGraded(m.moduleNumber, {
+                kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, points: 20,
+                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "")
+              });
+            }
+            if (a.discussion && a.discussion.prompt && a.include?.discussion !== false) {
+              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" });
             }
           }
-
-          const qtiXml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Full Course Quiz Bank", getCombinedCourseQuestions());
-          zip.file("assessments/quiz_bank.xml", qtiXml);
-
-          const orgItems = [
-            '        <item identifier="item_syllabus" identifierref="res_syllabus"><title>Course Syllabus &amp; Schedule</title></item>',
-            '        <item identifier="item_oer_lib" identifierref="res_oer_lib"><title>Zero-Cost OER Library &amp; Direct Links</title></item>'
-          ];
-          const pushGradedResources = () => gradedResources.forEach((g) => {
-            resources.push('    <resource identifier="' + g.id + '" type="' + (g.kind === "discussion" ? "imsdt_xmlv1p1" : "assignment_xmlv1p0") + '"><file href="' + g.id + "/" + g.id + '.xml"/></resource>');
-          });
-          const resources = [
-            '    <resource identifier="res_syllabus" type="webcontent" href="syllabus.html"><file href="syllabus.html"/></resource>',
-            '    <resource identifier="res_oer_lib" type="webcontent" href="oer_library.html"><file href="oer_library.html"/></resource>',
-            '    <resource identifier="res_qti_bank" type="imsqti_xmlv1p2" href="assessments/quiz_bank.xml"><file href="assessments/quiz_bank.xml"/></resource>'
-          ];
-          pushGradedResources();
-          if (hasRemix) {
-            orgItems.push('        <item identifier="item_oer_attrib" identifierref="res_oer_attrib"><title>OER Attributions &amp; Licenses</title></item>');
-            resources.push('    <resource identifier="res_oer_attrib" type="webcontent" href="oer_attributions.html"><file href="oer_attributions.html"/></resource>');
+          if (datasetsMissing.length) {
+            notes.push("The applied case" + (datasetsMissing.length === 1 ? " in Module " : "s in Modules ") + datasetsMissing.join(", ") + (datasetsMissing.length === 1 ? " asks" : " ask") + " students to work with data, but no dataset is attached. Add one in the module's assessment editor (Write a dataset) and export again, or attach your own file in Canvas.");
           }
-
-          safeOerSources.forEach((src, sIdx) => {
-            const resId = "res_oer_link_" + (sIdx + 1);
-            const itemId = "item_oer_link_" + (sIdx + 1);
-            const wlFile = "oer_links/oer_link_" + (sIdx + 1) + ".xml";
-            const webLinkXml = [
-              '<?xml version="1.0" encoding="UTF-8"?>',
-              '<webLink xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imswl_v1p1">',
-              '  <title>' + escapeXml((src.title || "OER Resource") + " (" + (src.license || UNSPECIFIED_LICENSE) + ")") + '</title>',
-              '  <url href="' + escapeXml(src.url || "#") + '" target="_blank"/>',
-              '</webLink>'
-            ].join(NL);
-            zip.file(wlFile, webLinkXml);
-            orgItems.push('        <item identifier="' + itemId + '" identifierref="' + resId + '"><title>OER Text: ' + escapeXml(src.title || "OER Resource") + '</title></item>');
-            resources.push('    <resource identifier="' + resId + '" type="imswl_xmlv1p1" href="' + wlFile + '"><file href="' + wlFile + '"/></resource>');
+          Object.values(gradedByModule).flat().forEach((g) => {
+            pkg.raw(g.id + "/" + g.id + ".xml", g.kind === "discussion" ? CE.discussionXml(g) : CE.assignmentXml(g));
+            pkg.resource('    <resource identifier="' + g.id + '" type="' + (g.kind === "discussion" ? "imsdt_xmlv1p1" : "assignment_xmlv1p0") + '"><file href="' + g.id + "/" + g.id + '.xml"/></resource>');
           });
 
-          courseProjects.forEach((p, i) => {
-            const href = "projects/" + p.id + ".html";
-            orgItems.push('        <item identifier="item_proj_' + (i + 1) + '" identifierref="res_proj_' + (i + 1) + '"><title>Project: ' + escapeXml(p.title) + '</title></item>');
-            resources.push('    <resource identifier="res_proj_' + (i + 1) + '" type="webcontent" href="' + href + '"><file href="' + href + '"/></resource>');
-          });
+          // Each module: overview, readings, materials, check-in, graded work, quiz.
+          let slideFailures = 0;
+          const checkInsFromBook = [];
+          const noCheckIn = [];
+          let oldPractice = 0;
+          for (const m of modules) {
+            const n = m.moduleNumber;
+            const label = "Module " + n + ": " + OerRemixCore.stripModulePrefix(m.title);
+            const cm = { id: "mod_" + n, title: label, published: true, items: [] };
+            const a = (m.assessmentMode === "own" || m.assessmentMode === "none") ? null : moduleAssessments[n];
+            const links = { readings: readingPage[n].link, materials: [], graded: [] };
 
-          modules.forEach((m) => {
-            const mResId = "res_mod_" + m.moduleNumber;
-            const mItemId = "item_mod_" + m.moduleNumber;
-            const mHref = "modules/module_" + m.moduleNumber + ".html";
-            orgItems.push(
-              '        <item identifier="' + mItemId + '">' + NL +
-              '          <title>Module ' + m.moduleNumber + ': ' + escapeXml(OerRemixCore.stripModulePrefix(m.title)) + '</title>' + NL +
-              '          <item identifier="' + mItemId + '_page" identifierref="' + mResId + '"><title>Module ' + m.moduleNumber + ' Overview &amp; Activities</title></item>' + NL +
-              '          <item identifier="item_read_' + m.moduleNumber + '" identifierref="res_read_' + m.moduleNumber + '"><title>Module ' + m.moduleNumber + ' Readings</title></item>' + NL +
-              (gradedByModule[m.moduleNumber] || []).map((g) => '          <item identifier="item_' + g.id + '" identifierref="' + g.id + '"><title>' + escapeXml(g.title) + '</title></item>' + NL).join("") +
-              '        </item>'
-            );
-            const matFiles = (m.materials || []).filter((x) => !x.instructorOnly && x.source === "generated")
-              .map((x) => "modules/materials/" + x.id + (x.slides ? ".pptx" : ".html"))
-              .filter((f) => zip.file(f));
-            resources.push('    <resource identifier="' + mResId + '" type="webcontent" href="' + mHref + '"><file href="' + mHref + '"/>' + matFiles.map((f) => '<file href="' + f + '"/>').join("") + '</resource>');
-            resources.push(readingResource(m));
-          });
+            // Materials as their own Canvas items (instructor-only ones stay out of the course).
+            const matItems = [];
+            for (const item of (m.materials || []).filter((x) => !x.instructorOnly)) {
+              const title = item.title || CE.typeInfo(item.type).label;
+              const minutes = parseFloat(item.minutes) > 0 ? " (about " + item.minutes + " min)" : "";
+              if (item.source === "generated" && item.problems) {
+                const qs = CC.practiceQuestions(item.problems);
+                if (qs.some((q) => q.type === "essay")) oldPractice += 1;
+                const q = pkg.quiz({ id: "quiz_prac_" + item.id, title, practice: true, published: true, questions: qs,
+                  description: "<p>Ungraded practice. Take it as many times as you like; each answer shows whether it's right, with a worked solution.</p>" });
+                matItems.push({ id: "item_" + item.id, type: "Quizzes::Quiz", title, ref: q.id });
+                links.materials.push({ title, link: q.link, minutes });
+              } else if (item.source === "generated" && item.cards) {
+                const pg = pkg.page("page_" + item.id, title, CC.flashcardsPageBody(item));
+                matItems.push({ id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
+                links.materials.push({ title, link: pg.link, minutes });
+              } else if (item.source === "generated" && item.slides) {
+                try {
+                  const blob = await CE.slidesToPptxBlob(item, item.theme || slideStyle, deckMetaFor(m));
+                  const f = pkg.file("file_" + item.id, "slides/" + CC.slugify(title) + ".pptx", blob);
+                  matItems.push({ id: "item_" + item.id, type: "Attachment", title, ref: f.id });
+                  links.materials.push({ title, link: f.link, minutes });
+                } catch (err) { slideFailures += 1; console.warn(err); }
+              } else if (item.source === "generated") {
+                const body = htmlBody(CE.materialBodyHtml(item));
+                if (!body) continue;
+                const pg = pkg.page("page_" + item.id, title, body);
+                matItems.push({ id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
+                links.materials.push({ title, link: pg.link, minutes });
+              } else if (item.url) {
+                matItems.push({ id: "item_" + item.id, type: "ExternalUrl", title, url: item.url, newTab: true });
+                links.materials.push({ title, link: item.url, minutes, external: true });
+              }
+            }
 
-          orgItems.push('        <item identifier="item_quiz_bank" identifierref="res_qti_bank"><title>Course QTI 1.2 Quiz Bank</title></item>');
+            // Formative check-in: an ungraded practice quiz.
+            let checkIn = null;
+            if (a || m.formativeCheck) {
+              const ci = await checkInItemsFor(m, a);
+              if (ci.items.length) {
+                if (ci.from === "book") checkInsFromBook.push(n);
+                checkIn = pkg.quiz({ id: "quiz_check_" + n, title: "Module " + n + " Check-in", practice: true, published: true,
+                  questions: CC.quizQuestionsFromItems(ci.items),
+                  description: "<p>A few quick questions to check your understanding before you move on. Ungraded; take it as often as you like.</p>" });
+              } else noCheckIn.push(n);
+            }
 
-          const manifestXml = [
-            '<?xml version="1.0" encoding="UTF-8"?>',
-            '<manifest identifier="' + courseIdent + '" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1" xmlns:lom="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/resource" xmlns:lomimscc="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/manifest" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
-            '  <metadata>',
-            '    <schema>IMS Common Cartridge</schema>',
-            '    <schemaversion>1.1.0</schemaversion>',
-            '    <lomimscc:lom><lomimscc:general><lomimscc:title><lomimscc:string language="en-US">' + escapeXml(studio.courseCode + ": " + studio.courseTitle) + '</lomimscc:string></lomimscc:title></lomimscc:general></lomimscc:lom>',
-            '  </metadata>',
-            '  <organizations default="org_1">',
-            '    <organization identifier="org_1" structure="rooted-hierarchy">',
-            '      <item identifier="root">',
-            orgItems.join(NL),
-            '      </item>',
-            '    </organization>',
-            '  </organizations>',
-            '  <resources>',
-            resources.join(NL),
-            '  </resources>',
-            '</manifest>'
-          ].join(NL);
+            // Graded module quiz.
+            let modQuiz = null;
+            if (a && (a.quiz || []).length && a.include?.quiz !== false) {
+              modQuiz = pkg.quiz({ id: "quiz_mod_" + n, title: "Module " + n + " Quiz", practice: !graded, published: false,
+                questions: CC.quizQuestionsFromItems(a.quiz, { feedback: !graded }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
+                description: "<p>Covers this module's readings.</p>" });
+            }
 
-          zip.file("imsmanifest.xml", manifestXml);
+            const g = gradedByModule[n] || [];
+            g.forEach((x) => links.graded.push({ title: x.title, link: x.kind === "discussion" ? CC.discussionLink(x.id) : CC.assignmentLink(x.id) }));
+            if (modQuiz) links.graded.push({ title: "Module " + n + " Quiz", link: modQuiz.link });
+            if (checkIn) links.checkIn = checkIn.link;
 
+            const overview = pkg.page("page_mod_" + n, label + " Overview", buildCanvasOverviewBody(m, links), { urlName: "module-" + n + "-overview" });
+            cm.items.push({ id: "item_mod_" + n + "_page", type: "WikiPage", title: "Module " + n + " Overview", ref: overview.id });
+            cm.items.push({ id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id });
+            cm.items.push(...matItems);
+            if (checkIn) cm.items.push({ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id });
+            g.forEach((x) => cm.items.push({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id }));
+            if (modQuiz) cm.items.push({ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id });
+            canvasModules.push(cm);
+          }
+          if (checkInsFromBook.length) notes.push("Check-ins for Module" + (checkInsFromBook.length === 1 ? " " : "s ") + checkInsFromBook.join(", ") + " were built from the book's key terms because those modules were built before check-ins existed; rebuild them to have check-ins written with their assessments.");
+          if (noCheckIn.length) notes.push("No check-in for Module" + (noCheckIn.length === 1 ? " " : "s ") + noCheckIn.join(", ") + ": there were no assessments or book section data to build one from.");
+          if (oldPractice) notes.push(oldPractice + " practice problem set" + (oldPractice === 1 ? " was" : "s were") + " made before practice answers were checked automatically, so " + (oldPractice === 1 ? "its" : "their") + " problems show the worked solution after submitting instead of right/wrong. Rebuild " + (oldPractice === 1 ? "it" : "them") + " for right/wrong feedback.");
+
+          const manifest = pkg.manifest(canvasModules);
+          const zip = new window.JSZip();
+          Object.entries(pkg.files).forEach(([p, c]) => zip.file(p, c));
+          zip.file("imsmanifest.xml", manifest);
           const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
           downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Course.imscc", blob, "application/vnd.ims.imsccv1p1");
           setCanvasDialog(null);
-          studio.setStatusBanner("Exported the Canvas cartridge: module pages, readings pages linking to " + destLabel + ", projects, materials and quiz bank." +
+          studio.setStatusBanner("Exported the Canvas cartridge: modules with Canvas pages, readings linking to " + destLabel + ", materials, check-ins, assignments and quizzes. In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
             (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
-            (readings.notes.length ? " " + readings.notes.join(" ") : "") +
+            (notes.length ? " " + notes.join(" ") : "") +
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : ""));
         } catch (err) {
           console.error(err);
@@ -4877,14 +5026,40 @@
                               {t.label}
                               {t.status === "running" && t.since && t.expect > 2 ? <span className="text-slate-500"> · {Math.round((now - t.since) / 1000)} s</span> : null}
                               {t.status === "running" && t.note ? <span className="block text-[11px] text-slate-500">{t.note}</span> : null}
-                              {t.status === "running" && t.since && t.expect > 5 && (now - t.since) / 1000 > t.expect * 2 ? <span className="block text-[11px] text-amber-700">Slower than usual. If there&rsquo;s no reply within 2 minutes, it&rsquo;s tried once more and then reported.</span> : null}
+                              {(() => {
+                                // Slow only counts time since the latest request was sent, not time spent waiting on a rate limit.
+                                const r = aiProgress.retry;
+                                const waiting = r && r.until && r.until > now;
+                                const sentAt = Math.max(t.since || 0, r && !waiting ? r.at : 0);
+                                return t.status === "running" && t.since && t.expect > 5 && !waiting && (now - sentAt) / 1000 > t.expect * 2
+                                  ? <span className="block text-[11px] text-amber-700">Slower than usual. A request with no reply within 2 minutes is sent once more, then reported.</span> : null;
+                              })()}
                               {t.status === "failed" ? <span className="block text-[11px]">{aiProgress.failedText || "Didn\u2019t finish"} ({t.note}); {aiProgress.failedTail || "left as it was"}.</span> : null}
                               {t.status === "cancelled" ? <span className="block text-[11px] text-slate-500">{t.note || "Cancelled"}</span> : null}
                               <span className="sr-only"> ({t.status === "done" ? "done" : t.status === "running" ? "in progress" : t.status === "failed" ? "failed" : t.status === "cancelled" ? "cancelled" : "waiting"})</span>
+                              {(() => {
+                                const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect || 30));
+                                const pct = t.status === "done" || t.status === "failed" ? 100
+                                  : t.status === "running"
+                                    ? (t.prog && t.prog.total ? ((t.prog.done + (t.prog.running || 1) * 0.92 * creep(t.prog.since, t.prog.expect)) / t.prog.total) * 100 : 92 * creep(t.since || now, t.expect))
+                                    : 0;
+                                const r = aiProgress.retry;
+                                const color = t.status === "done" ? "bg-emerald-500" : t.status === "failed" ? "bg-rose-500" : t.status === "running" && r ? "bg-amber-500" : "bg-indigo-500";
+                                return (
+                                  <span className="block h-1.5 w-full max-w-xs bg-slate-100 rounded-full overflow-hidden mt-1" aria-hidden="true" data-task-bar>
+                                    <span className={"block h-full rounded-full transition-all duration-500 " + color} style={{ width: Math.max(t.status === "pending" ? 0 : 3, Math.min(100, pct)) + "%" }} />
+                                  </span>
+                                );
+                              })()}
                             </span>
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {aiProgress.retry && !aiProgress.done && (
+                      <p className="text-[11px] p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900" role="status" data-retry-line>
+                        {retryNote(aiProgress.retry, now)}
+                      </p>
                     )}
                     <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
                     {!aiProgress.done && (
@@ -5911,6 +6086,14 @@
 
                                     {inlineAssessTab === "quiz" && (
                                       <div className="space-y-2.5">
+                                        {(activeAssessData.checkIn || []).length > 0 ? (
+                                          <details className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
+                                            <summary className="cursor-pointer font-bold text-emerald-900">Check-in: {activeAssessData.checkIn.length} ungraded questions (Canvas: Module {mod.moduleNumber} Check-in)</summary>
+                                            <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}>{q.question} <span className="text-emerald-800">({(q.options || [])[q.correctIndex || 0]})</span></li>)}</ol>
+                                          </details>
+                                        ) : (
+                                          <p className="text-[11px] text-slate-500">No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile.</p>
+                                        )}
                                         {(activeAssessData.quiz || []).map((q, qIdx) => (
                                           <div key={qIdx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
                                             <div className="flex items-center justify-between gap-2">
@@ -6053,6 +6236,13 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
+                                          <CaseDatasetEditor
+                                            dataset={activeAssessData.scenario?.dataset || null}
+                                            needsData={window.CanvasCartridge ? CanvasCartridge.mentionsData((activeAssessData.scenario?.studentPrompt || "") + " " + (activeAssessData.scenario?.context || "")) : false}
+                                            hasAi={Boolean(studio.apiKey)}
+                                            onChange={(ds) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, scenario: { ...activeAssessData.scenario, dataset: ds || undefined } })}
+                                            onWrite={() => writeCaseDataset(mod, activeAssessData)}
+                                          />
                                         </div>
 
                                         <SimulationPicker
@@ -7162,8 +7352,7 @@
                           </div>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Canvas Common Cartridge Package (.imscc)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Complete ZIP cartridge with <code>imsmanifest.xml</code>, {modules.length} module HTML pages, live clickable OER external links, syllabus, and QTI 1.2 quiz bank. Import via <em>Canvas Settings → Import Course Content → Common Cartridge 1.x Package</em>.
-                          </p>
+                            In Canvas&rsquo;s own course-export format: each module becomes a Canvas module with real pages (overview and readings), materials as pages, files and practice quizzes, an ungraded check-in, assignments with any case data, and a graded quiz. Import via <em>Canvas Settings → Import Course Content → Canvas Course Export Package</em>.</p>
                           <div className="mt-2 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2 text-xs" data-lms-schedule>
                             <label className="flex items-start gap-2">
                               <input type="checkbox" className="mt-0.5" checked={lmsSchedule.gradedItems !== false} onChange={(e) => setLmsSchedule({ gradedItems: e.target.checked })} />
