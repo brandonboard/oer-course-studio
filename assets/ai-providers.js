@@ -180,12 +180,12 @@
   const PROVIDERS = {
     gemini: {
       id: "gemini",
-      label: "Google Gemini",
+      label: "Google Gemini (free tier, recommended)",
       short: "Gemini",
       keyUrl: "https://aistudio.google.com/apikey",
       keyPlaceholder: "AIza...",
       modelHint: "Leave blank to pick a current Flash model automatically.",
-      note: "Has a free tier (no card needed). On the free tier, Google may use your prompts to improve its products.",
+      note: "Recommended: has a free tier, no credit card needed. Sign in with a personal Google account; Waubonsee accounts can't create keys. On the free tier, Google may use your prompts to improve its products.",
       call: callGemini
     },
     anthropic: {
@@ -249,7 +249,9 @@
     return res.modelUsed;
   }
 
+  const hasAnyKey = () => ORDER.some((id) => !!getKey(id));
+
   const isStorageKey = (k) => k === PROVIDER_KEY || /^iai_ai_(key|model)_|^iai_gemini_api_key$/.test(k || "");
 
-  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey };
+  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey };
 })(window);
