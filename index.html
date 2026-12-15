@@ -247,53 +247,160 @@
       return computeSerpentineLayout(nodes, edges, vp);
     }
 
-    function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}) {
-      const count = Math.max(4, Math.min(20, parseInt(moduleCount, 10) || 16));
-      const allNodes = graph?.nodes || [];
-      const hasOer = Array.isArray(oerSources) && oerSources.length > 0;
+    // Reading for one outcome: the section the coverage check matched. For later weeks of a
+    // stretched outcome (part > 0), the next strong match if there is one.
+    function readingForConcept(audit, sources, part = 0, taken = null) {
+      if (!audit || audit.version !== 2 || audit.status === "uncovered") return null;
+      const first = (audit.matches || [])[0];
+      if (!first) return null;
+      // Later weeks only move forward: a strong match from the same book, later in it.
+      const num = (x) => (String(x?.sectionNumber || "").match(/^(\d+)\.(\d+)/) || []).slice(1).map(Number);
+      const after = (a, b) => a.length && b.length && (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]));
+      const later = (audit.matches || []).slice(1)
+        .filter((m) => m.strength === "strong" && m.sourceId === first.sourceId && after(num(m), num(first)) && !(taken && taken.has(m.sourceId + "|" + m.sectionLabel)))
+        .sort((x, y) => (after(num(x), num(y)) ? 1 : -1));
+      const m = part === 0 ? first : later[part - 1] || first;
+      const src = m && (sources || []).find((x) => x.id === m.sourceId);
+      return src && m.sectionLabel ? (src.title || "OER Resource") + " — " + m.sectionLabel : null;
+    }
 
-      const coveredNodes = hasOer
-        ? allNodes.filter((n) => aiAuditMap[n.id]?.status === "full" || aiAuditMap[n.id]?.status === "partial")
-        : allNodes;
-      const activePool = coveredNodes.length ? coveredNodes : allNodes;
+    // App-written activity text; kept in auto* fields so it can be regenerated when
+    // outcomes move, but only while faculty haven't edited it.
+    function moduleActivityText(modality, nodes, reading) {
+      const topicPhrase = (nodes || []).length ? nodes.map((n) => n.label).join(", ") : "the module's topics";
+      const guardrail = reading ? " (strictly scoped to concepts introduced in " + reading + ")" : "";
+      const activeLearning = (modality || "In-Person") + " guided inquiry and structured problem-solving focused on " + topicPhrase + guardrail + ".";
+      const formativeCheck = "Exit diagnostic & 3-item concept check verifying mastery of " + topicPhrase + " using examples from the assigned OER reading.";
+      return { activeLearning, formativeCheck, autoActivity: activeLearning, autoCheck: formativeCheck };
+    }
 
-      const modules = [];
-      for (let i = 0; i < count; i++) {
-        const focus = activePool.length ? activePool[i % activePool.length] : null;
-        const mapped = focus ? [focus] : [];
-        const audit = focus ? aiAuditMap[focus.id] : null;
-        const matchedSrc = (audit?.matchedSourceId && (oerSources || []).find((s) => s.id === audit.matchedSourceId)) || (oerSources || [])[0];
+    function titleForOutcomes(nodes) {
+      const labels = (nodes || []).map((n) => n.label);
+      if (!labels.length) return "";
+      if (labels.length <= 2) return labels.join(" & ");
+      return labels.slice(0, 2).join(", ") + " & " + (labels.length - 2) + " more";
+    }
 
-        let readingLabel = "Attach an OER textbook in the OER Library to lock readings";
-        if (matchedSrc) {
-          const chapters = getChaptersList(matchedSrc);
-          const ch = audit?.matchedChapter || chapters[i % Math.max(1, chapters.length)] || "Core Section";
-          readingLabel = (matchedSrc.title || "OER Resource") + " — " + ch;
+    // Orders outcomes so each comes after the ones it builds on, keeping syllabus order otherwise.
+    function orderOutcomesForPlan(nodes, edges) {
+      const ids = new Set(nodes.map((n) => n.id));
+      const idx = new Map(nodes.map((n, i) => [n.id, i]));
+      const indeg = new Map(nodes.map((n) => [n.id, 0]));
+      const adj = new Map(nodes.map((n) => [n.id, []]));
+      (edges || []).forEach((e) => {
+        if (ids.has(e.source) && ids.has(e.target) && e.source !== e.target) {
+          adj.get(e.source).push(e.target);
+          indeg.set(e.target, indeg.get(e.target) + 1);
         }
-
-        const topicPhrase = focus ? focus.label : "OER-grounded foundational concepts";
-        const chapterGuardrail = matchedSrc
-          ? " (strictly scoped to concepts introduced in " + readingLabel + ")"
-          : "";
-
-        modules.push({
-          moduleNumber: i + 1,
-          title: focus ? focus.label : "Module " + (i + 1) + " Core Concepts",
-          pacing: "Week " + (i + 1),
-          conceptIds: mapped.map((n) => n.id),
-          oerReadings: matchedSrc ? [readingLabel] : [],
-          activeLearning:
-            (modality || "In-Person") +
-            " guided inquiry and structured problem-solving focused on " +
-            topicPhrase +
-            chapterGuardrail +
-            ".",
-          formativeCheck:
-            "Exit diagnostic & 3-item concept check verifying mastery of " +
-            topicPhrase +
-            " using examples from the assigned OER reading."
+      });
+      const ready = nodes.filter((n) => indeg.get(n.id) === 0).map((n) => n.id);
+      const out = [];
+      const placed = new Set();
+      while (out.length < nodes.length) {
+        ready.sort((x, y) => idx.get(x) - idx.get(y));
+        let id = ready.shift();
+        if (!id) id = nodes.map((n) => n.id).find((x) => !placed.has(x)); // cycle: take the earliest left
+        if (placed.has(id)) continue;
+        placed.add(id);
+        out.push(nodes[idx.get(id)]);
+        adj.get(id).forEach((t) => {
+          indeg.set(t, indeg.get(t) - 1);
+          if (indeg.get(t) <= 0 && !placed.has(t) && !ready.includes(t)) ready.push(t);
         });
       }
+      return out;
+    }
+
+    // Splits an ordered list into `k` consecutive groups with the most even total weight.
+    function partitionByWeight(weights, k) {
+      const n = weights.length;
+      const prefix = [0];
+      weights.forEach((w) => prefix.push(prefix[prefix.length - 1] + w));
+      const cost = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(Infinity));
+      const cut = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(0));
+      cost[0][0] = 0;
+      for (let g = 1; g <= k; g++) {
+        for (let i = g; i <= n; i++) {
+          for (let j = g - 1; j < i; j++) {
+            const c = Math.max(cost[g - 1][j], prefix[i] - prefix[j]);
+            if (c < cost[g][i]) { cost[g][i] = c; cut[g][i] = j; }
+          }
+        }
+      }
+      const groups = [];
+      let i = n;
+      for (let g = k; g >= 1; g--) {
+        const j = cut[g][i];
+        groups.unshift([j, i]);
+        i = j;
+      }
+      return groups;
+    }
+
+    // Builds the module plan. Every outcome lands in a module:
+    //  - more outcomes than modules: consecutive outcomes are grouped, balancing reading load
+    //  - fewer outcomes than modules: bigger outcomes stretch over several weeks (Part 1, Part 2…)
+    // Outcomes with no coverage match stay in the plan, flagged, instead of being dropped.
+    function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}) {
+      const count = Math.max(4, Math.min(20, parseInt(moduleCount, 10) || 16));
+      const sources = Array.isArray(oerSources) ? oerSources : [];
+      const hasOer = sources.length > 0;
+      const ordered = orderOutcomesForPlan(graph?.nodes || [], graph?.edges || []);
+      const auditOf = (n) => {
+        const a = aiAuditMap[n.id];
+        return a && a.version === 2 ? a : null;
+      };
+      const weightOf = (n) => {
+        const w = auditOf(n)?.matches?.[0]?.words || 0;
+        return 1 + Math.min(2, w / 3000); // a long reading counts up to 3× a short one
+      };
+      // Sections that are some outcome's best match aren't reused for another outcome's later weeks.
+      const taken = new Set(ordered.map((n) => auditOf(n)?.matches?.[0]).filter(Boolean).map((m) => m.sourceId + "|" + m.sectionLabel));
+      const readingFor = (n, part = 0) => {
+        const own = auditOf(n)?.matches?.[0];
+        const others = new Set([...taken].filter((k) => !own || k !== own.sourceId + "|" + own.sectionLabel));
+        return readingForConcept(auditOf(n), sources, part, others);
+      };
+      const shortTitle = titleForOutcomes;
+
+      // Units of one or more modules: each is { nodes, parts }.
+      let units = [];
+      if (!ordered.length) {
+        units = Array.from({ length: count }, () => ({ nodes: [], parts: 1 }));
+      } else if (ordered.length >= count) {
+        units = partitionByWeight(ordered.map(weightOf), count).map(([i, j]) => ({ nodes: ordered.slice(i, j), parts: 1 }));
+      } else {
+        // Give the extra weeks to the heaviest outcomes (largest-remainder by weight).
+        const weights = ordered.map(weightOf);
+        const total = weights.reduce((t, w) => t + w, 0);
+        const extra = count - ordered.length;
+        const shares = weights.map((w) => (w / total) * extra);
+        const parts = shares.map((x) => 1 + Math.floor(x));
+        let left = count - parts.reduce((t, p) => t + p, 0);
+        shares.map((x, i) => [x - Math.floor(x), i]).sort((p, q) => q[0] - p[0]).forEach(([, i]) => { if (left > 0) { parts[i] += 1; left -= 1; } });
+        units = ordered.map((n, i) => ({ nodes: [n], parts: parts[i] }));
+      }
+
+      const modules = [];
+      units.forEach((u) => {
+        for (let part = 0; part < u.parts; part++) {
+          const num = modules.length + 1;
+          const baseTitle = u.nodes.length ? shortTitle(u.nodes) : "Module " + num;
+          const title = u.parts > 1 ? baseTitle + " (Part " + (part + 1) + " of " + u.parts + ")" : baseTitle;
+          const readings = Array.from(new Set(u.nodes.map((n) => readingFor(n, part)).filter(Boolean)));
+          modules.push({
+            moduleNumber: num,
+            title,
+            autoTitle: title,
+            pacing: "Week " + num,
+            conceptIds: u.nodes.map((n) => n.id),
+            partOf: u.parts > 1 ? { part: part + 1, of: u.parts } : null,
+            oerReadings: readings,
+            readingsPending: hasOer && u.nodes.some((n) => !auditOf(n)),
+            ...moduleActivityText(modality, u.nodes, readings[0])
+          });
+        }
+      });
       return { modules };
     }
 
@@ -588,7 +695,7 @@
       labMin: 45,                  // app assumption
       equationSec: 20              // app assumption: working through one equation in the reading
     };
-    function estimateModuleTime({ plan, assess, readingWords: reading }) {
+    function estimateModuleTime({ plan, assess, readingWords: reading, mode = "build", own = null }) {
       const readingWords = typeof reading === "number" ? reading : (reading?.words || 0);
       const readingEquations = typeof reading === "number" ? 0 : (reading?.equations || 0);
       const p = normalizePlan(plan);
@@ -607,6 +714,16 @@
         });
       } else {
         items.push({ label: "Reading", minutes: 0, basis: "Length unknown: enter pages in the plan", unknown: true });
+      }
+      if (mode === "own" || mode === "none") {
+        if (mode === "own") {
+          const m = parseFloat(own?.minutes);
+          items.push(m > 0
+            ? { label: "Your assessments", minutes: m, basis: (own?.description || "your existing assessments") + " (your estimate)" }
+            : { label: "Your assessments", minutes: 0, basis: "Add an estimate of student time for " + (own?.description || "your assessments"), unknown: true });
+        }
+        const total0 = items.reduce((t, i) => t + i.minutes, 0);
+        return { items, totalMinutes: total0, hasUnknown: items.some((i) => i.unknown) };
       }
       const quiz = (assess?.quiz || []);
       const counts = quiz.length
@@ -1404,6 +1521,7 @@
 
       const getOrCreateModuleAssessment = (mod) => {
         if (!mod) return null;
+        if (mod.assessmentMode === "own" || mod.assessmentMode === "none") return null; // faculty's own, or none
         if (moduleAssessments[mod.moduleNumber]) {
           return moduleAssessments[mod.moduleNumber];
         }
@@ -2102,6 +2220,57 @@
       // the plan: readings from removed sources are dropped, and a module with no
       // reading left gets the best match for its own concept from the latest audit.
       // Titles, activities and other faculty edits are left alone.
+      // ---- Moving outcomes between modules ----
+      const outcomeById = (id) => (studio.graph.nodes || []).find((n) => n.id === id);
+      const assignedIds = new Set(modules.flatMap((m) => m.conceptIds || []));
+      const unassignedOutcomes = (studio.graph.nodes || []).filter((n) => !assignedIds.has(n.id));
+
+      const handleMoveOutcome = (nodeId, fromNum, toNum) => {
+        if (fromNum === toNum || !toNum) return;
+        const node = outcomeById(nodeId);
+        const reading = readingForConcept(studio.aiAuditMap?.[nodeId], safeOerSources, 0);
+        const retitle = (m, ids) => {
+          if (m.title !== m.autoTitle) return {};
+          const t = titleForOutcomes(ids.map(outcomeById).filter(Boolean)) || "Module " + m.moduleNumber;
+          const full = m.partOf ? t + " (Part " + m.partOf.part + " of " + m.partOf.of + ")" : t;
+          return { title: full, autoTitle: full };
+        };
+        const refreshText = (m, ids, readings) => {
+          const fresh = moduleActivityText(studio.courseModality, ids.map(outcomeById).filter(Boolean), (readings || [])[0]);
+          return {
+            ...(m.activeLearning === m.autoActivity ? { activeLearning: fresh.activeLearning, autoActivity: fresh.autoActivity } : {}),
+            ...(m.formativeCheck === m.autoCheck ? { formativeCheck: fresh.formativeCheck, autoCheck: fresh.autoCheck } : {})
+          };
+        };
+        const nextModules = modules.map((m) => {
+          if (m.moduleNumber === fromNum) {
+            const ids = (m.conceptIds || []).filter((x) => x !== nodeId);
+            const stillNeeded = ids.some((x) => readingForConcept(studio.aiAuditMap?.[x], safeOerSources, 0) === reading);
+            const readings = reading && !stillNeeded ? (m.oerReadings || []).filter((r) => r !== reading) : m.oerReadings;
+            return { ...m, conceptIds: ids, oerReadings: readings, ...retitle(m, ids), ...refreshText(m, ids, readings) };
+          }
+          if (m.moduleNumber === toNum) {
+            const order = new Map(orderOutcomesForPlan(studio.graph.nodes || [], studio.graph.edges || []).map((n, i) => [n.id, i]));
+            const ids = Array.from(new Set([...(m.conceptIds || []), nodeId])).sort((x, y) => (order.get(x) ?? 999) - (order.get(y) ?? 999));
+            const readings = reading ? Array.from(new Set([...(m.oerReadings || []), reading])) : m.oerReadings;
+            return { ...m, conceptIds: ids, oerReadings: readings, ...retitle(m, ids), ...refreshText(m, ids, readings) };
+          }
+          return m;
+        });
+        commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
+        studio.setStatusBanner("Moved " + (node?.label || "outcome") + (fromNum ? " from Module " + fromNum : "") + " to Module " + toNum + ".");
+      };
+
+      const handleRedistributeOutcomes = () => {
+        const ok = window.confirm(
+          "Rebuild all " + modules.length + " modules so every outcome is included, in order?\n\n" +
+          "Module titles, readings and activities are regenerated. Assessments you've built stay attached to their module numbers, so check them afterwards."
+        );
+        if (!ok) return;
+        rebuildPlan();
+        studio.setStatusBanner("Rebuilt the module plan: every outcome is now in a module.");
+      };
+
       // Placeholder readings the app filled in itself (a whole chapter or "Core Section")
       // are replaced by the sections the coverage check found; readings faculty typed are kept.
       const isGenericReading = (r, sources = safeOerSources) =>
@@ -2112,16 +2281,10 @@
         const sourceTitles = nextSources.map((s) => String(s.title || "")).filter(Boolean);
         const fromLiveSource = (r) => sourceTitles.some((t) => String(r || "").startsWith(t));
         const isGeneric = (r) => isGenericReading(r, safeOerSources.concat(nextSources));
-        const readingsFor = (mod) => {
-          const out = [];
-          (mod.conceptIds || []).forEach((cid) => {
-            const audit = nextAudit[cid];
-            if (!audit || audit.version !== 2 || audit.status === "uncovered") return; // leave it flagged rather than assign an unrelated chapter
-            const src = nextSources.find((x) => x.id === audit.matchedSourceId);
-            if (src && audit.matchedChapter) out.push((src.title || "OER Resource") + " — " + audit.matchedChapter);
-          });
-          return Array.from(new Set(out));
-        };
+        // Uncovered outcomes get no reading: they stay flagged rather than get an unrelated chapter.
+        const readingsFor = (mod) => Array.from(new Set((mod.conceptIds || [])
+          .map((cid) => readingForConcept(nextAudit[cid], nextSources, mod.partOf ? mod.partOf.part - 1 : 0))
+          .filter(Boolean)));
         const nextModules = modules.map((mod) => {
           const before = mod.oerReadings || [];
           let kept = before.filter((r) => fromLiveSource(r) && !isGeneric(r));
@@ -2133,7 +2296,8 @@
             const newGuard = kept[0] ? " (strictly scoped to concepts introduced in " + kept[0] + ")" : "";
             activeLearning = activeLearning.split(oldGuard).join(newGuard);
           });
-          return { ...mod, oerReadings: kept, activeLearning };
+          const pending = nextSources.length > 0 && (mod.conceptIds || []).some((cid) => nextAudit[cid]?.version !== 2);
+          return { ...mod, oerReadings: kept, activeLearning, readingsPending: pending };
         });
         if (JSON.stringify(nextModules) === JSON.stringify(modules)) return;
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
@@ -2159,7 +2323,10 @@
         if (!modules.length || !modules.every((m) => Array.isArray(m.conceptIds))) return;
         const audit = studio.aiAuditMap || {};
         if (!Object.values(audit).some((a) => a?.version === 2)) return;
-        if (!modules.some((m) => (m.oerReadings || []).some((r) => isGenericReading(r)))) return;
+        const needsReadings = (m) =>
+          (m.oerReadings || []).some((r) => isGenericReading(r)) ||
+          (m.readingsPending && (m.conceptIds || []).every((cid) => audit[cid]?.version === 2));
+        if (!modules.some(needsReadings)) return;
         syncModuleReadings(safeOerSources, audit);
       }, [studio.aiAuditMap, modules]);
 
@@ -2347,7 +2514,7 @@
 
       const buildModuleHtmlPage = (mod) => {
         const mappedNodes = (mod.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
-        const assess = moduleAssessments[mod.moduleNumber];
+        const assess = (mod.assessmentMode === "own" || mod.assessmentMode === "none") ? null : moduleAssessments[mod.moduleNumber];
         const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
         const lines = [
@@ -2382,6 +2549,9 @@
         lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         lines.push("<h2>Formative Check</h2><p>" + escapeXml(mod.formativeCheck || "") + "</p>");
 
+        if (mod.assessmentMode === "own" && mod.ownAssessment?.description) {
+          lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
+        }
         if (assess?.scenario?.studentPrompt && assess.include?.scenario !== false) {
           lines.push("<h2>Applied Case Scenario</h2><p><strong>Context:</strong> " + escapeXml(assess.scenario.context || "") + "</p><p>" + escapeXml(assess.scenario.studentPrompt) + "</p>" +
             (assess.scenario.deliverable ? "<p><strong>Deliverable:</strong> " + escapeXml(assess.scenario.deliverable) + "</p>" : ""));
@@ -2394,7 +2564,7 @@
             (assess.assignment.deliverable ? "<p><strong>Deliverable:</strong> " + escapeXml(assess.assignment.deliverable) + "</p>" : ""));
         }
         {
-          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod) });
+          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment });
           if (est.totalMinutes > 0) {
             lines.push("<p><strong>Estimated time outside class:</strong> about " + escapeXml(formatHours(est.totalMinutes)) + " (" +
               escapeXml(est.items.filter((i) => !i.unknown).map((i) => i.label.toLowerCase() + " " + formatHours(i.minutes)).join(", ")) + ").</p>");
@@ -3251,6 +3421,36 @@
                     </div>
                   </div>
 
+                  {unassignedOutcomes.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 space-y-2 text-xs" data-unassigned-outcomes>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="font-bold text-amber-950">
+                          {unassignedOutcomes.length} outcome{unassignedOutcomes.length === 1 ? " isn't" : "s aren't"} in any module
+                        </div>
+                        <button type="button" onClick={handleRedistributeOutcomes} className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-bold">
+                          Redistribute all outcomes across modules
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-amber-900">Plans made with an earlier version gave each module one outcome, so extra outcomes were left out. Add each one to a module, or redistribute them all.</p>
+                      <ul className="space-y-1">
+                        {unassignedOutcomes.map((n) => (
+                          <li key={n.id} className="flex items-center justify-between gap-2 bg-white border border-amber-200 rounded-md px-2 py-1">
+                            <span className="text-slate-800"><strong>{n.label}</strong>{n.description ? " — " + n.description : ""}</span>
+                            <select
+                              aria-label={"Add " + n.label + " to a module"}
+                              value=""
+                              onChange={(e) => handleMoveOutcome(n.id, null, parseInt(e.target.value, 10))}
+                              className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white shrink-0"
+                            >
+                              <option value="">Add to module…</option>
+                              {modules.map((m) => <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}: {m.title.slice(0, 40)}</option>)}
+                            </select>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   {/* Module Accordion Cards */}
                   <div className="space-y-2.5">
                     {modules.map((mod) => {
@@ -3258,12 +3458,14 @@
                       const oerCheck = getModuleOerCoverageStatus(mod);
                       const mappedNodes = oerCheck.mappedNodes;
                       const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
-                      const modAssess = moduleAssessments[mod.moduleNumber];
-                      const isAssessDrawerOpen = openAssessModNum === mod.moduleNumber;
+                      const usesOwnOrNone = mod.assessmentMode === "own" || mod.assessmentMode === "none";
+                      const modAssess = usesOwnOrNone ? null : moduleAssessments[mod.moduleNumber];
+                      const isAssessDrawerOpen = !usesOwnOrNone && openAssessModNum === mod.moduleNumber;
                       const activeAssessData = modAssess || (isAssessDrawerOpen ? getOrCreateModuleAssessment(mod) : null);
                       const modPlan = normalizePlan(mod.assessmentPlan);
-                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod) });
-                      const isPlanOpen = planOpenModNum === mod.moduleNumber;
+                      const assessMode = mod.assessmentMode || "build";
+                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod), mode: assessMode, own: mod.ownAssessment });
+                      const isPlanOpen = !usesOwnOrNone && planOpenModNum === mod.moduleNumber;
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
 
                       return (
@@ -3401,17 +3603,47 @@
                                               )}
                                             </span>
                                           </div>
-                                          {nAudit && (
-                                            <span className={"text-[10px] font-bold px-2 py-0.5 rounded shrink-0 " + (nAudit.status === "full" ? "bg-emerald-100 text-emerald-800" : nAudit.status === "partial" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800")}>
-                                              {nAudit.label}
-                                            </span>
-                                          )}
+                                          <div className="flex flex-col items-end gap-1 shrink-0">
+                                            {nAudit && (
+                                              <span className={"text-[10px] font-bold px-2 py-0.5 rounded " + (nAudit.status === "full" ? "bg-emerald-100 text-emerald-800" : nAudit.status === "partial" ? "bg-amber-100 text-amber-800" : nAudit.status === "unchecked" ? "bg-slate-100 text-slate-600" : "bg-rose-100 text-rose-800")}>
+                                                {nAudit.label}
+                                              </span>
+                                            )}
+                                            <select
+                                              aria-label={"Move " + n.label + " to another module"}
+                                              value=""
+                                              onChange={(e) => handleMoveOutcome(n.id, mod.moduleNumber, parseInt(e.target.value, 10))}
+                                              className="text-[10px] border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-600"
+                                            >
+                                              <option value="">Move to…</option>
+                                              {modules.filter((m) => m.moduleNumber !== mod.moduleNumber).map((m) => (
+                                                <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}: {m.title.slice(0, 40)}</option>
+                                              ))}
+                                            </select>
+                                          </div>
                                         </li>
                                       );
                                     })}
                                   </ul>
                                 ) : (
-                                  <p className="text-slate-500 italic">No outcomes mapped yet—open Advanced › Concept Map to review outcomes.</p>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-slate-500 italic">No outcomes in this module yet.</span>
+                                    {(studio.graph.nodes || []).length > 0 && (
+                                      <select
+                                        aria-label={"Add an outcome to Module " + mod.moduleNumber}
+                                        value=""
+                                        onChange={(e) => {
+                                          const id = e.target.value;
+                                          const from = modules.find((m) => (m.conceptIds || []).includes(id));
+                                          handleMoveOutcome(id, from ? from.moduleNumber : null, mod.moduleNumber);
+                                        }}
+                                        className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white"
+                                      >
+                                        <option value="">Add an outcome…</option>
+                                        {(studio.graph.nodes || []).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                                      </select>
+                                    )}
+                                  </div>
                                 )}
                               </div>
 
@@ -3478,6 +3710,21 @@
                                     <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
                                       Module {mod.moduleNumber} Assessments
                                     </span>
+                                    <div className="flex items-center gap-1 flex-wrap" role="radiogroup" aria-label={"Assessments for Module " + mod.moduleNumber} data-assess-mode={mod.moduleNumber}>
+                                      {[["build", "Build them for me"], ["own", "I have my own"], ["none", "No assessments"]].map(([val, label]) => (
+                                        <button
+                                          key={val}
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={assessMode === val}
+                                          onClick={() => handleUpdateSingleModule(mod.moduleNumber, { assessmentMode: val })}
+                                          className={"px-2 py-0.5 rounded-md text-[11px] font-semibold border " + (assessMode === val ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50")}
+                                        >
+                                          {label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    {assessMode === "build" && (
                                     <div className="text-[11px] text-slate-600" data-plan-summary={mod.moduleNumber}>
                                       Plan: {[
                                         modPlan.include.quiz ? (modPlan.quizCount + " quiz question" + (modPlan.quizCount == 1 ? "" : "s") + " (" + QUESTION_TYPES.filter((t) => modPlan.types[t.id]).map((t) => t.label.toLowerCase()).join(", ") + ")") : "",
@@ -3485,8 +3732,10 @@
                                       ].filter(Boolean).join(" · ") || "nothing selected"}
                                       {modPlan.notes ? " · your notes" : ""}
                                     </div>
+                                    )}
                                   </div>
 
+                                  {assessMode === "build" && (
                                   <div className="flex items-center gap-2">
                                     <button
                                       type="button"
@@ -3519,7 +3768,33 @@
                                       {isAssessDrawerOpen ? "Hide Editor ▴" : "Edit Inline ▾"}
                                     </button>
                                   </div>
+                                  )}
                                 </div>
+
+                                {assessMode === "own" && (
+                                  <div className="p-4 border-t border-indigo-100 bg-white grid grid-cols-1 md:grid-cols-3 gap-3" data-own-assessment={mod.moduleNumber}>
+                                    <div className="md:col-span-2">
+                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">What will you use?</label>
+                                      <input
+                                        value={mod.ownAssessment?.description || ""}
+                                        onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { ownAssessment: { ...(mod.ownAssessment || {}), description: e.target.value } })}
+                                        placeholder="e.g., Canvas quiz &quot;Limits&quot; (10 questions) and Lab 2 report"
+                                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Student time (minutes)</label>
+                                      <input
+                                        type="number" min="0" step="5"
+                                        value={mod.ownAssessment?.minutes || ""}
+                                        onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { ownAssessment: { ...(mod.ownAssessment || {}), minutes: e.target.value } })}
+                                        placeholder="e.g., 90"
+                                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                                      />
+                                    </div>
+                                    <p className="md:col-span-3 text-[11px] text-slate-500">Nothing is generated for this module. Your description appears on the exported module page, and your time estimate counts toward time on task.</p>
+                                  </div>
+                                )}
 
                                 {isPlanOpen && (
                                   <div className="p-4 border-t border-indigo-100 bg-white space-y-3" data-plan-form={mod.moduleNumber}>
@@ -3587,9 +3862,11 @@
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          if (!window.confirm("Use this plan for all " + modules.length + " modules? Each module keeps its own readings and notes.")) return;
+                                          const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
+                                          const skipped = modules.length - targets.length;
+                                          if (!window.confirm("Use this plan for " + targets.length + " modules?" + (skipped ? " " + skipped + " module(s) using your own assessments or none are left alone." : "") + " Each module keeps its own readings and notes.")) return;
                                           const { notes, readingPagesOverride, ...shared } = modPlan;
-                                          commitPlan({ ...studio.generatedModulePlan, modules: modules.map((m) => ({ ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } })) });
+                                          commitPlan({ ...studio.generatedModulePlan, modules: modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m)) });
                                           studio.setStatusBanner("Applied Module " + mod.moduleNumber + "'s assessment plan to every module.");
                                         }}
                                         className="text-[11px] font-semibold text-indigo-700 hover:underline"
