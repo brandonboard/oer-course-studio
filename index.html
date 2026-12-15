@@ -11,15 +11,15 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-19"></script>
-  <script src="assets/ai-providers.js?v=2026-12-19"></script>
-  <script src="assets/studio-store.js?v=2026-12-19"></script>
-  <script src="assets/studio-shell.js?v=2026-12-19"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-19"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-19"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-19"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-19"></script>
-  <script src="assets/course-extras.js?v=2026-12-19"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-21"></script>
+  <script src="assets/ai-providers.js?v=2026-12-21"></script>
+  <script src="assets/studio-store.js?v=2026-12-21"></script>
+  <script src="assets/studio-shell.js?v=2026-12-21"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-21"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-21"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-21"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-21"></script>
+  <script src="assets/course-extras.js?v=2026-12-21"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -48,12 +48,84 @@
       "Online Synchronous"
     ];
 
-    const MODULE_COUNT_PRESETS = [
-      { value: 8, label: "8 Modules (8-Week Express)" },
-      { value: 12, label: "12 Modules (12-Week)" },
-      { value: 15, label: "15 Modules (15-Week Semester)" },
-      { value: 16, label: "16 Modules (16-Week Semester)" }
+    // Modules and weeks are set separately: a 16-week course can have 12 modules.
+    const MODULE_COUNT_PRESETS = [6, 8, 10, 12, 14, 15, 16];
+    const WEEK_COUNT_PRESETS = [8, 10, 12, 15, 16];
+    // Rotating accents so neighboring module cards are easy to tell apart.
+    const MODULE_ACCENTS = [
+      { bar: "border-l-indigo-500", badge: "bg-indigo-600", tint: "bg-indigo-50", ring: "ring-indigo-300" },
+      { bar: "border-l-teal-500", badge: "bg-teal-600", tint: "bg-teal-50", ring: "ring-teal-300" },
+      { bar: "border-l-amber-500", badge: "bg-amber-600", tint: "bg-amber-50", ring: "ring-amber-300" },
+      { bar: "border-l-rose-500", badge: "bg-rose-600", tint: "bg-rose-50", ring: "ring-rose-300" }
     ];
+    const MODULE_COUNT_MIN = 2, MODULE_COUNT_MAX = 30;
+    const clampModuleCount = (n, fallback = 16) => Math.max(MODULE_COUNT_MIN, Math.min(MODULE_COUNT_MAX, parseInt(n, 10) || fallback));
+
+    // Week label for each module when `count` modules are spread over `weeks` weeks.
+    function weekLabels(count, weeks) {
+      const W = weeks > 0 ? weeks : count;
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const a = Math.floor((i * W) / count) + 1;
+        const b = W >= count ? Math.floor(((i + 1) * W) / count) : a;
+        out.push(a === b ? "Week " + a : "Weeks " + a + "–" + b);
+      }
+      return out;
+    }
+    // Relabels pacing, leaving alone any pacing a faculty member typed themselves.
+    function applyWeekLabels(mods, weeks) {
+      const labels = weekLabels(mods.length, weeks);
+      return mods.map((m, i) => {
+        const auto = m.autoPacing !== undefined ? m.pacing === m.autoPacing : /^Weeks? \d+(–\d+)?$/.test(m.pacing || "");
+        return auto ? { ...m, pacing: labels[i], autoPacing: labels[i] } : { ...m, autoPacing: labels[i] };
+      });
+    }
+
+    // A few preset numbers plus "Custom…" with a number box.
+    function CountPicker({ value, presets, unit, min, max, onChange, label, testId, selectClassName }) {
+      const isPreset = presets.includes(Number(value));
+      const [custom, setCustom] = useState(!isPreset);
+      const [draft, setDraft] = useState(String(value || ""));
+      useEffect(() => {
+        setDraft(String(value || ""));
+        if (!presets.includes(Number(value))) setCustom(true);
+      }, [value]);
+      const commit = () => {
+        const n = parseInt(draft, 10);
+        if (n >= min && n <= max) { if (n !== Number(value)) onChange(n); }
+        else setDraft(String(value || ""));
+      };
+      return (
+        <div className="flex items-center gap-1.5" data-count-picker={testId}>
+          <select
+            aria-label={label}
+            value={custom ? "custom" : String(value)}
+            onChange={(e) => {
+              if (e.target.value === "custom") setCustom(true);
+              else { setCustom(false); onChange(parseInt(e.target.value, 10)); }
+            }}
+            className={selectClassName}
+          >
+            {presets.map((n) => <option key={n} value={n}>{n} {unit}</option>)}
+            <option value="custom">Custom…</option>
+          </select>
+          {custom && (
+            <input
+              type="number"
+              min={min}
+              max={max}
+              aria-label={"Custom number of " + unit}
+              data-count-custom={testId}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+              className="w-16 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
+            />
+          )}
+        </div>
+      );
+    }
 
     // Shown when a source has no license recorded; never assume CC BY.
     const UNSPECIFIED_LICENSE = "License not specified (check source)";
@@ -1027,10 +1099,24 @@
     function RenderInside({ render }) { return render(); }
 
     // ---- Multi-week projects ----
-    function ProjectsPanel({ projects, modules, outcomes, onChange, hasAi, onAiDraft, onAddOpenPedagogy }) {
+    // Milestones placed before the project starts or after it's due.
+    function milestoneRangeIssues(p) {
+      const s = Number(p.startModule), d = Number(p.dueModule);
+      return (p.milestones || []).filter((ms) => Number(ms.module) < s || Number(ms.module) > d);
+    }
+    function milestonePlacementText(milestones) {
+      return (milestones || [])
+        .slice()
+        .sort((a, b) => Number(a.module) - Number(b.module))
+        .map((ms) => "Module " + ms.module + " (" + ms.title + ")")
+        .join(", ");
+    }
+
+    function ProjectsPanel({ projects, modules, outcomes, onChange, hasAi, onAiDraft, onAddOpenPedagogy, onNotify }) {
       const CE = window.CourseExtras;
       const [openId, setOpenId] = useState(null);
       const [busyId, setBusyId] = useState(null);
+      const [draftNotice, setDraftNotice] = useState(null); // { id, text }
       const n = modules.length;
       const update = (id, patch) => onChange(projects.map((p) => (p.id === id ? { ...p, ...patch, template: false } : p)));
       const add = () => {
@@ -1062,17 +1148,25 @@
             const isOpen = openId === p.id;
             const totalMin = (p.milestones || []).reduce((t, m) => t + (parseFloat(m.minutes) || 0), 0);
             const points = (p.rubric || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+            const rangeIssues = milestoneRangeIssues(p);
             return (
               <div key={p.id} className="border border-slate-200 rounded-lg" data-project={p.id}>
                 <button type="button" onClick={() => setOpenId(isOpen ? null : p.id)} className="w-full text-left p-3 flex items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="font-bold text-slate-900 text-sm">{p.openPedagogy ? <span className="mr-1" title="Open pedagogy project">🌱</span> : null}{p.title}{p.template ? <span className="ml-2 text-[10px] font-semibold text-amber-700">draft</span> : null}</div>
                     <div className="text-[11px] text-slate-500">Modules {p.startModule}–{p.dueModule} · {(p.milestones || []).length} milestones · about {formatHours(totalMin)} of student work · {points} points</div>
+                    {(rangeIssues.length > 0 || Number(p.startModule) > Number(p.dueModule)) && (
+                      <div className="text-[11px] font-semibold text-rose-700" data-project-range-warning={p.id}>
+                        ⚠ {Number(p.startModule) > Number(p.dueModule)
+                          ? "The project starts after it's due"
+                          : rangeIssues.length + " milestone" + (rangeIssues.length === 1 ? " falls" : "s fall") + " outside Modules " + p.startModule + "–" + p.dueModule}
+                      </div>
+                    )}
                     <div className="flex gap-0.5 mt-1" aria-hidden="true">
                       {modules.map((m) => {
                         const inRange = m.moduleNumber >= p.startModule && m.moduleNumber <= p.dueModule;
                         const hasMs = (p.milestones || []).some((ms) => Number(ms.module) === m.moduleNumber);
-                        return <span key={m.moduleNumber} className={"h-2 flex-1 rounded-sm " + (hasMs ? "bg-indigo-600" : inRange ? "bg-indigo-200" : "bg-slate-100")} />;
+                        return <span key={m.moduleNumber} className={"h-2 flex-1 rounded-sm " + (hasMs && !inRange ? "bg-rose-500" : hasMs ? "bg-indigo-600" : inRange ? "bg-indigo-200" : "bg-slate-100")} />;
                       })}
                     </div>
                   </div>
@@ -1080,6 +1174,12 @@
                 </button>
                 {isOpen && (
                   <div className="p-3 pt-0 space-y-3 text-xs">
+                    {draftNotice && draftNotice.id === p.id && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-start justify-between gap-2" role="status" data-project-draft-notice={p.id}>
+                        <span><strong>✓ Project drafted.</strong> {draftNotice.text}</span>
+                        <button type="button" aria-label="Dismiss" onClick={() => setDraftNotice(null)} className="text-emerald-700 font-bold">×</button>
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                       <label className="md:col-span-1">
                         <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Title</span>
@@ -1117,14 +1217,24 @@
                       <div className="space-y-1.5 mt-1">
                         {(p.milestones || []).map((ms, i) => {
                           const setMs = (patch) => update(p.id, { milestones: p.milestones.map((x) => (x.id === ms.id ? { ...x, ...patch } : x)) });
+                          const early = Number(ms.module) < Number(p.startModule);
+                          const late = Number(ms.module) > Number(p.dueModule);
                           return (
                             <div key={ms.id} className="grid grid-cols-12 gap-1.5 items-start" data-milestone={ms.id}>
                               <input aria-label="Milestone title" value={ms.title} onChange={(e) => setMs({ title: e.target.value })} className="col-span-3 px-2 py-1 border border-slate-300 rounded" />
-                              <select aria-label="Milestone module" value={ms.module} onChange={(e) => setMs({ module: Number(e.target.value) })} className="col-span-2 px-1 py-1 border border-slate-300 rounded bg-white">{moduleOptions}</select>
+                              <select aria-label="Milestone module" aria-invalid={early || late} value={ms.module} onChange={(e) => setMs({ module: Number(e.target.value) })} className={"col-span-2 px-1 py-1 border rounded bg-white " + (early || late ? "border-rose-500 ring-1 ring-rose-300 text-rose-800" : "border-slate-300")}>{moduleOptions}</select>
                               <input aria-label="Milestone deliverable" value={ms.deliverable} onChange={(e) => setMs({ deliverable: e.target.value })} className="col-span-3 px-2 py-1 border border-slate-300 rounded" />
                               <label className="col-span-2 flex items-center gap-1"><input aria-label="Student minutes" type="number" min="0" step="15" value={ms.minutes} onChange={(e) => setMs({ minutes: e.target.value })} className="w-full px-1 py-1 border border-slate-300 rounded" /> min</label>
                               <label className="col-span-1 flex items-center gap-0.5" title="Points in the gradebook. Leave blank on the last milestone to use the rubric total."><input aria-label="Milestone points" type="number" min="0" value={ms.points ?? ""} placeholder={String(CE.milestonePoints(p, { ...ms, points: "" }))} onChange={(e) => setMs({ points: e.target.value })} className="w-full px-1 py-1 border border-slate-300 rounded" /> pt</label>
                               <button type="button" aria-label="Remove milestone" onClick={() => update(p.id, { milestones: p.milestones.filter((x) => x.id !== ms.id) })} className="col-span-1 text-rose-600 font-bold">×</button>
+                              {(early || late) && (
+                                <p className="col-span-12 text-[11px] text-rose-700 -mt-0.5" data-milestone-warning={ms.id}>
+                                  ⚠ Module {ms.module} is {early ? "before the project starts (Module " + p.startModule + ")" : "after the project is due (Module " + p.dueModule + ")"}.{" "}
+                                  <button type="button" className="underline font-semibold" onClick={() => setMs({ module: early ? Number(p.startModule) : Number(p.dueModule) })}>
+                                    Move it to Module {early ? p.startModule : p.dueModule}
+                                  </button>
+                                </p>
+                              )}
                             </div>
                           );
                         })}
@@ -1155,7 +1265,20 @@
                         <button
                           type="button"
                           disabled={busyId === p.id}
-                          onClick={async () => { setBusyId(p.id); try { const patch = await onAiDraft(p); if (patch) update(p.id, patch); } finally { setBusyId(null); } }}
+                          onClick={async () => {
+                            setBusyId(p.id);
+                            setDraftNotice(null);
+                            try {
+                              const patch = await onAiDraft(p);
+                              if (patch) {
+                                update(p.id, patch);
+                                const where = milestonePlacementText(patch.milestones);
+                                const text = (patch.milestones || []).length + " milestones added to " + where + ". Review and edit anything below.";
+                                setDraftNotice({ id: p.id, text });
+                                if (onNotify) onNotify("Drafted “" + p.title + "”: milestones added to " + where + ".");
+                              }
+                            } finally { setBusyId(null); }
+                          }}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
                         >
                           {busyId === p.id ? "Writing…" : "✨ Draft description, milestones & rubric with AI"}
@@ -1393,6 +1516,8 @@
       const [importSourceType, setImportSourceType] = useState("syllabus");
       const [importModality, setImportModality] = useState(studio.courseModality || "In-Person");
       const [importModuleCount, setImportModuleCount] = useState(studio.desiredModuleCount || 16);
+      const [importWeeks, setImportWeeks] = useState(null); // null: one module per week
+      const [sampleChoice, setSampleChoice] = useState("delete"); // what to do with the sample course on import
       const [importCourseCode, setImportCourseCode] = useState("");
       const [importCourseTitle, setImportCourseTitle] = useState("");
       const [syllabusPasteText, setSyllabusPasteText] = useState("");
@@ -2018,11 +2143,14 @@
           modality: studio.courseModality || "In-Person",
           audit: studio.aiAuditMap,
           moduleTitles: [],
+          weeks: studio.generatedModulePlan?.courseWeeks || null,
+          fresh: false, // true for a newly imported course: carry nothing over
           ...overrides
         };
         const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
+        plan.courseWeeks = ctx.weeks || null;
         // Keep what faculty set per module (by module number) and the course's projects.
-        const prev = new Map(modules.map((m) => [m.moduleNumber, m]));
+        const prev = new Map(ctx.fresh ? [] : modules.map((m) => [m.moduleNumber, m]));
         plan.modules = plan.modules.map((m) => {
           const old = prev.get(m.moduleNumber);
           if (!old) return m;
@@ -2030,14 +2158,15 @@
           ["assessmentMode", "ownAssessment", "assessmentPlan", "materials"].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
           return { ...m, ...keep };
         });
-        plan.projects = (studio.generatedModulePlan?.projects || []).map((p) => {
+        plan.projects = (ctx.fresh ? [] : studio.generatedModulePlan?.projects || []).map((p) => {
           const clamp = (n) => Math.max(1, Math.min(plan.modules.length, Number(n) || 1));
           return { ...p, startModule: clamp(p.startModule), dueModule: clamp(p.dueModule), milestones: (p.milestones || []).map((ms) => ({ ...ms, module: clamp(ms.module) })) };
         });
-        if (studio.generatedModulePlan?.lmsSchedule) plan.lmsSchedule = studio.generatedModulePlan.lmsSchedule;
+        if (!ctx.fresh && studio.generatedModulePlan?.lmsSchedule) plan.lmsSchedule = studio.generatedModulePlan.lmsSchedule;
         if (ctx.moduleTitles.length) {
           plan.modules = plan.modules.map((m, idx) => ({ ...m, title: ctx.moduleTitles[idx] || m.title }));
         }
+        plan.modules = applyWeekLabels(plan.modules, plan.courseWeeks);
         return commitPlan(plan);
       };
 
@@ -2170,7 +2299,7 @@
         setPendingIdentityReview(null);
         setShowImportModal(false);
 
-        const targetCount = Math.max(4, Math.min(20, parseInt(importModuleCount, 10) || 16));
+        const targetCount = clampModuleCount(importModuleCount, 16);
         setAiProgress({
           title: studio.apiKey ? "AI Building Your Course Structure" : "Building Your Course Structure",
           step: "Step 1 of 3 • Structuring outcomes & weekly schedule for " + (lockedCode || "your course") + "...",
@@ -2322,8 +2451,27 @@
             count: targetCount,
             modality: importModality,
             audit: {},
-            moduleTitles: scheduleHints
+            moduleTitles: scheduleHints,
+            weeks: importWeeks || null,
+            fresh: true
           });
+          // The sample course: remove it or keep it as a reference, as chosen.
+          const sampleIds = projects.filter((x) => x.isSample && x.id !== targetProjId).map((x) => x.id);
+          let sampleNote = "";
+          if (sampleIds.length && sampleChoice === "delete") {
+            sampleIds.forEach((id) => {
+              try { localStorage.removeItem(PROJECT_DATA_PREFIX + id); } catch (e) {}
+              try { OerRemixCore.deleteRemix(id); } catch (e) {}
+            });
+            setProjects((prev) => {
+              const rest = prev.filter((x) => !sampleIds.includes(x.id));
+              try { localStorage.setItem(PROJECTS_INDEX_KEY, JSON.stringify(rest)); } catch (e) {}
+              return rest;
+            });
+            sampleNote = " The sample calculus course was removed.";
+          } else if (sampleIds.length) {
+            sampleNote = " The sample calculus course is still available under Manage Courses.";
+          }
           setModuleAssessments({});
           OerRemixCore.deleteRemix(targetProjId);
           setRemixData(OerRemixCore.emptyRemix());
@@ -2336,7 +2484,9 @@
             moduleCount: targetCount,
             outcomeCount: createdNodes.length,
             usedAi,
-            createdNewProject: importAsNewProject || isDifferentCourse
+            weeks: importWeeks || null,
+            sampleNote: sampleNote.trim(),
+            createdNewProject: importAsNewProject || isDifferentCourse || targetProjId !== activeProjectId
           });
 
           setActiveTab("modules");
@@ -2353,12 +2503,20 @@
 
       // --- Module Plan Handlers ---
       const handleUpdateModalityOrCount = (nextModality, nextCount) => {
-        const count = Math.max(4, Math.min(20, parseInt(nextCount, 10) || studio.desiredModuleCount || 16));
+        const count = clampModuleCount(nextCount, studio.desiredModuleCount || 16);
         captureUndoSnapshot("before changing schedule to " + count + " modules (" + nextModality + ")");
         studio.setCourseModality?.(nextModality);
         studio.setDesiredModuleCount?.(count);
         rebuildPlan({ count, modality: nextModality });
         studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + ") aligned to OER topics.");
+      };
+
+      const courseWeeks = studio.generatedModulePlan?.courseWeeks || null;
+      const handleUpdateCourseWeeks = (weeks) => {
+        const w = Math.max(1, Math.min(52, parseInt(weeks, 10) || modules.length));
+        const plan = studio.generatedModulePlan || {};
+        commitPlan({ ...plan, courseWeeks: w, modules: applyWeekLabels(plan.modules || [], w) });
+        studio.setStatusBanner(modules.length + " modules over " + w + " weeks. Week labels updated (any you typed yourself were kept).");
       };
 
       const handleUpdateSingleModule = (modNum, patch) => {
@@ -2409,10 +2567,16 @@
           (p.description ? "Instructor's notes: " + p.description + "\n" : "") +
           'Return JSON {"description":"for students, 120-200 words","milestones":[{"title":"...","module":N,"deliverable":"...","minutes":N}],"rubric":[{"criterion":"...","description":"...","points":N}]}. ' +
           "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
+        setAiProgress({
+          title: "AI drafting your project",
+          step: "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “" + p.title + "”…",
+          percent: 45
+        });
         try {
           const res = await studio.callGeminiJson(prompt);
           const d = res?.data;
           if (!d) return null;
+          setAiProgress({ title: "AI drafting your project", step: "Placing milestones in your modules…", percent: 90 });
           const CE = window.CourseExtras;
           const clamp = (n) => Math.max(p.startModule, Math.min(p.dueModule, parseInt(n, 10) || p.dueModule));
           return {
@@ -2423,6 +2587,8 @@
         } catch (err) {
           studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error"));
           return null;
+        } finally {
+          setAiProgress(null);
         }
       };
 
@@ -3653,9 +3819,11 @@
                   <span>
                     <strong>{buildConfirmation.code}: {buildConfirmation.title}</strong>
                     {buildConfirmation.iaiCode ? " (IAI: " + buildConfirmation.iaiCode + ")" : ""} — generated{" "}
-                    <strong>{buildConfirmation.moduleCount} {buildConfirmation.modality} modules</strong> from{" "}
+                    <strong>{buildConfirmation.moduleCount} {buildConfirmation.modality} modules</strong>
+                    {buildConfirmation.weeks && buildConfirmation.weeks !== buildConfirmation.moduleCount ? " over " + buildConfirmation.weeks + " weeks" : ""} from{" "}
                     <strong>{buildConfirmation.outcomeCount} extracted learning outcomes</strong>{" "}
                     ({buildConfirmation.usedAi ? "AI-assisted" : "structured syllabus parser"}).
+                    {buildConfirmation.sampleNote ? " " + buildConfirmation.sampleNote : ""}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -3863,21 +4031,33 @@
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Modules / Weeks</label>
-                        <select
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Modules</label>
+                        <CountPicker
+                          testId="modules"
+                          label="Number of modules"
+                          unit="modules"
                           value={modules.length || studio.desiredModuleCount || 16}
-                          onChange={(e) => handleUpdateModalityOrCount(studio.courseModality || "In-Person", e.target.value)}
-                          className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
-                        >
-                          {MODULE_COUNT_PRESETS.map((p) => (
-                            <option key={p.value} value={p.value}>{p.label}</option>
-                          ))}
-                          {!MODULE_COUNT_PRESETS.some((p) => p.value === (modules.length || studio.desiredModuleCount)) && (
-                            <option value={modules.length || studio.desiredModuleCount}>
-                              {modules.length || studio.desiredModuleCount} Modules
-                            </option>
-                          )}
-                        </select>
+                          presets={MODULE_COUNT_PRESETS}
+                          min={MODULE_COUNT_MIN}
+                          max={MODULE_COUNT_MAX}
+                          onChange={(n) => handleUpdateModalityOrCount(studio.courseModality || "In-Person", n)}
+                          selectClassName="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course length</label>
+                        <CountPicker
+                          testId="weeks"
+                          label="Course length in weeks"
+                          unit="weeks"
+                          value={courseWeeks || modules.length || 16}
+                          presets={WEEK_COUNT_PRESETS}
+                          min={1}
+                          max={52}
+                          onChange={handleUpdateCourseWeeks}
+                          selectClassName="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
+                        />
                       </div>
 
                       {/* Open Pedagogy Toggle with Hover/Focus Explanation Popover */}
@@ -3940,6 +4120,7 @@
                   <ProjectsPanel
                     projects={courseProjects}
                     onAddOpenPedagogy={() => addOpenPedagogyProject()}
+                    onNotify={(t) => studio.setStatusBanner(t)}
                     modules={modules}
                     outcomes={studio.graph.nodes || []}
                     onChange={setCourseProjects}
@@ -3985,7 +4166,7 @@
                       <button type="button" data-collapse-all onClick={() => setExpandedMods([])} className="px-2 py-1 rounded border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-50">Collapse all</button>
                     </span>
                   </div>
-                  <div className="space-y-2.5">
+                  <div className="space-y-4" data-module-list>
                     {modules.map((mod) => {
                       const isExpanded = expandedMods.includes(mod.moduleNumber);
                       const oerCheck = getModuleOerCoverageStatus(mod);
@@ -4003,20 +4184,34 @@
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
 
                       return (
-                        <div key={mod.moduleNumber} className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                        <div
+                          key={mod.moduleNumber}
+                          data-module-card={mod.moduleNumber}
+                          className={
+                            "bg-white border border-slate-300 border-l-[6px] rounded-xl shadow-md overflow-hidden transition " +
+                            MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].bar +
+                            (isExpanded ? " ring-2 " + MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].ring : "")
+                          }
+                        >
                           <button
                             type="button"
                             onClick={() => toggleModuleOpen(mod.moduleNumber)}
                             aria-expanded={isExpanded}
                             data-module-toggle={mod.moduleNumber}
-                            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition"
+                            className={
+                              "w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition " +
+                              (isExpanded ? MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].tint + " border-b border-slate-200" : "hover:bg-slate-50")
+                            }
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0">
-                                Module {mod.moduleNumber}
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <span
+                                className={"w-12 h-12 rounded-lg text-white flex flex-col items-center justify-center shrink-0 shadow-sm " + MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].badge}
+                              >
+                                <span className="text-[8px] font-bold uppercase tracking-wider opacity-90 leading-none">Module</span>{" "}
+                                <span className="text-xl font-extrabold leading-none mt-0.5">{mod.moduleNumber}</span>
                               </span>
                               <div className="min-w-0">
-                                <div className="text-sm font-bold text-slate-900 truncate">{mod.title}</div>
+                                <div className="text-base font-bold text-slate-900 truncate">{mod.title}</div>
                                 <div className="text-[11px] text-slate-500 truncate">
                                   {mod.pacing}{mod.partOf ? " • Part " + mod.partOf.part + " of " + mod.partOf.of : ""} • 📖 {oerLinks[0] ? oerLinks[0].chapter + (oerLinks.length > 1 ? " +" + (oerLinks.length - 1) + " more" : "") : "No reading yet"}
                                 </div>
@@ -6025,15 +6220,32 @@
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">Number of Modules *</label>
-                        <select
+                        <CountPicker
+                          testId="import-modules"
+                          label="Number of modules"
+                          unit="modules"
                           value={importModuleCount}
-                          onChange={(e) => setImportModuleCount(parseInt(e.target.value, 10))}
-                          className="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
-                        >
-                          {MODULE_COUNT_PRESETS.map((p) => (
-                            <option key={p.value} value={p.value}>{p.label}</option>
-                          ))}
-                        </select>
+                          presets={MODULE_COUNT_PRESETS}
+                          min={MODULE_COUNT_MIN}
+                          max={MODULE_COUNT_MAX}
+                          onChange={setImportModuleCount}
+                          selectClassName="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">Course Length</label>
+                        <CountPicker
+                          testId="import-weeks"
+                          label="Course length in weeks"
+                          unit="weeks"
+                          value={importWeeks || importModuleCount}
+                          presets={WEEK_COUNT_PRESETS}
+                          min={1}
+                          max={52}
+                          onChange={setImportWeeks}
+                          selectClassName="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
+                        />
+                        <p className="text-[10px] text-slate-500 mt-0.5">Modules don&rsquo;t have to be one per week.</p>
                       </div>
                     </div>
                   </div>
@@ -6151,6 +6363,20 @@
                           />
                         </div>
                       </div>
+
+                      {projects.some((x) => x.isSample) && (
+                        <fieldset className="p-2.5 rounded-lg bg-white border border-amber-300 space-y-1.5" data-sample-choice>
+                          <legend className="px-1 text-[11px] font-bold text-amber-950">What should happen to the sample calculus course?</legend>
+                          <label className="flex items-start gap-2">
+                            <input type="radio" name="sample-choice" value="delete" checked={sampleChoice === "delete"} onChange={() => setSampleChoice("delete")} className="mt-0.5" />
+                            <span><strong>Delete it.</strong> Your course list will only have your own courses.</span>
+                          </label>
+                          <label className="flex items-start gap-2">
+                            <input type="radio" name="sample-choice" value="keep" checked={sampleChoice === "keep"} onChange={() => setSampleChoice("keep")} className="mt-0.5" />
+                            <span><strong>Keep it as a reference.</strong> You can open or delete it later from Manage Courses.</span>
+                          </label>
+                        </fieldset>
+                      )}
 
                       <div className="flex items-center justify-end gap-2 pt-1">
                         <button
