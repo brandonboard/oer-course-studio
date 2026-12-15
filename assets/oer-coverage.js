@@ -1,0 +1,490 @@
+// OER coverage check: finds where in the attached OER each course outcome is
+// discussed, and shows the evidence so faculty can verify it.
+//
+// What it does (and doesn't): it matches the outcome's distinctive words
+// against each book section's title, learning objectives, key terms, headings
+// and teaching text. Words that are rare across the attached books count more.
+// It matches words, not meaning, and says so in the UI. Everything runs in
+// the browser; no book text is sent anywhere.
+//
+// OpenStax books in assets/openstax/*.json are built from OpenStax's own
+// source files by tools/build_openstax_catalog.py. The stemmer and stop words
+// below must match that script.
+(function (global) {
+  const STOP = new Set(("a about above after again against all also am an and any are as at be because been before being below between both " +
+    "but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in " +
+    "into is it its itself just me more most my no nor not now of off on once only or other our out over own same she should so some such " +
+    "than that the their them then there these they this those through to too under until up very was we were what when where which while " +
+    "who whom why will with you your use used using uses one two three may must many much well like also within without however thus " +
+    "therefore example examples figure table section chapter following given find show shown note see called way ways can able will " +
+    "learn learning understand describe explain identify define discuss compare evaluate apply analyze create recognize determine " +
+    "calculate compute solve state list summarize interpret demonstrate construct develop design").split(/\s+/));
+  // Course-outcome boilerplate that says nothing about the topic.
+  const OUTCOME_STOP = new Set(["student", "students", "course", "concept", "concepts", "topic", "topics", "skill", "skills",
+    "basic", "core", "foundational", "including", "various", "related", "appropriate", "effectively", "accurately",
+    "real", "world", "problem", "problems", "method", "methods", "technique", "techniques", "graphical", "graphically",
+    "algebraic", "algebraically", "introduction", "intro", "overview", "principle", "principles", "application", "applications"]);
+  const SUFFIXES = ["ational", "ization", "fulness", "iveness", "ations", "ation", "itions", "ition", "ments", "ment", "ness",
+    "ities", "ity", "ings", "ing", "ions", "ion", "ives", "ive", "ous", "ies", "ied", "ers", "er", "ed", "es", "ly", "al", "s"];
+
+  // Books whose section data ships with the app: assets/openstax/index.json lists them
+  // (every English OpenStax book, built by tools/build_openstax_catalog.py).
+  const BUNDLED_OPENSTAX = {}; // slug -> { title, license, sections }
+  const openStaxIndexReady = fetch("assets/openstax/index.json")
+    .then((r) => (r.ok ? r.json() : { books: [] }))
+    .then((d) => { (d.books || []).forEach((b) => { BUNDLED_OPENSTAX[b.slug] = b; }); return BUNDLED_OPENSTAX; })
+    .catch(() => BUNDLED_OPENSTAX);
+
+  function stem(w) {
+    for (const suf of SUFFIXES) {
+      if (w.endsWith(suf) && w.length - suf.length >= 4) { w = w.slice(0, -suf.length); break; }
+    }
+    if (w.endsWith("e") && w.length > 4) w = w.slice(0, -1);
+    return w;
+  }
+
+  function tokens(text, extraStop) {
+    const out = [];
+    String(text || "").toLowerCase().split(/[^a-z0-9]+/).forEach((w) => {
+      if (w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w) && !(extraStop && extraStop.has(w))) out.push(stem(w));
+    });
+    return out;
+  }
+
+  function openStaxSlugFromUrl(url) {
+    const m = String(url || "").match(/openstax\.org\/(?:books|details\/books|details)\/([a-z0-9-]+)/i);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  // Returns the bundled OpenStax book for a source, if any. Before the index has loaded,
+  // any OpenStax book link is assumed to be bundled; loading the book confirms it.
+  function catalogSlugForSource(src) {
+    if (!src) return "";
+    const slug = (src.catalogSlug || openStaxSlugFromUrl(src.url) || "").toLowerCase();
+    if (!slug) return "";
+    if (BUNDLED_OPENSTAX[slug]) return slug;
+    return Object.keys(BUNDLED_OPENSTAX).length ? "" : slug;
+  }
+
+  const bookCache = new Map();
+  function loadOpenStaxBook(slug) {
+    if (!bookCache.has(slug)) {
+      const p = fetch("assets/openstax/" + slug + ".json")
+        .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .catch((err) => { bookCache.delete(slug); throw err; });
+      bookCache.set(slug, p);
+    }
+    return bookCache.get(slug);
+  }
+
+  function getChaptersList(src) {
+    const raw = src?.chapters ?? "";
+    if (Array.isArray(raw)) return raw.map((c) => String(c || "").trim()).filter(Boolean);
+    return String(raw).split(";").map((c) => c.trim()).filter(Boolean);
+  }
+
+  // Turn any source into a list of sections with the same shape.
+  // evidence: "full" (objectives, key terms, text), "text" (text only) or "titles" (chapter names only).
+  async function sectionsForSource(src) {
+    const slug = catalogSlugForSource(src);
+    if (slug) {
+      try {
+        const book = await loadOpenStaxBook(slug);
+        return {
+          evidence: "full",
+          bookTitle: book.title,
+          license: book.license,
+          sections: book.sections.map((s) => ({ ...s, label: s.number + " " + s.title }))
+        };
+      } catch (err) {
+        console.warn("Could not load section data for " + slug + "; using chapter titles only.", err);
+      }
+    }
+    // Books whose full text was imported (uploaded file or read from Pressbooks) live in
+    // IndexedDB via OerRemixPublish.OerContentStore, shared with Remix & Publish.
+    if (src.contentId && global.OerRemixPublish) {
+      try {
+        const record = await global.OerRemixPublish.OerContentStore.get(src.contentId);
+        if (record && Array.isArray(record.chapters) && record.chapters.length) {
+          return {
+            evidence: record.format === "PDF" && !record.hasOutline ? "pages" : "text",
+            bookTitle: src.title,
+            license: src.license,
+            sections: record.chapters.map((c, i) => {
+              const text = String(c.text || "");
+              const counts = {};
+              tokens(text).forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+              return {
+                id: c.id || src.id + "_" + i,
+                number: "",
+                title: c.title || "Section " + (i + 1),
+                label: c.title || "Section " + (i + 1),
+                url: c.link || src.url || "",
+                objectives: c.objectives || [],
+                terms: c.terms || [],
+                headings: c.headings || [],
+                glossary: c.glossary || [],
+                text: text.match(/[^.!?]+[.!?]+/g)?.slice(0, 400).reduce((acc, sent) => {
+                  if (!acc.length || acc[acc.length - 1].length > 600) acc.push(sent.trim()); else acc[acc.length - 1] += " " + sent.trim();
+                  return acc;
+                }, []) || [text.slice(0, 600)],
+                counts,
+                words: text.split(/\s+/).filter(Boolean).length
+              };
+            })
+          };
+        }
+      } catch (err) {
+        console.warn("Couldn't read the imported text for " + (src.title || "a source") + "; using chapter titles only.", err);
+      }
+    }
+    const content = String(src.content || "").trim();
+    if (content.length > 200 && !src.contentId) {
+      const paras = content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 40);
+      const sections = paras.map((p, i) => {
+        const head = p.match(/^((?:Section|Chapter)\s+[\d.&\s]+[^:]{0,90}):/i);
+        const title = head ? head[1].trim() : (src.title || "Reading") + " (part " + (i + 1) + ")";
+        const counts = {};
+        tokens(p).forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+        return { id: src.id + "_p" + i, number: "", title, label: title, url: src.url || "", objectives: [], terms: [], headings: [], text: [p], counts, words: p.split(/\s+/).length };
+      });
+      return { evidence: "text", bookTitle: src.title, license: src.license, sections };
+    }
+    const chapters = getChaptersList(src);
+    return {
+      evidence: "titles",
+      bookTitle: src.title,
+      license: src.license,
+      sections: (chapters.length ? chapters : [src.title || "Resource"]).map((ch, i) => ({
+        id: src.id + "_c" + i, number: "", title: ch, label: ch, url: src.url || "", objectives: [], terms: [], headings: [], text: [], counts: {}, words: 0
+      }))
+    };
+  }
+
+  function prepareSection(s) {
+    if (s._prep) return s._prep;
+    const set = (arr) => new Set(tokens((arr || []).join(" ")));
+    const titleSeq = tokens(s.title);
+    const objSeq = tokens((s.objectives || []).join(" . "));
+    s._prep = {
+      title: new Set(titleSeq),
+      objectives: new Set(objSeq),
+      terms: set(s.terms),
+      headings: set(s.headings),
+      counts: s.counts || {},
+      phraseText: " " + titleSeq.join(" ") + " | " + objSeq.join(" ") + " | " + tokens((s.terms || []).join(" | ")).join(" ") + " "
+    };
+    return s._prep;
+  }
+
+  const FIELD_WEIGHT = { title: 3, objectives: 2.5, terms: 2, headings: 1.5 };
+  const FIELD_LABEL = { title: "section title", objectives: "learning objectives", terms: "key terms", headings: "headings", text: "text" };
+
+  function bestSnippet(section, matched, idf) {
+    const has = (str) => {
+      const toks = new Set(tokens(str));
+      return matched.filter((t) => toks.has(t)).reduce((sum, t) => sum + idf(t), 0);
+    };
+    let best = "", bestHits = 0;
+    (section.objectives || []).forEach((o) => {
+      const h = has(o) * 1.15; // prefer objectives: they state what the section teaches
+      if (h > bestHits) { bestHits = h; best = "Objective: " + o; }
+    });
+    (section.text || []).forEach((p) => {
+      p.split(/(?<=[.!?])\s+/).forEach((sent) => {
+        if (sent.length < 30 || sent.length > 320) return;
+        const h = has(sent);
+        if (h > bestHits) { bestHits = h; best = "“" + sent + "”"; }
+      });
+    });
+    return bestHits > 0 ? best : "";
+  }
+
+  function scoreSection(outcomeTerms, bigrams, idf, section) {
+    const p = prepareSection(section);
+    let score = 0, possible = 0, strongMass = 0;
+    const matched = [];
+    const fieldsHit = new Set();
+    outcomeTerms.forEach((t) => {
+      const w = idf(t);
+      possible += w;
+      let fieldScore = 0, field = "";
+      for (const f of ["title", "objectives", "terms", "headings"]) {
+        if (p[f].has(t) && FIELD_WEIGHT[f] > fieldScore) { fieldScore = FIELD_WEIGHT[f]; field = f; }
+      }
+      const c = p.counts[t] || 0;
+      const bodyScore = c ? Math.min(1.5, 0.5 * Math.log2(1 + c)) : 0;
+      if (bodyScore > fieldScore) { fieldScore = bodyScore; field = c >= 2 ? "text" : ""; }
+      if (fieldScore > 0) {
+        score += w * fieldScore;
+        if (field) { matched.push(t); fieldsHit.add(field); }
+        if (field && field !== "text") strongMass += w;
+        else if (c >= 2) strongMass += w * 0.6;
+      }
+    });
+    let phraseHits = 0;
+    bigrams.forEach((bg) => { if (p.phraseText.includes(" " + bg + " ")) { phraseHits += 1; score += 2.5; } });
+    return { score, coverage: possible ? strongMass / possible : 0, matched, fieldsHit, phraseHits };
+  }
+
+  // Audits every outcome against every attached source. onProgress(done, total, label) is optional.
+  async function auditCourse(sources, nodes, onProgress, options = {}) {
+    const list = Array.isArray(sources) ? sources : [];
+    const outcomes = Array.isArray(nodes) ? nodes : [];
+    const result = {};
+    if (!list.length) return result;
+    await openStaxIndexReady;
+
+    const books = [];
+    for (const src of list) {
+      if (onProgress) onProgress(0, outcomes.length, "Loading sections of " + (src.title || "source") + "…");
+      const data = await sectionsForSource(src);
+      books.push({ src, ...data });
+    }
+
+    // Inverse document frequency over every section of every attached source.
+    const df = {};
+    let nSections = 0;
+    books.forEach((b) => b.sections.forEach((s) => {
+      nSections += 1;
+      const p = prepareSection(s);
+      const seen = new Set([...p.title, ...p.objectives, ...p.terms, ...p.headings, ...Object.keys(p.counts)]);
+      seen.forEach((t) => { df[t] = (df[t] || 0) + 1; });
+    }));
+    const idf = (t) => Math.log(1 + nSections / (1 + (df[t] || 0)));
+
+    const delay = options.paced ? Math.max(30, Math.min(150, Math.round(1600 / Math.max(1, outcomes.length)))) : 0;
+
+    for (let i = 0; i < outcomes.length; i++) {
+      const n = outcomes[i];
+      if (onProgress) onProgress(i, outcomes.length, n.label);
+      if (delay) await new Promise((r) => setTimeout(r, delay));
+
+      const outcomeText = n.label + " . " + (n.description || "");
+      const seq = tokens(outcomeText, OUTCOME_STOP);
+      // Show the outcome's own words, not stems.
+      const surface = {};
+      String(outcomeText).toLowerCase().split(/[^a-z0-9]+/).forEach((w) => {
+        if (w.length >= 3) { const st = stem(w); if (!surface[st]) surface[st] = w; }
+      });
+      const show = (t) => surface[t] || t;
+      const outcomeTerms = Array.from(new Set(seq));
+      const bigrams = [];
+      for (let k = 0; k + 1 < seq.length; k++) if (seq[k] !== seq[k + 1]) bigrams.push(seq[k] + " " + seq[k + 1]);
+
+      const scored = [];
+      books.forEach((b) => b.sections.forEach((s) => {
+        const r = scoreSection(outcomeTerms, bigrams, idf, s);
+        if (r.score > 0) scored.push({ book: b, section: s, ...r });
+      }));
+      scored.forEach((m) => { m.rank = m.score * (0.5 + m.coverage); });
+      scored.sort((a, b) => b.rank - a.rank);
+
+      const inStrongField = (m) => m.fieldsHit.has("title") || m.fieldsHit.has("objectives") || m.fieldsHit.has("terms");
+      const isStrong = (m) => m.matched.length >= 2 && m.coverage >= 0.45 && (inStrongField(m) || m.phraseHits > 0);
+      const isPartial = (m) => m.matched.length >= 1 &&
+        ((m.coverage >= 0.2 && (inStrongField(m) || m.fieldsHit.has("headings") || m.coverage >= 0.5)) || (m.phraseHits > 0 && m.coverage >= 0.12));
+
+      const top = scored.filter(isPartial).slice(0, 3);
+      const best = top[0];
+      const status = best ? (isStrong(best) ? "full" : "partial") : "uncovered";
+      const matches = top.map((m) => {
+        const via = Array.from(m.fieldsHit).map((f) => FIELD_LABEL[f]);
+        return {
+          sourceId: m.book.src.id,
+          sourceTitle: m.book.src.title || m.book.bookTitle,
+          title: m.book.src.title || m.book.bookTitle, // older exporters read these names
+          license: m.book.src.license || m.book.license || "",
+          sectionNumber: m.section.number || "",
+          sectionTitle: m.section.title,
+          sectionLabel: m.section.label,
+          url: m.section.url || m.book.src.url || "",
+          evidenceLevel: m.book.evidence,
+          strength: isStrong(m) ? "strong" : "partial",
+          matchedTerms: Array.from(new Set(m.matched)).map(show),
+          matchedIn: via,
+          snippet: bestSnippet(m.section, m.matched, idf),
+          excerpt: "",
+          words: m.section.words || 0,
+          equations: m.section.equations || 0
+        };
+      });
+      const missing = outcomeTerms.filter((t) => idf(t) > 1 && !(best && best.matched.includes(t))).slice(0, 4).map(show);
+
+      const sourceNote = (m) => "“" + m.sourceTitle + "”" + (m.sectionLabel ? ", " + m.sectionLabel : "");
+      let rationale;
+      if (!best) {
+        rationale = "No section of the attached " + (list.length === 1 ? "resource" : "resources") + " uses this outcome's key words (" +
+          outcomeTerms.slice(0, 4).map(show).join(", ") + "). It may be worded differently in the book, or not covered.";
+      } else {
+        rationale = (status === "full" ? "Best match: " : "Possible match: ") + sourceNote(matches[0]) + " — matched " +
+          matches[0].matchedTerms.slice(0, 5).join(", ") + (matches[0].matchedIn.length ? " in its " + matches[0].matchedIn.join(", ") : "") + "." +
+          (missing.length ? " Not found there: " + missing.join(", ") + "." : "");
+      }
+      if (best && best.book.evidence === "titles") {
+        rationale += " (Only chapter titles were available for this resource, so this is a weak signal.)";
+      }
+      if (best && best.book.evidence === "pages") {
+        rationale += " (This PDF has no bookmarks, so matches point to 5-page ranges.)";
+      }
+
+      matches.forEach((mm) => { mm.excerpt = mm.snippet; });
+      result[n.id] = {
+        version: 2,
+        status,
+        label: status === "full" ? "Strong match" : status === "partial" ? "Partial match" : "No match found",
+        rationale,
+        matches,
+        missingTerms: missing,
+        matchedSourceId: matches[0]?.sourceId || "",
+        matchedChapter: matches[0]?.sectionLabel || "",
+        matchedUrl: matches[0]?.url || ""
+      };
+    }
+    if (onProgress) onProgress(outcomes.length, outcomes.length, "");
+    return result;
+  }
+
+  // Section data (objectives, key terms, glossary, word count) for readings like
+  // "Calculus Volume 1 — 2.3 The Limit Laws". Returns [] for sources without bundled data.
+  async function sectionsForLabels(src, labels) {
+    const slug = catalogSlugForSource(src);
+    if (!slug && src && src.contentId) {
+      const data = await sectionsForSource(src);
+      const wanted = (labels || []).map(String);
+      const book = { sections: data.sections, title: data.bookTitle };
+      return data.sections
+        .filter((s) => wanted.some((l) => l.endsWith(s.label)))
+        .map((s) => ({ ...s, chapter: "", bookTitle: data.bookTitle, book }));
+    }
+    if (!slug) return [];
+    let book;
+    try { book = await loadOpenStaxBook(slug); } catch (_) { return []; }
+    const nums = new Set((labels || []).map((l) => (String(l).match(/(\d+\.\d+)/) || [])[1]).filter(Boolean));
+    return book.sections.filter((s) => nums.has(s.number)).map((s) => ({ ...s, bookTitle: book.title, book }));
+  }
+
+  // Builds quiz items only from real book material, so nothing is invented:
+  //  - multiple choice: a glossary definition; the answer and distractors are glossary terms from the same book
+  //  - true/false: a glossary definition paired with its own term (true) or another term (false)
+  //  - short answer: a section learning objective (or, failing that, a course outcome) as the task
+  // Returns { items, shortfall } where shortfall counts questions that couldn't be built.
+  function buildQuestions(sections, counts, fallbackPrompts) {
+    const items = [];
+    const shortfall = { multiple_choice: 0, true_false: 0, short_answer: 0 };
+    const entries = [];
+    sections.forEach((s) => (s.glossary || []).forEach(([term, meaning]) => entries.push({ term, meaning, s })));
+    const pickPool = (s) => {
+      const sameChapter = s.book.sections.filter((x) => x.chapter === s.chapter).flatMap((x) => (x.glossary || []).map((g) => g[0]));
+      const all = s.book.sections.flatMap((x) => (x.glossary || []).map((g) => g[0]));
+      return Array.from(new Set([...sameChapter, ...all]));
+    };
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    let e = 0;
+
+    for (let k = 0; k < (counts.multiple_choice || 0); k++) {
+      const g = entries[e++];
+      if (!g) { shortfall.multiple_choice += 1; continue; }
+      const pool = pickPool(g.s).filter((t) => t.toLowerCase() !== g.term.toLowerCase());
+      const distractors = [];
+      for (let j = 0; distractors.length < 3 && j < pool.length; j++) {
+        const t = pool[(j * 5 + k * 3) % pool.length];
+        if (!distractors.includes(t)) distractors.push(t);
+      }
+      if (distractors.length < 3) { shortfall.multiple_choice += 1; continue; }
+      const correctIndex = (k * 3 + 1) % 4;
+      const options = [...distractors];
+      options.splice(correctIndex, 0, g.term);
+      items.push({
+        type: "multiple_choice",
+        question: "Which term matches this definition? \u201c" + cap(g.meaning) + "\u201d",
+        options, correctIndex,
+        rationale: "Glossary of " + g.s.bookTitle + ", " + g.s.number + " " + g.s.title + ".",
+        source: g.s.bookTitle + " " + g.s.number
+      });
+    }
+    for (let k = 0; k < (counts.true_false || 0); k++) {
+      const g = entries[e++];
+      if (!g) { shortfall.true_false += 1; continue; }
+      const makeFalse = k % 2 === 1;
+      const other = makeFalse ? entries.find((x) => x !== g && x.term.toLowerCase() !== g.term.toLowerCase()) : null;
+      if (makeFalse && !other) { shortfall.true_false += 1; continue; }
+      const meaning = makeFalse ? other.meaning : g.meaning;
+      items.push({
+        type: "true_false",
+        question: "True or false: \u201c" + g.term + "\u201d means " + meaning.replace(/\.$/, "") + ".",
+        options: ["True", "False"],
+        correctIndex: makeFalse ? 1 : 0,
+        rationale: makeFalse
+          ? "False. That definition is for \u201c" + other.term + "\u201d (" + g.s.bookTitle + ", " + other.s.number + ")."
+          : "True (" + g.s.bookTitle + ", " + g.s.number + " glossary).",
+        source: g.s.bookTitle + " " + g.s.number
+      });
+    }
+    const objectives = sections.flatMap((s) => (s.objectives || []).map((o) => ({ o, s })));
+    const prompts = objectives.length ? objectives : (fallbackPrompts || []).map((o) => ({ o, s: null }));
+    for (let k = 0; k < (counts.short_answer || 0); k++) {
+      const p = prompts[k];
+      if (!p) { shortfall.short_answer += 1; continue; }
+      items.push({
+        type: "short_answer",
+        question: p.o.replace(/\.$/, "") + ". Explain your reasoning.",
+        options: [],
+        correctIndex: null,
+        rationale: p.s
+          ? "Learning objective of " + p.s.bookTitle + ", " + p.s.number + " " + p.s.title + "; grade against that section."
+          : "Course outcome; grade against your rubric.",
+        source: p.s ? p.s.bookTitle + " " + p.s.number : "Course outcome"
+      });
+    }
+    return { items, shortfall };
+  }
+
+  // ---- Simulations: suggest only real, published PhET sims (assets/simulations/phet.json) ----
+  let simCatalog = null;
+  function loadSimCatalog() {
+    if (!simCatalog) {
+      simCatalog = fetch("assets/simulations/phet.json")
+        .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .catch((err) => { simCatalog = null; throw err; });
+    }
+    return simCatalog;
+  }
+
+  // text: the module's outcomes, section titles and key terms. Returns up to `limit`
+  // sims whose title, screens or on-screen words share distinctive words with it.
+  async function suggestSimulations(text, limit = 3) {
+    let cat;
+    try { cat = await loadSimCatalog(); } catch (_) { return []; }
+    const SIM_STOP = new Set(["form", "forms", "statement", "statements", "show", "value", "values", "custom", "reset", "net", "unit", "units", "rate", "rates", "line", "lines", "mean", "number", "numbers", "data", "time", "model", "models", "lab", "basics", "intro"]);
+    const want = Array.from(new Set(tokens(text, OUTCOME_STOP))).filter((t) => !SIM_STOP.has(t));
+    if (!want.length) return [];
+    const prepared = cat.sims.map((sim) => ({
+      sim,
+      title: new Set(tokens(sim.title + " " + (sim.screens || []).join(" "))),
+      words: new Set(tokens((sim.words || []).join(" ")))
+    }));
+    const df = {};
+    prepared.forEach((p) => new Set([...p.title, ...p.words]).forEach((t) => { df[t] = (df[t] || 0) + 1; }));
+    const idf = (t) => Math.log(1 + prepared.length / (1 + (df[t] || 0)));
+    const surface = {};
+    String(text).toLowerCase().split(/[^a-z0-9]+/).forEach((w) => { if (w.length >= 3) { const st = stem(w); if (!surface[st]) surface[st] = w; } });
+    return prepared
+      .map((p) => {
+        let score = 0;
+        const matched = [];
+        want.forEach((t) => {
+          if (p.title.has(t)) { score += 3 * idf(t); matched.push(t); }
+          else if (p.words.has(t)) { score += idf(t); matched.push(t); }
+        });
+        const titleHit = want.some((t) => p.title.has(t));
+        return { ...p.sim, score, matched: matched.map((t) => surface[t] || t), titleHit };
+      })
+      // Needs a match in the sim's title or screens, or several distinctive matches in its interface.
+      .filter((r) => (r.titleHit && r.matched.length >= 2 && r.score >= 5) || r.matched.length >= 4)
+      .sort((x, y) => y.score - x.score)
+      .slice(0, limit);
+  }
+
+  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
+})(window);

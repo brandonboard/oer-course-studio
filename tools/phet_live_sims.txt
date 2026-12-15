@@ -1,0 +1,20 @@
+# Simulation names listed in PhET's public metadata service
+# (https://phet.colorado.edu/services/metadata/1.3/simulations?format=json&type=html&summary&locale=en),
+# copy dated 2026-10-24. build_phet_catalog.py keeps only sims on this list.
+acid-base-solutions alpha-decay area-builder area-model-algebra area-model-decimals area-model-introduction area-model-multiplication
+arithmetic atomic-interactions balancing-act balancing-chemical-equations balloons-and-static-electricity beers-law-lab bending-light
+beta-decay blackbody-spectrum build-a-fraction build-a-molecule build-a-nucleus build-an-atom buoyancy buoyancy-basics density
+calculus-grapher capacitor-lab-basics center-and-variability charges-and-fields circuit-construction-kit-ac circuit-construction-kit-ac-virtual-lab
+circuit-construction-kit-dc circuit-construction-kit-dc-virtual-lab collision-lab color-vision concentration coulombs-law curve-fitting diffusion
+energy-forms-and-changes energy-skate-park energy-skate-park-basics equality-explorer equality-explorer-basics equality-explorer-two-variables
+expression-exchange faradays-electromagnetic-lab faradays-law forces-and-motion-basics fourier-making-waves fraction-matcher fractions-equality
+fractions-intro fractions-mixed-numbers friction function-builder function-builder-basics gas-properties gases-intro gene-expression-essentials
+generator geometric-optics geometric-optics-basics graphing-lines graphing-quadratics graphing-slope-intercept gravity-and-orbits gravity-force-lab
+gravity-force-lab-basics greenhouse-effect hookes-law isotopes-and-atomic-mass john-travoltage keplers-laws least-squares-regression
+magnet-and-compass magnets-and-electromagnets make-a-ten masses-and-springs masses-and-springs-basics mean-share-and-balance membrane-transport
+models-of-the-hydrogen-atom molarity molecule-polarity molecule-shapes molecule-shapes-basics molecules-and-light my-solar-system natural-selection
+neuron number-compare number-line-distance number-line-integers number-line-operations number-pairs number-play ohms-law pendulum-lab ph-scale
+ph-scale-basics plinko-probability projectile-data-lab projectile-motion projectile-sampling-distributions proportion-playground quadrilateral
+quantum-coin-toss quantum-measurement quantum-wave-interference ratio-and-proportion reactants-products-and-leftovers resistance-in-a-wire
+rutherford-scattering states-of-matter states-of-matter-basics trig-tour under-pressure unit-rates vector-addition vector-addition-equations
+wave-interference wave-on-a-string waves-intro

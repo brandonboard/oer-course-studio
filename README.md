@@ -21,7 +21,9 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 
 ## Code layout
 
-- `assets/curriculum-engine.js`: outcome parsing, concept graph, OER coverage audit.
+- `assets/curriculum-engine.js`: outcome parsing and the concept graph.
+- `assets/oer-ingest.js`: adding a resource by link or file. Recognizes OpenStax links, reads Pressbooks books through their public REST API, and parses uploaded PDF (sections from bookmarks), EPUB and Word files. Imported text is stored in IndexedDB in the same format Remix & Publish uses.
+- `assets/oer-coverage.js`: the outcome coverage check, book-grounded quiz questions, and simulation suggestions. Runs in the browser; no book text is sent anywhere.
 - `assets/studio-store.js`, `assets/studio-shell.js`: Course Studio state and shared header/navigation.
 - `assets/oer-remix-core.js`: license parsing, compatibility checks, attributions, reader storage (shared by both pages).
 - `assets/oer-remix-publish.js`: EPUB/Word import, editing support, EPUB and website builders, backups (Remix & Publish only).
@@ -29,3 +31,15 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 AI features use a Google Gemini API key entered by the user and stored only in their browser.
 
 License guidance in the app is general information based on Creative Commons license terms, not legal advice.
+
+## Bundled data
+
+- `assets/openstax/*.json`: section-level data (numbers, titles, links, learning objectives, key terms, glossary, headings, short excerpts, word and equation counts) for all 70 English OpenStax books, built from OpenStax's source repositories (`github.com/openstax/osbooks-*`) by `tools/build_openstax_catalog.py`; `index.json` lists them. A book's file is loaded only when a course uses it. Content © OpenStax, Rice University, under each book's license (CC BY-NC-SA 4.0 for most; CC BY 4.0 for a few); each file carries its attribution. To add or refresh books, clone the repository (sparse checkout of `collections/` and `modules/*/index.cnxml`), run the script, then `python3 tools/build_openstax_catalog.py --index assets/openstax`.
+- `assets/simulations/phet.json`: published PhET simulations with the words in their interfaces, built by `tools/build_phet_catalog.py` and limited to the sims in PhET's public metadata (`tools/phet_live_sims.txt`). PhET simulations are by PhET Interactive Simulations, University of Colorado Boulder, CC BY 4.0.
+
+## How the coverage check works
+
+For each course outcome, the check looks for the outcome's distinctive words in every section of the attached books: section titles, learning objectives, key terms, headings and teaching text (exercises excluded). Words that are rare across the books count more. It reports the book, section and link, the words that matched and a passage, and labels the result Strong match, Partial match or No match found. It matches words, not meaning, so results are a starting point for faculty to confirm. A browser app can only read other sites that allow it: OpenStax books work from bundled data and Pressbooks books through their API; for anything else (LibreTexts, publisher sites, LMS or Drive files) the app asks for the book as a PDF, EPUB or Word file. Resources added with chapter titles only get a weak, title-only check.
+
+Time-on-task estimates use reading and writing rates from the Rice University / Wake Forest Course Workload Estimator (cat.wfu.edu/resources/workload/estimationdetails); quiz, discussion, equation and lab times are this app's assumptions and are labeled in the interface.
+

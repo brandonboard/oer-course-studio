@@ -82,12 +82,12 @@
     "M1 900-1": [
       {
         id: "oer_calc_1",
-        title: "OpenStax Calculus Vol. 1 — Ch. 2 & 3: Limits and Derivatives",
+        title: "OpenStax Calculus Volume 1",
         author: "Gilbert Strang & Edwin Herman (OpenStax)",
         license: "CC BY-NC-SA 4.0",
-        url: HTTPS + "openstax.org/books/calculus-volume-1/pages/2-2-the-limit-of-a-function",
-        content:
-          "Section 2.2 The Limit of a Function: A function f(x) approaches the limit L as x approaches a if the values of f(x) become arbitrarily close to L whenever x is sufficiently close to a (but not equal to a). One-sided limits examine left-hand and right-hand behavior separately, and indeterminate forms such as 0/0 are resolved via factoring or conjugate rationalization. Continuity at a point x = a requires three conditions: f(a) is defined, the two-sided limit exists, and lim(x->a) f(x) = f(a).\n\nSection 3.1 Defining the Derivative: The slope of the tangent line to y = f(x) at x = a is the limit of the difference quotient [f(a + h) - f(a)] / h as h approaches 0. Instantaneous velocity is the derivative of position s(t), bridging secant slopes to instantaneous rate of change.\n\nSection 3.3 Differentiation Rules & 3.6 The Chain Rule: For polynomial and rational functions, the Power Rule states d/dx(x^n) = n*x^(n-1), alongside the Product Rule and Quotient Rule. For composite functions h(x) = f(g(x)), decomposing outer f(u) and inner g(x) layers allows the Chain Rule h'(x) = f'(g(x)) * g'(x) to multiply the outer rate of change by the inner rate of change."
+        url: HTTPS + "openstax.org/details/books/calculus-volume-1",
+        catalogSlug: "calculus-volume-1",
+        chapters: "Ch. 1 Functions and Graphs; Ch. 2 Limits; Ch. 3 Derivatives; Ch. 4 Applications of Derivatives; Ch. 5 Integration; Ch. 6 Applications of Integration"
       }
     ],
     "CS 911": [
@@ -527,226 +527,20 @@
     return { bookTitle, sources: extracted };
   }
 
+  // Coverage results come from the evidence-based check in assets/oer-coverage.js
+  // (stored per outcome in aiAuditMap with version 2). Older stored results and
+  // outcomes not yet checked show as "Not checked yet" rather than a guess.
   function auditOerCoverageForNode(node, oerSources, aiAuditMap = {}) {
     if (!node || !oerSources?.length) {
-      return {
-        status: "uncovered",
-        label: "No OER Yet",
-        rationale: "No OER textbook chapters have been ingested for this course yet.",
-        matches: []
-      };
+      return { status: "uncovered", label: "No OER Yet", rationale: "No OER has been attached to this course yet.", matches: [] };
     }
-
-    const genericStopWords = new Set([
-      "and", "the", "for", "with", "from", "into", "of", "to", "in", "on", "by", "at", "as", "is", "are", "that", "this",
-      "rules", "applications", "core", "setup", "basic", "principles", "introduction", "overview", "concepts", "methods",
-      "types", "functions", "systems", "analysis", "design", "process", "management", "business", "course", "students",
-      "evaluate", "apply", "analyze", "understand", "explain", "identify", "compare", "determine", "compute", "model",
-      "solve", "using", "via", "other", "related", "general", "chapter", "section"
-    ]);
-
-    const normalizeStem = (w) => w.toLowerCase().replace(/(ing|ed|es|s|tion|tions|ity|ies)$/, "");
-    const extractDistinctTerms = (str) =>
-      Array.from(
-        new Set(
-          (str || "")
-            .toLowerCase()
-            .split(/[^a-z0-9]+/)
-            .filter((w) => w.length >= 4 && !genericStopWords.has(w))
-        )
-      );
-
-    const titleTerms = extractDistinctTerms(node.label);
-    const descTerms = extractDistinctTerms(node.description).filter((w) => !titleTerms.includes(w));
-    const allTargetTerms = [...titleTerms, ...descTerms];
-
-    if (!allTargetTerms.length) {
-      return {
-        status: "uncovered",
-        label: "Uncovered",
-        rationale: "No specific domain terminology matched in the uploaded OER text.",
-        matches: []
-      };
-    }
-
-    const matches = [];
-    let totalSubstantiveParasAcrossBook = 0;
-
-    oerSources.forEach((src) => {
-      const chapterTitleLower = (src.title || "").toLowerCase();
-      const chapterHeaderAndText = (src.title || "") + "\n" + (src.content || "");
-      const fullTextLower = chapterHeaderAndText.toLowerCase();
-      const paragraphs = (src.content || "")
-        .split(/\n+/)
-        .map((p) => p.trim())
-        .filter((p) => p.length > 40);
-
-      const termMatchesInText = (t, txt) => {
-        const stem = normalizeStem(t);
-        if (stem.length >= 4) return new RegExp("\\b" + stem + "[a-z]*\\b", "i").test(txt);
-        return new RegExp("\\b" + t + "\\b", "i").test(txt);
-      };
-
-      const matchedTitleTerms = titleTerms.filter((t) => termMatchesInText(t, fullTextLower));
-      const matchedDescTerms = descTerms.filter((t) => termMatchesInText(t, fullTextLower));
-      const totalDistinctMatched = matchedTitleTerms.length + matchedDescTerms.length;
-
-      const titleInChapterHeading = titleTerms.some((t) => termMatchesInText(t, chapterTitleLower));
-      const matchedTitleInHeadingCount = titleTerms.filter((t) => termMatchesInText(t, chapterTitleLower)).length;
-
-      let bestPara = "";
-      let bestParaScore = 0;
-      let deepParagraphCount = 0;
-      let moderateParagraphCount = 0;
-      let totalTermOccurrences = 0;
-      let explanatoryChars = 0;
-
-      paragraphs.forEach((p) => {
-        const pLow = p.toLowerCase();
-        let pTitleHits = 0;
-        let pDescHits = 0;
-        let pOccurrences = 0;
-
-        matchedTitleTerms.forEach((t) => {
-          const stem = normalizeStem(t);
-          const rx = new RegExp("\\b" + (stem.length >= 4 ? stem + "[a-z]*" : t) + "\\b", "g");
-          const m = pLow.match(rx);
-          if (m) {
-            pTitleHits += 1;
-            pOccurrences += m.length;
-            totalTermOccurrences += m.length;
-          }
-        });
-        matchedDescTerms.forEach((t) => {
-          const stem = normalizeStem(t);
-          const rx = new RegExp("\\b" + (stem.length >= 4 ? stem + "[a-z]*" : t) + "\\b", "g");
-          const m = pLow.match(rx);
-          if (m) {
-            pDescHits += 1;
-            pOccurrences += m.length;
-            totalTermOccurrences += m.length;
-          }
-        });
-
-        const hasPedagogicalCue = /(example|definition|defined as|theorem|formula|step|figure|table|rule|therefore|for instance)/i.test(p);
-        const paraScore =
-          pTitleHits * 3.0 +
-          pDescHits * 1.4 +
-          Math.min(4, pOccurrences * 0.6) +
-          (hasPedagogicalCue && (pTitleHits > 0 || pDescHits > 1) ? 1.5 : 0);
-
-        if (paraScore >= 4.2 && p.length >= 110) {
-          deepParagraphCount += 1;
-          explanatoryChars += p.length;
-        } else if (paraScore >= 2.2) {
-          moderateParagraphCount += 1;
-          explanatoryChars += Math.round(p.length * 0.5);
-        }
-
-        if (paraScore > bestParaScore) {
-          bestParaScore = paraScore;
-          bestPara = p;
-        }
-      });
-
-      totalSubstantiveParasAcrossBook += deepParagraphCount + Math.floor(moderateParagraphCount / 2);
-
-      const titleCoverageRatio = titleTerms.length > 0 ? matchedTitleTerms.length / titleTerms.length : 0;
-      const overallRatio = totalDistinctMatched / Math.max(1, allTargetTerms.length);
-
-      const rawDepth =
-        (titleInChapterHeading ? 26 + matchedTitleInHeadingCount * 8 : 0) +
-        titleCoverageRatio * 24 +
-        overallRatio * 14 +
-        Math.min(24, deepParagraphCount * 7 + moderateParagraphCount * 2) +
-        Math.min(12, Math.floor(explanatoryChars / 220));
-      const depthScore = Math.min(100, Math.round(rawDepth));
-
-      const isFull =
-        depthScore >= 52 &&
-        matchedTitleTerms.length >= 1 &&
-        (titleCoverageRatio >= 0.5 || matchedTitleTerms.length >= 2 || titleInChapterHeading) &&
-        totalDistinctMatched >= 3 &&
-        totalTermOccurrences >= 4 &&
-        bestPara.length >= 100 &&
-        (deepParagraphCount >= 1 || moderateParagraphCount >= 2);
-
-      const isSubstantivePartial =
-        !isFull &&
-        depthScore >= 26 &&
-        (matchedTitleTerms.length >= 1 || matchedDescTerms.length >= 2) &&
-        totalDistinctMatched >= 2 &&
-        (deepParagraphCount >= 1 || moderateParagraphCount >= 1) &&
-        bestPara.length >= 65;
-
-      if (isFull || isSubstantivePartial) {
-        const tier = isFull ? "full" : "partial";
-        const matchedTermsPreview = [...matchedTitleTerms, ...matchedDescTerms].slice(0, 5).join(", ");
-        const missingTermsPreview = [...titleTerms, ...descTerms]
-          .filter((t) => !matchedTitleTerms.includes(t) && !matchedDescTerms.includes(t))
-          .slice(0, 3)
-          .join(", ");
-
-        const depthLabel =
-          depthScore >= 75 ? "Primary Dedicated Chapter" : depthScore >= 52 ? "In-Depth Coverage" : "Supporting / Partial Coverage";
-
-        const rationale = isFull
-          ? depthLabel + " (Depth " + depthScore + '/100) in "' + src.title + '" — ' + Math.max(1, deepParagraphCount + moderateParagraphCount) + " substantive section(s) covering: " + matchedTermsPreview + "."
-          : depthLabel + " (Depth " + depthScore + '/100) in "' + src.title + '" (covers: ' + matchedTermsPreview + (missingTermsPreview ? "; lighter on: " + missingTermsPreview : "") + ").";
-
-        matches.push({
-          sourceId: src.id,
-          title: src.title,
-          author: src.author,
-          license: src.license,
-          url: src.url,
-          excerpt: bestPara,
-          tier,
-          depthScore,
-          depthLabel,
-          substantiveSections: deepParagraphCount + moderateParagraphCount,
-          rationale
-        });
-      }
-    });
-
-    matches.sort((a, b) => {
-      if (b.depthScore !== a.depthScore) return b.depthScore - a.depthScore;
-      if (a.tier !== b.tier) return a.tier === "full" ? -1 : 1;
-      return b.substantiveSections - a.substantiveSections;
-    });
-
-    const topDeepMatches = matches.slice(0, 4);
-
-    if (topDeepMatches.length >= 2 && topDeepMatches[0].tier === "partial" && totalSubstantiveParasAcrossBook >= 3) {
-      topDeepMatches[0].tier = "full";
-      topDeepMatches[0].rationale =
-        'Comprehensive cross-chapter coverage (led by "' + topDeepMatches[0].title + '", Depth ' + topDeepMatches[0].depthScore + "/100).";
-    }
-
-    const bestStatus = topDeepMatches.length ? topDeepMatches[0].tier : "uncovered";
-    const bestRationale = topDeepMatches.length
-      ? topDeepMatches[0].rationale
-      : "No substantive coverage found across the " + oerSources.length + " ingested OER chapter(s).";
-
-    const aiOverride = aiAuditMap?.[node.id];
-    if (aiOverride && ["full", "partial", "uncovered"].includes(aiOverride.status)) {
-      if (aiOverride.status === "uncovered" && bestStatus === "full") {
-        return { status: "full", label: "Comprehensive", rationale: bestRationale, matches: topDeepMatches };
-      }
-      return {
-        status: aiOverride.status,
-        label: aiOverride.status === "full" ? "Comprehensive" : aiOverride.status === "partial" ? "Partial" : "Uncovered",
-        rationale: aiOverride.rationale || bestRationale,
-        matches: aiOverride.status === "uncovered" ? [] : topDeepMatches
-      };
-    }
-
+    const checked = aiAuditMap?.[node.id];
+    if (checked && checked.version === 2) return checked;
     return {
-      status: bestStatus,
-      label: bestStatus === "full" ? "Comprehensive" : bestStatus === "partial" ? "Partial" : "Uncovered",
-      rationale: bestRationale,
-      matches: topDeepMatches
+      status: "unchecked",
+      label: "Not checked yet",
+      rationale: "Coverage for this outcome hasn't been checked against the current OER yet.",
+      matches: []
     };
   }
 
