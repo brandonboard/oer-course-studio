@@ -137,7 +137,7 @@
 
     // Every AI feature goes through here, whichever provider the user picked.
     const callAiJson = useCallback(
-      (prompt, overrideKey) => AI.callJson(prompt, { provider: aiProvider, key: overrideKey !== undefined ? overrideKey : apiKey, model: aiModel }),
+      (prompt, overrideKey, extra = {}) => AI.callJson(prompt, { provider: aiProvider, key: overrideKey !== undefined && overrideKey !== null ? overrideKey : apiKey, model: aiModel, onRetry: extra.onRetry }),
       [aiProvider, apiKey, aiModel]
     );
     const callGeminiJson = callAiJson; // older name, kept for existing call sites
