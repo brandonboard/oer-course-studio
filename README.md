@@ -23,6 +23,7 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 
 - `assets/curriculum-engine.js`: outcome parsing and the concept graph.
 - `assets/oer-ingest.js`: adding a resource by link or file. Recognizes OpenStax links, reads Pressbooks books through their public REST API, and parses uploaded PDF (sections from bookmarks), EPUB and Word files. Imported text is stored in IndexedDB in the same format Remix & Publish uses.
+- `assets/course-extras.js`: multi-week projects (milestones, rubric) and course materials: link types, places to look, and draft generators (slides as .pptx via PptxGenJS loaded on demand, lecture notes, study guides, flashcards; practice problems and answer keys with AI). Drafts are built from the reading's section titles, objectives, headings and glossary; AI prompts include only those, never book text.
 - `assets/oer-coverage.js`: the outcome coverage check, book-grounded quiz questions, and simulation suggestions. Runs in the browser; no book text is sent anywhere.
 - `assets/studio-store.js`, `assets/studio-shell.js`: Course Studio state and shared header/navigation.
 - `assets/oer-remix-core.js`: license parsing, compatibility checks, attributions, reader storage (shared by both pages).
@@ -46,4 +47,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD` in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-16, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).

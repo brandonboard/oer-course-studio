@@ -11,13 +11,14 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-15"></script>
-  <script src="assets/studio-store.js?v=2026-12-15"></script>
-  <script src="assets/studio-shell.js?v=2026-12-15"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-15"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-15"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-15"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-15"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-16"></script>
+  <script src="assets/studio-store.js?v=2026-12-16"></script>
+  <script src="assets/studio-shell.js?v=2026-12-16"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-16"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-16"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-16"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-16"></script>
+  <script src="assets/course-extras.js?v=2026-12-16"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -695,7 +696,7 @@
       labMin: 45,                  // app assumption
       equationSec: 20              // app assumption: working through one equation in the reading
     };
-    function estimateModuleTime({ plan, assess, readingWords: reading, mode = "build", own = null }) {
+    function estimateModuleTime({ plan, assess, readingWords: reading, mode = "build", own = null, extraItems = [] }) {
       const readingWords = typeof reading === "number" ? reading : (reading?.words || 0);
       const readingEquations = typeof reading === "number" ? 0 : (reading?.equations || 0);
       const p = normalizePlan(plan);
@@ -722,6 +723,7 @@
             ? { label: "Your assessments", minutes: m, basis: (own?.description || "your existing assessments") + " (your estimate)" }
             : { label: "Your assessments", minutes: 0, basis: "Add an estimate of student time for " + (own?.description || "your assessments"), unknown: true });
         }
+        items.push(...extraItems);
         const total0 = items.reduce((t, i) => t + i.minutes, 0);
         return { items, totalMinutes: total0, hasUnknown: items.some((i) => i.unknown) };
       }
@@ -740,6 +742,7 @@
       if (p.include.assignment) items.push({ label: "Written assignment", minutes: (parseFloat(p.assignmentPages) || 2) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.assignmentPages) || 2) + " page(s) × 2 h (Rice estimator)" });
       if (p.include.discussion) items.push({ label: "Discussion", minutes: TIME_ASSUMPTIONS.discussionMin, basis: "250-word post + two 100-word replies at 250 words/hour" });
       if (p.include.lab) items.push({ label: "Simulation lab", minutes: TIME_ASSUMPTIONS.labMin, basis: TIME_ASSUMPTIONS.labMin + " min (app assumption)" });
+      items.push(...extraItems);
       const total = items.reduce((t, i) => t + i.minutes, 0);
       return { items, totalMinutes: total, hasUnknown: items.some((i) => i.unknown) };
     }
@@ -1021,6 +1024,269 @@
 
     // Runs its render function as its own component, so errors in it reach TabErrorBoundary.
     function RenderInside({ render }) { return render(); }
+
+    // ---- Multi-week projects ----
+    function ProjectsPanel({ projects, modules, outcomes, onChange, hasAi, onAiDraft }) {
+      const CE = window.CourseExtras;
+      const [openId, setOpenId] = useState(null);
+      const [busyId, setBusyId] = useState(null);
+      const n = modules.length;
+      const update = (id, patch) => onChange(projects.map((p) => (p.id === id ? { ...p, ...patch, template: false } : p)));
+      const add = () => {
+        const start = Math.max(1, Math.floor(n / 2) - 1);
+        const due = Math.min(n, start + 4);
+        // Default to outcomes taught during the project's weeks.
+        const inRange = new Set(modules.filter((m) => m.moduleNumber >= start && m.moduleNumber <= due).flatMap((m) => m.conceptIds || []));
+        const picked = outcomes.filter((o) => inRange.has(o.id)).slice(0, 3);
+        const p = CE.newProject({ title: "Course project", outcomes: picked.length ? picked : outcomes.slice(0, 2), start, due });
+        onChange([...projects, p]);
+        setOpenId(p.id);
+      };
+      const moduleOptions = modules.map((m) => <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}</option>);
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-projects-panel>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Multi-week projects</h3>
+              <p className="text-[11px] text-slate-500">Bigger assignments that run across modules, with milestones that show up in each week&rsquo;s plan and time estimate.</p>
+            </div>
+            <button type="button" onClick={add} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">+ Add a project</button>
+          </div>
+          {projects.map((p) => {
+            const isOpen = openId === p.id;
+            const totalMin = (p.milestones || []).reduce((t, m) => t + (parseFloat(m.minutes) || 0), 0);
+            const points = (p.rubric || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+            return (
+              <div key={p.id} className="border border-slate-200 rounded-lg" data-project={p.id}>
+                <button type="button" onClick={() => setOpenId(isOpen ? null : p.id)} className="w-full text-left p-3 flex items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-bold text-slate-900 text-sm">{p.title}{p.template ? <span className="ml-2 text-[10px] font-semibold text-amber-700">draft</span> : null}</div>
+                    <div className="text-[11px] text-slate-500">Modules {p.startModule}–{p.dueModule} · {(p.milestones || []).length} milestones · about {formatHours(totalMin)} of student work · {points} points</div>
+                    <div className="flex gap-0.5 mt-1" aria-hidden="true">
+                      {modules.map((m) => {
+                        const inRange = m.moduleNumber >= p.startModule && m.moduleNumber <= p.dueModule;
+                        const hasMs = (p.milestones || []).some((ms) => Number(ms.module) === m.moduleNumber);
+                        return <span key={m.moduleNumber} className={"h-2 flex-1 rounded-sm " + (hasMs ? "bg-indigo-600" : inRange ? "bg-indigo-200" : "bg-slate-100")} />;
+                      })}
+                    </div>
+                  </div>
+                  <span className="text-slate-400 shrink-0">{isOpen ? "▾" : "▸"}</span>
+                </button>
+                {isOpen && (
+                  <div className="p-3 pt-0 space-y-3 text-xs">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      <label className="md:col-span-1">
+                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Title</span>
+                        <input value={p.title} onChange={(e) => update(p.id, { title: e.target.value })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md" />
+                      </label>
+                      <label>
+                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Starts</span>
+                        <select value={p.startModule} onChange={(e) => update(p.id, { startModule: Number(e.target.value) })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">{moduleOptions}</select>
+                      </label>
+                      <label>
+                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Due</span>
+                        <select value={p.dueModule} onChange={(e) => update(p.id, { dueModule: Number(e.target.value) })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">{moduleOptions}</select>
+                      </label>
+                    </div>
+                    <label className="block">
+                      <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Description for students</span>
+                      <textarea rows={3} value={p.description} onChange={(e) => update(p.id, { description: e.target.value })} placeholder="What students will make, for whom, and why it matters." className="w-full p-2 border border-slate-300 rounded-md" />
+                    </label>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Outcomes this project assesses</div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        {outcomes.map((o) => (
+                          <label key={o.id} className="flex items-center gap-1">
+                            <input type="checkbox" checked={(p.outcomeIds || []).includes(o.id)} onChange={(e) => update(p.id, { outcomeIds: e.target.checked ? [...(p.outcomeIds || []), o.id] : (p.outcomeIds || []).filter((x) => x !== o.id) })} />
+                            {o.label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Milestones</div>
+                        <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={() => update(p.id, { milestones: CE.defaultMilestones(p.startModule, p.dueModule) })}>Reset to suggested milestones</button>
+                      </div>
+                      <div className="space-y-1.5 mt-1">
+                        {(p.milestones || []).map((ms, i) => {
+                          const setMs = (patch) => update(p.id, { milestones: p.milestones.map((x) => (x.id === ms.id ? { ...x, ...patch } : x)) });
+                          return (
+                            <div key={ms.id} className="grid grid-cols-12 gap-1.5 items-start" data-milestone={ms.id}>
+                              <input aria-label="Milestone title" value={ms.title} onChange={(e) => setMs({ title: e.target.value })} className="col-span-3 px-2 py-1 border border-slate-300 rounded" />
+                              <select aria-label="Milestone module" value={ms.module} onChange={(e) => setMs({ module: Number(e.target.value) })} className="col-span-2 px-1 py-1 border border-slate-300 rounded bg-white">{moduleOptions}</select>
+                              <input aria-label="Milestone deliverable" value={ms.deliverable} onChange={(e) => setMs({ deliverable: e.target.value })} className="col-span-4 px-2 py-1 border border-slate-300 rounded" />
+                              <label className="col-span-2 flex items-center gap-1"><input aria-label="Student minutes" type="number" min="0" step="15" value={ms.minutes} onChange={(e) => setMs({ minutes: e.target.value })} className="w-full px-1 py-1 border border-slate-300 rounded" /> min</label>
+                              <button type="button" aria-label="Remove milestone" onClick={() => update(p.id, { milestones: p.milestones.filter((x) => x.id !== ms.id) })} className="col-span-1 text-rose-600 font-bold">×</button>
+                            </div>
+                          );
+                        })}
+                        <button type="button" onClick={() => update(p.id, { milestones: [...(p.milestones || []), { id: CE.uid("ms"), title: "Milestone", module: p.dueModule, deliverable: "", minutes: 60 }] })} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Add milestone</button>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1">Suggested student times are this app&rsquo;s assumptions; adjust them to your project.</p>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Rubric ({points} points)</div>
+                      <div className="space-y-1.5">
+                        {(p.rubric || []).map((r) => {
+                          const setR = (patch) => update(p.id, { rubric: p.rubric.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) });
+                          return (
+                            <div key={r.id} className="grid grid-cols-12 gap-1.5">
+                              <input aria-label="Criterion" value={r.criterion} onChange={(e) => setR({ criterion: e.target.value })} className="col-span-3 px-2 py-1 border border-slate-300 rounded font-semibold" />
+                              <input aria-label="Criterion description" value={r.description} onChange={(e) => setR({ description: e.target.value })} className="col-span-7 px-2 py-1 border border-slate-300 rounded" />
+                              <input aria-label="Points" type="number" min="0" value={r.points} onChange={(e) => setR({ points: e.target.value })} className="col-span-1 px-1 py-1 border border-slate-300 rounded" />
+                              <button type="button" aria-label="Remove criterion" onClick={() => update(p.id, { rubric: p.rubric.filter((x) => x.id !== r.id) })} className="col-span-1 text-rose-600 font-bold">×</button>
+                            </div>
+                          );
+                        })}
+                        <button type="button" onClick={() => update(p.id, { rubric: [...(p.rubric || []), { id: CE.uid("rb"), criterion: "Criterion", description: "", points: 10 }] })} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Add criterion</button>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                      <button type="button" onClick={() => { if (window.confirm("Delete “" + p.title + "”?")) onChange(projects.filter((x) => x.id !== p.id)); }} className="text-[11px] font-semibold text-rose-700 hover:underline">Delete project</button>
+                      {hasAi ? (
+                        <button
+                          type="button"
+                          disabled={busyId === p.id}
+                          onClick={async () => { setBusyId(p.id); try { const patch = await onAiDraft(p); if (patch) update(p.id, patch); } finally { setBusyId(null); } }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
+                        >
+                          {busyId === p.id ? "Writing…" : "✨ Draft description, milestones & rubric with AI"}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">Set an AI key to have the description, milestones and rubric drafted for you.</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // ---- Course materials (ancillaries) for one module ----
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile }) {
+      const CE = window.CourseExtras;
+      const [form, setForm] = useState({ type: "video", title: "", url: "", minutes: "" });
+      const [viewId, setViewId] = useState(null);
+      const setItem = (id, patch) => onChange(materials.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+      const addLink = () => {
+        if (!form.title.trim() && !form.url.trim()) return;
+        const info = CE.typeInfo(form.type);
+        onChange([...materials, { id: CE.uid("mat"), type: form.type, title: form.title.trim() || info.label, url: form.url.trim(), minutes: form.minutes, instructorOnly: Boolean(info.instructorOnly), source: "link" }]);
+        setForm({ type: form.type, title: "", url: "", minutes: "" });
+      };
+      const download = async (m) => {
+        const name = (m.title || "material").replace(/[^A-Za-z0-9 _.-]+/g, "").replace(/\s+/g, "_");
+        if (m.slides) {
+          const blob = await CE.slidesToPptxBlob(m);
+          downloadFile(name + ".pptx", blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+        } else if (m.cards) {
+          downloadFile(name + ".csv", CE.flashcardsCsv(m.cards), "text/csv;charset=utf-8");
+        } else {
+          const body = m.problems ? "<h1>" + CE.esc(m.title) + "</h1>" + CE.practiceHtml(m.problems, m.type === "answer_key") : m.html;
+          downloadFile(name + ".html", CE.pageHtml(m.title, body), "text/html;charset=utf-8");
+        }
+      };
+      const viewing = materials.find((m) => m.id === viewId);
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5" data-materials={mod.moduleNumber}>
+          <div className="text-[10px] font-bold uppercase text-slate-700">Course materials &amp; ancillaries</div>
+          {materials.length > 0 ? (
+            <ul className="space-y-1.5">
+              {materials.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2 flex-wrap border border-slate-100 rounded-md px-2 py-1.5" data-material={m.type}>
+                  <div className="text-[12px] min-w-0">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 mr-1.5">{CE.typeInfo(m.type).label}</span>
+                    {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.title} ↗</a> : <span className="font-semibold text-slate-800">{m.title}</span>}
+                    {m.draft && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">draft{m.aiWritten ? " (AI)" : " (from the book)"}</span>}
+                    {m.instructorOnly && <span className="ml-1.5 text-[10px] font-semibold text-rose-700">instructor only</span>}
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <label className="flex items-center gap-1 text-slate-500">
+                      <input type="number" min="0" step="5" aria-label={"Student minutes for " + m.title} value={m.minutes || ""} onChange={(e) => setItem(m.id, { minutes: e.target.value })} className="w-14 px-1 py-0.5 border border-slate-300 rounded" placeholder="min" />
+                      min
+                    </label>
+                    <label className="flex items-center gap-1 text-slate-500" title="Instructor-only materials are left out of student exports">
+                      <input type="checkbox" checked={Boolean(m.instructorOnly)} onChange={(e) => setItem(m.id, { instructorOnly: e.target.checked })} />
+                      instructor only
+                    </label>
+                    {m.source === "generated" && <button type="button" onClick={() => setViewId(viewId === m.id ? null : m.id)} className="font-semibold text-indigo-700 hover:underline">{viewId === m.id ? "Close" : "View"}</button>}
+                    {m.source === "generated" && <button type="button" onClick={() => download(m)} className="font-semibold text-indigo-700 hover:underline">Download{m.slides ? " .pptx" : m.cards ? " .csv" : ""}</button>}
+                    <button type="button" aria-label={"Remove " + m.title} onClick={() => onChange(materials.filter((x) => x.id !== m.id))} className="text-rose-600 font-bold">×</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-slate-500">No materials yet. Link what you have, or generate drafts from this module&rsquo;s reading.</p>
+          )}
+
+          {viewing && (
+            <div className="border border-indigo-200 rounded-lg p-3 bg-indigo-50/30 max-h-96 overflow-y-auto text-[12px] space-y-2" data-material-view>
+              {viewing.slides ? viewing.slides.map((sl, i) => (
+                <div key={i} className="bg-white border border-slate-200 rounded p-2">
+                  <div className="font-bold">{i + 1}. {sl.title}</div>
+                  <ul className="list-disc pl-5">{(sl.bullets || []).map((b, j) => <li key={j}>{b}</li>)}</ul>
+                  {sl.notes && <div className="text-[10px] text-slate-500 mt-1">Notes: {sl.notes}</div>}
+                </div>
+              )) : viewing.cards ? (
+                <table className="w-full text-left"><tbody>{viewing.cards.map(([t, d], i) => <tr key={i} className="border-t border-slate-200"><th className="pr-2 align-top">{t}</th><td>{d}</td></tr>)}</tbody></table>
+              ) : viewing.problems ? (
+                <ol className="list-decimal pl-5 space-y-1">{viewing.problems.map((pr, i) => <li key={i}>{pr.problem}{viewing.type === "answer_key" && <div className="text-slate-600"><strong>Solution:</strong> {pr.solution}</div>}</li>)}</ol>
+              ) : (
+                <div className="prose-sm" dangerouslySetInnerHTML={{ __html: viewing.html || "" }} />
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Generate a draft</div>
+            <div className="flex flex-wrap gap-1.5">
+              {CE.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={Boolean(generatingKind) || (t.needsAi && !hasAi)}
+                  title={t.needsAi && !hasAi ? "Practice problems need an AI key; the book's end-of-section exercises are linked in the study guide." : ""}
+                  onClick={() => onGenerate(t.id)}
+                  className="px-2.5 py-1 rounded-md border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-800 text-[11px] font-semibold disabled:opacity-40"
+                >
+                  {generatingKind === t.id ? "Generating…" : t.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-slate-500">
+              {hasAi
+                ? "AI writes fuller drafts from the reading's titles, objectives, headings and key terms (not the book's text)."
+                : "Without an AI key, drafts are built from the book's own section titles, objectives, headings and glossary. Set an AI key for fuller drafts and practice problems."}{" "}
+              Drafts of an openly licensed book carry its license and attribution; review before sharing.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Add something you have</div>
+            <div className="grid grid-cols-12 gap-1.5 text-[11px]">
+              <select aria-label="Material type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="col-span-3 px-1 py-1 border border-slate-300 rounded bg-white">
+                {CE.MATERIAL_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+              <input aria-label="Material title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Title" className="col-span-3 px-2 py-1 border border-slate-300 rounded" />
+              <input aria-label="Material link" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://…" className="col-span-4 px-2 py-1 border border-slate-300 rounded" />
+              <input aria-label="Material minutes" type="number" min="0" value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })} placeholder="min" className="col-span-1 px-1 py-1 border border-slate-300 rounded" />
+              <button type="button" onClick={addLink} className="col-span-1 rounded bg-slate-800 text-white font-bold">Add</button>
+            </div>
+            <div className="text-[10px] text-slate-500">
+              Where to look:{" "}
+              {suggestions.map((sg, i) => (
+                <span key={i}>{i > 0 ? " · " : ""}<a href={sg.url} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline">{sg.label}</a></span>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     function StandaloneCourseWorkbench() {
       const studio = window.useStudioWorkspace(1080);
@@ -1742,6 +2008,19 @@
           ...overrides
         };
         const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
+        // Keep what faculty set per module (by module number) and the course's projects.
+        const prev = new Map(modules.map((m) => [m.moduleNumber, m]));
+        plan.modules = plan.modules.map((m) => {
+          const old = prev.get(m.moduleNumber);
+          if (!old) return m;
+          const keep = {};
+          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials"].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
+          return { ...m, ...keep };
+        });
+        plan.projects = (studio.generatedModulePlan?.projects || []).map((p) => {
+          const clamp = (n) => Math.max(1, Math.min(plan.modules.length, Number(n) || 1));
+          return { ...p, startModule: clamp(p.startModule), dueModule: clamp(p.dueModule), milestones: (p.milestones || []).map((ms) => ({ ...ms, module: clamp(ms.module) })) };
+        });
         if (ctx.moduleTitles.length) {
           plan.modules = plan.modules.map((m, idx) => ({ ...m, title: ctx.moduleTitles[idx] || m.title }));
         }
@@ -2068,6 +2347,95 @@
           m.moduleNumber === modNum ? { ...m, ...patch } : m
         );
         commitPlan({ ...studio.generatedModulePlan, modules: nextModules });
+      };
+
+      // ---- Multi-week projects (stored with the module plan) ----
+      const courseProjects = studio.generatedModulePlan?.projects || [];
+      const setCourseProjects = (next) => commitPlan({ ...(studio.generatedModulePlan || {}), projects: next });
+      const projectTimeItems = (modNum) =>
+        window.CourseExtras.milestonesForModule(courseProjects, modNum).map(({ project, milestone }) => ({
+          label: "Project: " + milestone.title,
+          minutes: parseFloat(milestone.minutes) || 0,
+          basis: project.title + " — " + (milestone.deliverable || milestone.title) + " (your estimate)"
+        }));
+      const materialTimeItems = (mod) =>
+        (mod.materials || []).filter((m) => !m.instructorOnly && parseFloat(m.minutes) > 0).map((m) => ({
+          label: window.CourseExtras.typeInfo(m.type).label,
+          minutes: parseFloat(m.minutes),
+          basis: m.title + " (your estimate)"
+        }));
+      const handleAiDraftProject = async (p) => {
+        const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
+        const prompt =
+          "Draft a multi-week college course project.\nCourse: " + studio.courseCode + " - " + studio.courseTitle + "\n" +
+          "Project title: " + p.title + "\nRuns from Module " + p.startModule + " to Module " + p.dueModule + " of " + modules.length + ".\n" +
+          "Outcomes it assesses: " + outs.map((o) => o.description || o.label).join(" | ") + "\n" +
+          "Readings in those modules: " + modules.filter((m) => m.moduleNumber >= p.startModule && m.moduleNumber <= p.dueModule).flatMap((m) => m.oerReadings || []).join("; ") + "\n" +
+          (p.description ? "Instructor's notes: " + p.description + "\n" : "") +
+          'Return JSON {"description":"for students, 120-200 words","milestones":[{"title":"...","module":N,"deliverable":"...","minutes":N}],"rubric":[{"criterion":"...","description":"...","points":N}]}. ' +
+          "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
+        try {
+          const res = await studio.callGeminiJson(prompt);
+          const d = res?.data;
+          if (!d) return null;
+          const CE = window.CourseExtras;
+          const clamp = (n) => Math.max(p.startModule, Math.min(p.dueModule, parseInt(n, 10) || p.dueModule));
+          return {
+            description: d.description || p.description,
+            milestones: Array.isArray(d.milestones) && d.milestones.length ? d.milestones.map((m) => ({ id: CE.uid("ms"), title: m.title || "Milestone", module: clamp(m.module), deliverable: m.deliverable || "", minutes: parseInt(m.minutes, 10) || 60 })) : p.milestones,
+            rubric: Array.isArray(d.rubric) && d.rubric.length ? d.rubric.map((r) => ({ id: CE.uid("rb"), criterion: r.criterion || "Criterion", description: r.description || "", points: parseInt(r.points, 10) || 10 })) : p.rubric
+          };
+        } catch (err) {
+          studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error"));
+          return null;
+        }
+      };
+
+      // ---- Course materials (per module) ----
+      const [generatingMaterial, setGeneratingMaterial] = useState(null); // "modNum:kind"
+      const handleGenerateMaterial = async (mod, kind) => {
+        const CE = window.CourseExtras;
+        setGeneratingMaterial(mod.moduleNumber + ":" + kind);
+        try {
+          const sections = await moduleSections(mod);
+          const outs = getModuleOerCoverageStatus(mod).mappedNodes;
+          let item = null;
+          if (studio.apiKey) {
+            const prompt = CE.aiPrompt(kind, mod, sections, outs, studio.courseCode + " - " + studio.courseTitle);
+            try {
+              const res = prompt ? await studio.callGeminiJson(prompt) : null;
+              const d = res?.data;
+              const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, aiWritten: true, createdAt: new Date().toISOString(), minutes: "" };
+              const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from the section titles, objectives and key terms of: " + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
+              if (kind === "slides" && Array.isArray(d?.slides) && d.slides.length) item = { ...base, title: "Slides: Module " + mod.moduleNumber, slides: d.slides.map((x) => ({ title: x.title || "", bullets: Array.isArray(x.bullets) ? x.bullets : [], notes: x.notes || "" })) };
+              if ((kind === "notes" || kind === "study_guide") && d?.html) item = { ...base, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit };
+              if (kind === "practice" && Array.isArray(d?.problems) && d.problems.length) {
+                const problems = d.problems.map((x) => ({ problem: String(x.problem || ""), solution: String(x.solution || "") }));
+                item = { ...base, title: "Practice problems: Module " + mod.moduleNumber, problems };
+                const key = { ...base, id: CE.uid("mat"), type: "answer_key", title: "Answer key: Module " + mod.moduleNumber, problems, instructorOnly: true };
+                handleUpdateSingleModule(mod.moduleNumber, { materials: [...(mod.materials || []), item, key] });
+                studio.setStatusBanner("Drafted practice problems and an instructor-only answer key for Module " + mod.moduleNumber + ".");
+                return;
+              }
+            } catch (err) {
+              console.warn("AI material generation failed; building from the book instead:", err);
+            }
+          }
+          if (!item) item = CE.generateMaterial(kind, mod, sections, outs);
+          if (!item) {
+            studio.setStatusBanner(
+              kind === "practice"
+                ? "Practice problems need an AI key. The study guide links the book's end-of-section exercises."
+                : "This module's reading has nothing to build that from (no section data or glossary). Add a reading from a book the app can read."
+            );
+            return;
+          }
+          if (kind === "flashcards" || kind === "study_guide") item.minutes = item.minutes || "";
+          handleUpdateSingleModule(mod.moduleNumber, { materials: [...(mod.materials || []), item] });
+          studio.setStatusBanner("Drafted " + window.CourseExtras.typeInfo(kind).label.toLowerCase() + " for Module " + mod.moduleNumber + ".");
+        } finally {
+          setGeneratingMaterial(null);
+        }
       };
 
       const handleRealignModulesToOerOnly = () => {
@@ -2549,6 +2917,21 @@
         lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         lines.push("<h2>Formative Check</h2><p>" + escapeXml(mod.formativeCheck || "") + "</p>");
 
+        const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
+        if (msThisWeek.length) {
+          lines.push("<h2>Project Work This Week</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
+            "<li><a href='../projects/" + escapeXml(project.id) + ".html'>" + escapeXml(project.title) + "</a>: <strong>" + escapeXml(milestone.title) + "</strong>" +
+            (milestone.deliverable ? " — " + escapeXml(milestone.deliverable) : "") + "</li>").join("") + "</ul>");
+        }
+        const studentMaterials = (mod.materials || []).filter((m) => !m.instructorOnly);
+        if (studentMaterials.length) {
+          lines.push("<h2>Course Materials</h2><ul>" + studentMaterials.map((m) => {
+            const label = window.CourseExtras.typeInfo(m.type).label + ": " + (m.title || "");
+            const href = m.url || (m.slides ? "materials/" + m.id + ".pptx" : "materials/" + m.id + ".html");
+            return "<li><a href='" + escapeXml(href) + "' target='_blank' rel='noopener'>" + escapeXml(label) + "</a>" + (parseFloat(m.minutes) > 0 ? " (about " + escapeXml(m.minutes) + " min)" : "") + "</li>";
+          }).join("") + "</ul>");
+        }
+
         if (mod.assessmentMode === "own" && mod.ownAssessment?.description) {
           lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
         }
@@ -2564,7 +2947,7 @@
             (assess.assignment.deliverable ? "<p><strong>Deliverable:</strong> " + escapeXml(assess.assignment.deliverable) + "</p>" : ""));
         }
         {
-          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment });
+          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
           if (est.totalMinutes > 0) {
             lines.push("<p><strong>Estimated time outside class:</strong> about " + escapeXml(formatHours(est.totalMinutes)) + " (" +
               escapeXml(est.items.filter((i) => !i.unknown).map((i) => i.label.toLowerCase() + " " + formatHours(i.minutes)).join(", ")) + ").</p>");
@@ -2628,6 +3011,37 @@
             zip.file("modules/module_" + m.moduleNumber + ".html", buildModuleHtmlPage(m));
           });
 
+          // Multi-week projects: one page each (description, schedule, rubric).
+          const CE = window.CourseExtras;
+          courseProjects.forEach((p) => {
+            const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
+            const total = (p.rubric || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+            const body =
+              "<h1>" + CE.esc(p.title) + "</h1>" +
+              (p.description ? "<p>" + CE.esc(p.description) + "</p>" : "") +
+              (outs.length ? "<h2>Outcomes</h2><ul>" + outs.map((o) => "<li>" + CE.esc(o.description || o.label) + "</li>").join("") + "</ul>" : "") +
+              "<h2>Schedule</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Module</th><th>Milestone</th><th>What to submit</th></tr>" +
+              (p.milestones || []).slice().sort((a, b) => a.module - b.module).map((ms) => {
+                const mm = modules.find((x) => x.moduleNumber === Number(ms.module));
+                return "<tr><td>Module " + ms.module + (mm?.pacing ? " (" + CE.esc(mm.pacing) + ")" : "") + "</td><td>" + CE.esc(ms.title) + "</td><td>" + CE.esc(ms.deliverable || "") + "</td></tr>";
+              }).join("") + "</table>" +
+              ((p.rubric || []).length ? "<h2>Rubric (" + total + " points)</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Criterion</th><th>Description</th><th>Points</th></tr>" +
+                p.rubric.map((r) => "<tr><td>" + CE.esc(r.criterion) + "</td><td>" + CE.esc(r.description) + "</td><td>" + CE.esc(r.points) + "</td></tr>").join("") + "</table>" : "");
+            zip.file("projects/" + p.id + ".html", CE.pageHtml(p.title, body));
+          });
+
+          // Student-facing generated materials (instructor-only items stay out of the course).
+          let slideFailures = 0;
+          for (const m of modules) {
+            for (const item of (m.materials || []).filter((x) => !x.instructorOnly && x.source === "generated")) {
+              if (item.slides) {
+                try { zip.file("modules/materials/" + item.id + ".pptx", await CE.slidesToPptxBlob(item)); } catch (err) { slideFailures += 1; console.warn(err); }
+              } else {
+                zip.file("modules/materials/" + item.id + ".html", CE.pageHtml(item.title, CE.materialBodyHtml(item)));
+              }
+            }
+          }
+
           const qtiXml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Full Course Quiz Bank", getCombinedCourseQuestions());
           zip.file("assessments/quiz_bank.xml", qtiXml);
 
@@ -2661,6 +3075,12 @@
             resources.push('    <resource identifier="' + resId + '" type="imswl_xmlv1p1" href="' + wlFile + '"><file href="' + wlFile + '"/></resource>');
           });
 
+          courseProjects.forEach((p, i) => {
+            const href = "projects/" + p.id + ".html";
+            orgItems.push('        <item identifier="item_proj_' + (i + 1) + '" identifierref="res_proj_' + (i + 1) + '"><title>Project: ' + escapeXml(p.title) + '</title></item>');
+            resources.push('    <resource identifier="res_proj_' + (i + 1) + '" type="webcontent" href="' + href + '"><file href="' + href + '"/></resource>');
+          });
+
           modules.forEach((m) => {
             const mResId = "res_mod_" + m.moduleNumber;
             const mItemId = "item_mod_" + m.moduleNumber;
@@ -2671,7 +3091,10 @@
               '          <item identifier="' + mItemId + '_page" identifierref="' + mResId + '"><title>Module ' + m.moduleNumber + ' Overview, OER Links &amp; Activities</title></item>' + NL +
               '        </item>'
             );
-            resources.push('    <resource identifier="' + mResId + '" type="webcontent" href="' + mHref + '"><file href="' + mHref + '"/></resource>');
+            const matFiles = (m.materials || []).filter((x) => !x.instructorOnly && x.source === "generated")
+              .map((x) => "modules/materials/" + x.id + (x.slides ? ".pptx" : ".html"))
+              .filter((f) => zip.file(f));
+            resources.push('    <resource identifier="' + mResId + '" type="webcontent" href="' + mHref + '"><file href="' + mHref + '"/>' + matFiles.map((f) => '<file href="' + f + '"/>').join("") + '</resource>');
           });
 
           orgItems.push('        <item identifier="item_quiz_bank" identifierref="res_qti_bank"><title>Course QTI 1.2 Quiz Bank</title></item>');
@@ -2701,7 +3124,8 @@
 
           const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
           downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Course.imscc", blob, "application/vnd.ims.imsccv1p1");
-          studio.setStatusBanner("Exported Canvas Common Cartridge (.imscc) with live OER hyperlinks, module pages & QTI quiz bank.");
+          studio.setStatusBanner("Exported Canvas Common Cartridge (.imscc) with live OER hyperlinks, module pages, projects, materials & QTI quiz bank." +
+            (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : ""));
         } finally {
           setIsPackagingCartridge(false);
         }
@@ -3421,6 +3845,15 @@
                     </div>
                   </div>
 
+                  <ProjectsPanel
+                    projects={courseProjects}
+                    modules={modules}
+                    outcomes={studio.graph.nodes || []}
+                    onChange={setCourseProjects}
+                    hasAi={Boolean(studio.apiKey)}
+                    onAiDraft={handleAiDraftProject}
+                  />
+
                   {unassignedOutcomes.length > 0 && (
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 space-y-2 text-xs" data-unassigned-outcomes>
                       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -3464,7 +3897,8 @@
                       const activeAssessData = modAssess || (isAssessDrawerOpen ? getOrCreateModuleAssessment(mod) : null);
                       const modPlan = normalizePlan(mod.assessmentPlan);
                       const assessMode = mod.assessmentMode || "build";
-                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod), mode: assessMode, own: mod.ownAssessment });
+                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod), mode: assessMode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
+                      const modMilestones = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
                       const isPlanOpen = !usesOwnOrNone && planOpenModNum === mod.moduleNumber;
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
 
@@ -3500,6 +3934,11 @@
                               >
                                 {oerCheck.status === "verified" ? "✓ OER Grounded" : oerCheck.label}
                               </span>
+                              {modMilestones.length > 0 && (
+                                <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200" title={modMilestones.map(({ project, milestone }) => project.title + ": " + milestone.title).join("; ")}>
+                                  📌 {modMilestones.map(({ milestone }) => milestone.title).join(", ")}
+                                </span>
+                              )}
                               <span
                                 className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
                                 title={"Estimated out-of-class student time: " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ")}
@@ -3676,6 +4115,32 @@
                                   />
                                 </div>
                               </div>
+
+                              {modMilestones.length > 0 && (
+                                <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-1" data-module-milestones={mod.moduleNumber}>
+                                  <div className="text-[10px] font-bold uppercase text-indigo-800">Project work this week</div>
+                                  {modMilestones.map(({ project, milestone }) => (
+                                    <div key={milestone.id} className="text-[12px] text-slate-800">
+                                      <strong>{project.title}: {milestone.title}</strong>{milestone.deliverable ? " — " + milestone.deliverable : ""}
+                                      {Number(project.dueModule) === mod.moduleNumber && milestone === project.milestones[project.milestones.length - 1] ? <span className="ml-1 text-[10px] font-bold text-rose-700">final due</span> : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              <MaterialsPanel
+                                mod={mod}
+                                materials={mod.materials || []}
+                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
+                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                generatingKind={generatingMaterial && generatingMaterial.startsWith(mod.moduleNumber + ":") ? generatingMaterial.split(":")[1] : null}
+                                hasAi={Boolean(studio.apiKey)}
+                                downloadFile={downloadFile}
+                                suggestions={window.CourseExtras.findSuggestions({
+                                  topic: mappedNodes[0]?.label || mod.title,
+                                  openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
+                                })}
+                              />
 
                               <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-1.5" data-time-on-task={mod.moduleNumber}>
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
