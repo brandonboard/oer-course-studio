@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-31"></script>
-  <script src="assets/ai-providers.js?v=2026-12-31"></script>
-  <script src="assets/studio-store.js?v=2026-12-31"></script>
-  <script src="assets/studio-shell.js?v=2026-12-31"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-31"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-31"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-31"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-31"></script>
-  <script src="assets/openstax-content.js?v=2026-12-31"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-31"></script>
-  <script src="assets/slide-design.js?v=2026-12-31"></script>
-  <script src="assets/course-extras.js?v=2026-12-31"></script>
-  <script src="assets/canvas-cartridge.js?v=2026-12-31"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-01"></script>
+  <script src="assets/ai-providers.js?v=2027-01-01"></script>
+  <script src="assets/studio-store.js?v=2027-01-01"></script>
+  <script src="assets/studio-shell.js?v=2027-01-01"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-01"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-01"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-01"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-01"></script>
+  <script src="assets/openstax-content.js?v=2027-01-01"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-01"></script>
+  <script src="assets/slide-design.js?v=2027-01-01"></script>
+  <script src="assets/course-extras.js?v=2027-01-01"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-01"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -200,9 +200,19 @@
         if (matchedSrc) {
           // Link straight to the section when the coverage check found it.
           let sectionUrl = matchedSrc.url || "";
-          Object.values(auditMap || {}).forEach((a) => (a?.matches || []).forEach((m) => {
-            if (m.sourceId === matchedSrc.id && m.sectionLabel && rStr.endsWith(m.sectionLabel) && m.url) sectionUrl = m.url;
-          }));
+          const label = rStr.startsWith((matchedSrc.title || "") + " — ") ? rStr.slice((matchedSrc.title || "").length + 3) : "";
+          const norm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          Object.values(auditMap || {}).forEach((a) => {
+            (a?.matches || []).forEach((m) => {
+              if (m.sourceId === matchedSrc.id && m.sectionLabel && rStr.endsWith(m.sectionLabel) && m.url) sectionUrl = m.url;
+            });
+            ((a?.aiReview && a.aiReview.perSource) || []).filter((p) => p.sourceId === matchedSrc.id).forEach((p) => (p.sections || []).forEach((sec) => {
+              if (sec.label && sec.url && rStr.endsWith(sec.label)) sectionUrl = sec.url;
+            }));
+          });
+          // An imported book (Pressbooks or a file with chapter links) knows each chapter's address.
+          const chap = label && (matchedSrc.contentChapters || []).find((c) => c.link && norm(c.title) === norm(label));
+          if (chap) sectionUrl = chap.link;
           const key = sectionUrl + "|" + rStr;
           if (!seenUrls.has(key)) {
             seenUrls.add(key);
@@ -2559,8 +2569,20 @@
 
       // --- Course reader (built in remix.html): read-only lookups for LMS exports ---
       const remixSources = OerRemixPublish.readerSources(safeOerSources, remixData);
+      // A section's own web address from the coverage results, for readings saved without one.
+      const sectionUrlFromAudit = (sourceId, section) => {
+        const label = String(section || "").trim();
+        if (!label) return "";
+        let url = "";
+        [studio.aiAuditMap, studio.nodeOerAuditMap].forEach((map) => Object.values(map || {}).forEach((a) => {
+          (a?.matches || []).forEach((m) => { if (!url && m.sourceId === sourceId && m.url && m.sectionLabel === label) url = m.url; });
+          ((a?.aiReview && a.aiReview.perSource) || []).filter((p) => p.sourceId === sourceId).forEach((p) => (p.sections || []).forEach((sec) => { if (!url && sec.label === label && sec.url) url = sec.url; }));
+        }));
+        return url;
+      };
       const getResolvedRemixItems = (modNum) =>
-        (remixData.remixPlan[modNum] || []).map((i) => OerRemixCore.resolveRemixItem(i, remixSources));
+        (remixData.remixPlan[modNum] || []).map((i) => OerRemixCore.resolveRemixItem(
+          i && i.type === "oer" && !i.sectionUrl && i.section ? { ...i, sectionUrl: sectionUrlFromAudit(i.sourceId, i.section) } : i, remixSources));
       const allRemixItems = modules.flatMap((m) => getResolvedRemixItems(m.moduleNumber));
       const remixOerItems = allRemixItems.filter((i) => i.type === "oer");
       const remixPageUrl = "remix.html" + (activeProjectId ? "?course=" + encodeURIComponent(activeProjectId) : "");
@@ -3415,7 +3437,9 @@
       // are replaced by the sections the coverage check found; readings faculty typed are kept.
       const isGenericReading = (r, sources = safeOerSources) =>
         /— Core Section$/.test(r) || r.includes("Full OER Textbook / Resource") ||
-        sources.some((src) => getChaptersList(src).some((ch) => r === (src.title || "") + " — " + ch));
+        // A chapter title typed in for a linked book is a placeholder; a chapter of an imported book
+        // (Pressbooks or a file, which has the chapters themselves) is a real reading.
+        sources.some((src) => !src.contentId && !(src.contentChapters || []).length && getChaptersList(src).some((ch) => r === (src.title || "") + " — " + ch));
 
       // Suggested readings for each module from the latest check (the AI review's best match when
       // there is one). Readings only change when faculty apply them; the one exception is filling a
@@ -3436,12 +3460,14 @@
         const finalUsedBy = new Map();
         const ordered = modules.slice().sort((a, b) => a.moduleNumber - b.moduleNumber);
         const out = ordered.map((mod) => {
-          const before = (mod.oerReadings || []).filter((r) => !isGenericReading(r));
           const usedBy = new Map(finalUsedBy);
           // Readings later modules already use, except ones this module already has (it keeps those).
-          const laterHave = new Set(ordered.filter((m) => m.moduleNumber > mod.moduleNumber).flatMap((m) => m.oerReadings || []).filter((r) => !before.includes(r)));
+          const laterHave = new Set(ordered.filter((m) => m.moduleNumber > mod.moduleNumber).flatMap((m) => m.oerReadings || []).filter((r) => !(mod.oerReadings || []).includes(r)));
           const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy, laterHave);
           const after = picked.readings;
+          // A chapter title can look like a placeholder reading (it's in the book's chapter list); it isn't
+          // one when it's exactly what's suggested, or the suggestion would never go away.
+          const before = (mod.oerReadings || []).filter((r) => after.includes(r) || !isGenericReading(r));
           const keep = (list) => list.forEach((r) => { if (!finalUsedBy.has(r)) finalUsedBy.set(r, mod.moduleNumber); });
           // Readings this module repeats from an earlier one.
           const repeated = before.filter((r) => usedBy.has(r)).map((r) => ({ reading: r, moduleNumber: usedBy.get(r) }));
@@ -3524,11 +3550,15 @@
         });
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
         setSelectedProposals(null);
+
         const toRebuild = rebuild ? nextModules.filter((m) => byNum.has(m.moduleNumber) && byNum.get(m.moduleNumber).hasAssessments && (m.assessmentMode || "build") === "build") : [];
         if (toRebuild.length) {
           await runModuleBatch(toRebuild.map((m) => ({ mod: m, plan: m.assessmentPlan })), "Rebuilding assessments for the new readings");
         }
-        studio.setStatusBanner("Updated readings for " + chosen.length + " module" + (chosen.length === 1 ? "" : "s") + (toRebuild.length ? " and rebuilt " + toRebuild.length + " module" + (toRebuild.length === 1 ? "" : "s") + "' assessments." : "."));
+        const changedNums = chosen.map((p) => p.moduleNumber).sort((x, y) => x - y);
+        studio.setStatusBanner("Updated the readings for Module" + (changedNums.length === 1 ? " " : "s ") + changedNums.join(", ") +
+          (toRebuild.length ? " and rebuilt " + toRebuild.length + " module" + (toRebuild.length === 1 ? "" : "s") + "' assessments." : ".") +
+          (chosen.some((p) => !p.after.length) ? " Modules with no other matching section now have no reading; add one by hand if they need it." : ""));
       };
       const requestApplyReadings = (nums) => {
         const withAssess = readingProposals.filter((p) => nums.includes(p.moduleNumber) && p.hasAssessments);

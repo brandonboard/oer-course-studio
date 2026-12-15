@@ -220,13 +220,18 @@
     const src = (sources || []).find((s) => s.id === item.sourceId);
     // A chapter can carry its own web address and license (Pressbooks section licenses, OpenStax pages).
     const ch = src && item.contentChapterId ? (src.contentChapters || []).find((c) => c.id === item.contentChapterId) : null;
+    // A reading added before its book's chapters were known: find the chapter by title for its link.
+    const norm = (t) => stripSectionNumber(String(t || "").replace(/<[^>]+>/g, "")).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const byTitle = !ch && src && item.section ? (src.contentChapters || []).find((c) => c.link && norm(c.title) === norm(item.section)) : null;
+    const chapterLink = (ch && ch.link) || (byTitle && byTitle.link) || item.sectionUrl || "";
     return {
       ...item,
       title: (src && src.title) || item.title || "OER resource",
       author: (src && src.author) || item.author || "",
       license: (ch && ch.license) || (src && src.license) || item.license || "",
-      url: item.url || (src && src.url) || "",
-      sourceUrl: item.url || (ch && ch.link) || (src && src.url) || "",
+      // The reading's own page when it's known (a chapter or section), else the book.
+      url: item.url || chapterLink || (src && src.url) || "",
+      sourceUrl: item.url || chapterLink || (src && src.url) || "",
       bookUrl: (src && src.url) || "",
       hasContent: Boolean(src && src.contentId && item.contentChapterId),
       adapted: Boolean(item.edited && item.contentChapterId),
