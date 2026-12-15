@@ -30,7 +30,7 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 - `assets/oer-remix-core.js`: license parsing, compatibility checks, attributions, reader storage (shared by both pages).
 - `assets/oer-remix-publish.js`: EPUB/Word import, editing support, EPUB and website builders, backups (Remix & Publish only).
 
-AI features use a Google Gemini API key entered by the user and stored only in their browser.
+AI features are optional and use the user's own API key for the provider they choose (Google Gemini, Claude, OpenAI or OpenRouter; see `assets/ai-providers.js`). The key is stored only in their browser and sent only to that provider. Gemini has a free tier; the others are pay-as-you-go and billed separately from ChatGPT or Claude.ai subscriptions. OpenAI may refuse requests made directly from web pages; the settings dialog's Test key button shows whether it works, and OpenRouter can reach OpenAI models when it doesn't.
 
 License guidance in the app is general information based on Creative Commons license terms, not legal advice.
 
@@ -48,4 +48,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-17, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-18, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).

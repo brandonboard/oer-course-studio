@@ -15,8 +15,35 @@
     children
   }) {
     const [showApiModal, setShowApiModal] = useState(false);
+    const AI = window.AiProviders;
+    const [providerDraft, setProviderDraft] = useState(studio?.aiProvider || "gemini");
     const [apiKeyDraft, setApiKeyDraft] = useState(studio?.apiKey || "");
-    const [modelDraft, setModelDraft] = useState(studio?.model || "gemini-2.5-flash");
+    const [modelDraft, setModelDraft] = useState(studio?.aiModel || "");
+    const [testState, setTestState] = useState(null); // { busy } | { ok, text }
+    const openAiSettings = () => {
+      const p = studio?.aiProvider || AI.getProvider();
+      setProviderDraft(p);
+      setApiKeyDraft(AI.getKey(p));
+      setModelDraft(AI.getModel(p));
+      setTestState(null);
+      setShowApiModal(true);
+    };
+    const switchProviderDraft = (p) => {
+      setProviderDraft(p);
+      setApiKeyDraft(AI.getKey(p)); // each provider keeps its own saved key
+      setModelDraft(AI.getModel(p));
+      setTestState(null);
+    };
+    const runKeyTest = async () => {
+      setTestState({ busy: true });
+      try {
+        const used = await AI.testKey(providerDraft, apiKeyDraft, modelDraft);
+        setTestState({ ok: true, text: "It works. Answered by " + used + "." });
+      } catch (e) {
+        setTestState({ ok: false, text: e.message || String(e) });
+      }
+    };
+    const pInfo = AI.PROVIDERS[providerDraft] || AI.PROVIDERS.gemini;
 
     // The everyday workflow is three steps. Tools most faculty won't need sit
     // behind an "Advanced" toggle (remembered per browser).
@@ -85,7 +112,7 @@
 
     const handleSaveApiConfig = () => {
       if (studio && typeof studio.saveApiConfig === "function") {
-        studio.saveApiConfig(apiKeyDraft.trim(), modelDraft);
+        studio.saveApiConfig(providerDraft, apiKeyDraft.trim(), modelDraft.trim());
       }
       setShowApiModal(false);
     };
@@ -186,11 +213,8 @@
             "button",
             {
               type: "button",
-              onClick: () => {
-                setApiKeyDraft(studio?.apiKey || "");
-                setModelDraft(studio?.model || "gemini-2.5-flash");
-                setShowApiModal(true);
-              },
+              onClick: openAiSettings,
+              "data-ai-settings": "",
               className:
                 "px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 " +
                 (studio?.apiKey
@@ -200,7 +224,7 @@
             h("span", {
               className: "w-2 h-2 rounded-full " + (studio?.apiKey ? "bg-emerald-400" : "bg-amber-400")
             }),
-            h("span", null, studio?.apiKey ? "Gemini AI Ready" : "Configure AI Key")
+            h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
           ),
           activePage !== "export" && onSelectTab
             ? h(
@@ -270,7 +294,7 @@
         rightSidebar
       ),
 
-      // Gemini API Key Modal
+      // AI provider settings modal
       showApiModal
         ? h(
             "div",
@@ -286,7 +310,7 @@
               h(
                 "div",
                 { className: "flex items-center justify-between" },
-                h("h3", { className: "text-sm font-bold text-slate-900" }, "Gemini AI Assistant Settings (Optional)"),
+                h("h3", { className: "text-sm font-bold text-slate-900" }, "AI assistant settings (optional)"),
                 h(
                   "button",
                   {
@@ -300,34 +324,70 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "All core syllabus parsing, concept mapping, OER auditing, and LMS exports work 100% locally in your browser. Add a Google Gemini API key to enable AI-enriched outcome extraction and custom quiz generation."
+                "Everything works without AI. Adding a key lets the app draft outcomes, quiz questions, projects and course materials. Your key stays in this browser and is sent only to the provider you choose. Only titles, objectives and headings go into prompts, never the text of your OER books."
               ),
               h(
                 "div",
                 null,
-                h("label", { className: "block font-bold text-slate-700 mb-1" }, "Gemini API Key"),
+                h("label", { className: "block font-bold text-slate-700 mb-1", htmlFor: "ai-provider" }, "AI provider"),
+                h(
+                  "select",
+                  { id: "ai-provider", "data-ai-provider": "", value: providerDraft, onChange: (e) => switchProviderDraft(e.target.value), className: "w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white" },
+                  AI.ORDER.map((id) => h("option", { key: id, value: id }, AI.PROVIDERS[id].label))
+                ),
+                h("p", { className: "text-[11px] text-slate-500 mt-1" }, pInfo.note)
+              ),
+              h(
+                "div",
+                null,
+                h(
+                  "div",
+                  { className: "flex items-center justify-between mb-1" },
+                  h("label", { className: "font-bold text-slate-700", htmlFor: "ai-key" }, pInfo.short + " API key"),
+                  h("a", { href: pInfo.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "text-indigo-700 underline text-[11px]" }, "Get a key")
+                ),
                 h("input", {
+                  id: "ai-key",
+                  "data-ai-key": "",
                   type: "password",
+                  autoComplete: "off",
                   value: apiKeyDraft,
-                  onChange: (e) => setApiKeyDraft(e.target.value),
-                  placeholder: "AIzaSy...",
+                  onChange: (e) => { setApiKeyDraft(e.target.value); setTestState(null); },
+                  placeholder: pInfo.keyPlaceholder,
                   className: "w-full px-3 py-1.5 border border-slate-300 rounded-md"
                 })
               ),
               h(
                 "div",
                 null,
-                h("label", { className: "block font-bold text-slate-700 mb-1" }, "Model"),
+                h("label", { className: "block font-bold text-slate-700 mb-1", htmlFor: "ai-model" }, "Model (optional)"),
+                h("input", {
+                  id: "ai-model",
+                  "data-ai-model": "",
+                  value: modelDraft,
+                  onChange: (e) => { setModelDraft(e.target.value); setTestState(null); },
+                  placeholder: "Automatic",
+                  className: "w-full px-3 py-1.5 border border-slate-300 rounded-md"
+                }),
+                h("p", { className: "text-[11px] text-slate-500 mt-1" }, pInfo.modelHint)
+              ),
+              h(
+                "div",
+                { className: "flex items-start gap-2" },
                 h(
-                  "select",
+                  "button",
                   {
-                    value: modelDraft,
-                    onChange: (e) => setModelDraft(e.target.value),
-                    className: "w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
+                    type: "button",
+                    "data-ai-test": "",
+                    disabled: !apiKeyDraft.trim() || (testState && testState.busy),
+                    onClick: runKeyTest,
+                    className: "px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-50 shrink-0"
                   },
-                  h("option", { value: "gemini-2.5-flash" }, "gemini-2.5-flash (Recommended)"),
-                  h("option", { value: "gemini-2.5-pro" }, "gemini-2.5-pro")
-                )
+                  testState && testState.busy ? "Testing…" : "Test key"
+                ),
+                testState && !testState.busy
+                  ? h("p", { "data-ai-test-result": "", role: "status", className: "text-[11px] leading-snug " + (testState.ok ? "text-emerald-700" : "text-red-700") }, testState.text)
+                  : null
               ),
               h(
                 "div",
