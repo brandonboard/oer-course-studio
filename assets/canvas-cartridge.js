@@ -285,6 +285,135 @@
         '<p style="margin:8px 0 2px">' + x(back) + "</p></details>"
       ).join("");
   }
+  // A traditional flashcard deck as a self-contained HTML file (Canvas pages strip scripts, but files keep
+  // them): flip, previous/next, shuffle, and "Got it" / "Review again" piles. Keyboard: Space or Enter flips,
+  // arrows move. Respects reduced motion.
+  function flashcardsDeckHtml(item) {
+    const cards = (item.cards || []).map(([f, b]) => ({ f: String(f || ""), b: String(b || "") }));
+    const data = JSON.stringify(cards).replace(/</g, "\\u003c");
+    return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${x(item.title || "Flashcards")}</title>
+<style>
+  :root { --ink:#0f172a; --muted:#475569; --accent:#4f46e5; --ok:#047857; --again:#b45309; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f8fafc; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; font-size:14px; color:var(--muted); }
+  .scene { perspective: 1200px; }
+  .card { position:relative; width:100%; min-height:240px; border:0; padding:0; background:none; cursor:pointer; transform-style:preserve-3d; transition: transform .45s ease; display:block; }
+  .card.flipped { transform: rotateY(180deg); }
+  .face { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; border-radius:16px; backface-visibility:hidden; box-shadow:0 4px 14px rgba(15,23,42,.12); text-align:center; }
+  .front { background:#fff; border:2px solid #c7d2fe; font-size:clamp(20px, 4vw, 28px); font-weight:700; }
+  .back { background:#eef2ff; border:2px solid var(--accent); transform: rotateY(180deg); font-size:clamp(16px, 3vw, 20px); line-height:1.45; }
+  .hint { position:absolute; bottom:10px; font-size:12px; font-weight:400; color:var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:14px; }
+  button.btn { font:inherit; font-size:15px; padding:9px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:var(--ink); cursor:pointer; min-width:44px; }
+  button.btn:hover { background:#f1f5f9; }
+  button.btn.ok { border-color:var(--ok); color:var(--ok); font-weight:700; }
+  button.btn.again { border-color:var(--again); color:var(--again); font-weight:700; }
+  button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .done { text-align:center; padding:28px; background:#fff; border-radius:16px; border:2px solid #c7d2fe; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  @media (prefers-reduced-motion: reduce) { .card { transition:none; } }
+</style></head>
+<body><main>
+  <div class="top"><span id="pos"></span><span id="piles"></span></div>
+  <div id="deck">
+    <div class="scene"><button class="card" id="card" aria-describedby="hint">
+      <span class="face front" id="front"></span>
+      <span class="face back" id="back"></span>
+    </button></div>
+    <p class="sr" id="hint">Press Space or Enter to flip. Left and right arrows move between cards.</p>
+    <div class="row">
+      <button class="btn" id="prev" aria-label="Previous card">&larr; Previous</button>
+      <button class="btn" id="flip">Flip</button>
+      <button class="btn" id="next" aria-label="Next card">Next &rarr;</button>
+    </div>
+    <div class="row">
+      <button class="btn again" id="again">Review again</button>
+      <button class="btn ok" id="got">Got it</button>
+      <button class="btn" id="shuffle">Shuffle</button>
+    </div>
+  </div>
+  <div id="end" class="done" hidden></div>
+  <p class="sr" aria-live="polite" id="live"></p>
+</main>
+<script>
+(function () {
+  var all = ${data};
+  var order = all.map(function (_, i) { return i; });
+  var i = 0, flipped = false, got = {}, again = {};
+  var $ = function (id) { return document.getElementById(id); };
+  function say(t) { $("live").textContent = t; }
+  function show() {
+    if (!order.length) return finish();
+    var c = all[order[i]];
+    flipped = false;
+    $("card").classList.remove("flipped");
+    $("front").innerHTML = "";
+    $("front").appendChild(document.createTextNode(c.f));
+    var h = document.createElement("span"); h.className = "hint"; h.textContent = "Click to see the answer"; $("front").appendChild(h);
+    $("back").textContent = c.b;
+    $("back").setAttribute("aria-hidden", "true");
+    $("front").removeAttribute("aria-hidden");
+    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + c.f + ". Not flipped.");
+    $("pos").textContent = "Card " + (i + 1) + " of " + order.length;
+    $("piles").textContent = Object.keys(got).length + " got it · " + Object.keys(again).length + " to review";
+    $("prev").disabled = i === 0;
+  }
+  function flip() {
+    var c = all[order[i]];
+    flipped = !flipped;
+    $("card").classList.toggle("flipped", flipped);
+    $("back").setAttribute("aria-hidden", flipped ? "false" : "true");
+    $("front").setAttribute("aria-hidden", flipped ? "true" : "false");
+    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + (flipped ? c.b : c.f) + (flipped ? ". Showing the answer." : ". Not flipped."));
+    say(flipped ? c.b : c.f);
+  }
+  function go(d) { var n = i + d; if (n < 0) return; if (n >= order.length) return finish(); i = n; show(); }
+  function mark(pile) {
+    var k = order[i];
+    if (pile === "got") { got[k] = 1; delete again[k]; } else { again[k] = 1; delete got[k]; }
+    go(1);
+  }
+  function finish() {
+    $("deck").hidden = true;
+    var miss = Object.keys(again).map(Number);
+    var end = $("end"); end.hidden = false; end.innerHTML = "";
+    var h = document.createElement("h2"); h.textContent = "Round done"; end.appendChild(h);
+    var p = document.createElement("p"); p.textContent = Object.keys(got).length + " of " + all.length + " marked “Got it”."; end.appendChild(p);
+    var row = document.createElement("div"); row.className = "row";
+    if (miss.length) {
+      var b1 = document.createElement("button"); b1.className = "btn again"; b1.textContent = "Review the " + miss.length + (miss.length === 1 ? " card" : " cards") + " marked \u201cReview again\u201d";
+      b1.onclick = function () { order = miss; again = {}; restart(); }; row.appendChild(b1);
+    }
+    var b2 = document.createElement("button"); b2.className = "btn"; b2.textContent = "Start over with all cards";
+    b2.onclick = function () { order = all.map(function (_, j) { return j; }); got = {}; again = {}; restart(); }; row.appendChild(b2);
+    end.appendChild(row);
+    say("Round done. " + Object.keys(got).length + " of " + all.length + " marked got it.");
+    (miss.length ? row.firstChild : b2).focus();
+  }
+  function restart() { i = 0; $("end").hidden = true; $("deck").hidden = false; show(); $("card").focus(); }
+  function shuffle() {
+    for (var j = order.length - 1; j > 0; j--) { var r = Math.floor(Math.random() * (j + 1)); var t = order[j]; order[j] = order[r]; order[r] = t; }
+    i = 0; show(); say("Shuffled.");
+  }
+  $("card").onclick = flip; $("flip").onclick = flip;
+  $("prev").onclick = function () { go(-1); }; $("next").onclick = function () { go(1); };
+  $("got").onclick = function () { mark("got"); }; $("again").onclick = function () { mark("again"); };
+  $("shuffle").onclick = shuffle;
+  document.addEventListener("keydown", function (e) {
+    if (e.target && e.target.tagName === "BUTTON" && e.target.id !== "card" && (e.key === " " || e.key === "Enter")) return;
+    if (e.key === "ArrowRight") { go(1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { go(-1); e.preventDefault(); }
+  });
+  show();
+})();
+</script>
+</body></html>`;
+  }
+
   // Practice problems as quiz questions. Problems with a checkable answer get right/wrong feedback;
   // others are open responses that show the worked solution after submitting.
   function practiceQuestions(problems) {
@@ -336,6 +465,6 @@
   global.CanvasCartridge = {
     createPackage, pageHtml, qtiXml, quizFiles, moduleMetaXml, slugify,
     pageLink, quizLink, assignmentLink, discussionLink, fileLink,
-    flashcardsPageBody, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
+    flashcardsPageBody, flashcardsDeckHtml, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
   };
 })(window);
