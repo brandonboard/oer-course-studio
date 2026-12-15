@@ -32,6 +32,8 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 
 AI features are optional and use the user's own API key for the provider they choose (Google Gemini, Claude, OpenAI or OpenRouter; see `assets/ai-providers.js`). The key is stored only in their browser and sent only to that provider. Gemini has a free tier; the others are pay-as-you-go and billed separately from ChatGPT or Claude.ai subscriptions. OpenAI may refuse requests made directly from web pages; the settings dialog's Test key button shows whether it works, and OpenRouter can reach OpenAI models when it doesn't.
 
+What AI prompts contain: course code, title and description; outcomes and module titles; the syllabus text when a syllabus is imported with AI on (first 9,000 characters); instructor notes; and, for assigned readings, the book and section titles, headings, learning objectives and key terms. Prompts never include the body text of OER books. The OER coverage check is local term matching against section data and doesn't call AI.
+
 License guidance in the app is general information based on Creative Commons license terms, not legal advice.
 
 ## Bundled data
@@ -48,4 +50,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-19, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-20, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
