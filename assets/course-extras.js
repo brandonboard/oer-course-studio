@@ -1,0 +1,289 @@
+// Multi-week projects and course materials (ancillaries) for OER Course Studio.
+//
+// Generated materials are built from the book's own section data (titles,
+// learning objectives, headings, key terms, glossary) so they stay tied to the
+// assigned reading. With an AI key, the page asks AI to expand them; only
+// objectives, headings and key terms are sent, never the book text.
+(function (global) {
+  "use strict";
+
+  const uid = (p) => p + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // ---- Multi-week projects ---------------------------------------------------------
+
+  // App assumptions for student time per milestone (editable in the app).
+  const MILESTONE_DEFAULTS = {
+    proposal: { title: "Proposal", deliverable: "A short proposal: topic, question and plan (about 1 page).", minutes: 60 },
+    draft: { title: "Draft", deliverable: "A full working draft for feedback.", minutes: 180 },
+    review: { title: "Peer review", deliverable: "Written feedback on two classmates' drafts.", minutes: 60 },
+    final: { title: "Final submission", deliverable: "The finished project, revised from feedback.", minutes: 240 }
+  };
+
+  function defaultMilestones(start, due) {
+    const s = Math.min(start, due), d = Math.max(start, due);
+    const span = d - s + 1;
+    const pick = (key, module) => ({ id: uid("ms"), module, ...MILESTONE_DEFAULTS[key] });
+    if (span <= 1) return [pick("final", d)];
+    if (span === 2) return [pick("proposal", s), pick("final", d)];
+    if (span === 3) return [pick("proposal", s), pick("draft", s + 1), pick("final", d)];
+    return [pick("proposal", s), pick("draft", s + Math.floor((span - 1) / 2)), pick("review", d - 1), pick("final", d)];
+  }
+
+  function draftRubric(outcomes) {
+    const rows = (outcomes || []).slice(0, 5).map((o) => ({
+      id: uid("rb"),
+      criterion: o.label,
+      description: "Demonstrates: " + (o.description || o.label),
+      points: 20
+    }));
+    rows.push({ id: uid("rb"), criterion: "Use of course readings", description: "Accurately draws on and cites the assigned OER readings.", points: 15 });
+    rows.push({ id: uid("rb"), criterion: "Clarity and organization", description: "Clear structure, purpose and audience; few errors.", points: 15 });
+    return rows;
+  }
+
+  function newProject({ title, outcomes, start, due }) {
+    return {
+      id: uid("proj"),
+      title: title || "Course project",
+      description: "",
+      outcomeIds: (outcomes || []).map((o) => o.id),
+      startModule: start,
+      dueModule: due,
+      milestones: defaultMilestones(start, due),
+      rubric: draftRubric(outcomes),
+      template: true
+    };
+  }
+
+  // Milestones that fall in a module, with their project.
+  function milestonesForModule(projects, moduleNumber) {
+    const out = [];
+    (projects || []).forEach((p) => (p.milestones || []).forEach((m) => {
+      if (Number(m.module) === Number(moduleNumber)) out.push({ project: p, milestone: m });
+    }));
+    return out;
+  }
+
+  // ---- Course materials (ancillaries) -------------------------------------------------
+
+  const MATERIAL_TYPES = [
+    { id: "slides", label: "Lecture slides", generate: true },
+    { id: "notes", label: "Lecture notes", generate: true },
+    { id: "study_guide", label: "Study guide", generate: true },
+    { id: "flashcards", label: "Flashcards", generate: true },
+    { id: "practice", label: "Practice problems", generate: true, needsAi: true },
+    { id: "answer_key", label: "Answer key", instructorOnly: true },
+    { id: "video", label: "Video" },
+    { id: "homework", label: "Online homework" },
+    { id: "test_bank", label: "Test bank", instructorOnly: true },
+    { id: "instructor_guide", label: "Instructor guide", instructorOnly: true },
+    { id: "other", label: "Other" }
+  ];
+  const typeInfo = (id) => MATERIAL_TYPES.find((t) => t.id === id) || MATERIAL_TYPES[MATERIAL_TYPES.length - 1];
+
+  // Places to look. These are searches or index pages; nothing is claimed to exist.
+  function findSuggestions({ topic, openStaxSlugs }) {
+    const q = encodeURIComponent(String(topic || "").slice(0, 80));
+    const out = [];
+    (openStaxSlugs || []).forEach((slug) => out.push({
+      label: "OpenStax instructor resources (slides, test bank, answer guide; some need an instructor account)",
+      url: "https://openstax.org/details/books/" + slug
+    }));
+    out.push({ label: "OER Commons search", url: "https://oercommons.org/search?f.search=" + q });
+    out.push({ label: "LibreTexts ADAPT (open homework)", url: "https://adapt.libretexts.org" });
+    out.push({ label: "MyOpenMath (open math homework)", url: "https://www.myopenmath.com" });
+    out.push({ label: "Khan Academy search (videos)", url: "https://www.khanacademy.org/search?page_search_query=" + q });
+    return out;
+  }
+
+  // sections: from OerCoverage.sectionsForLabels (number, title, url, objectives, headings, terms, glossary, bookTitle, book)
+  function attributionFor(sections) {
+    const books = new Map();
+    sections.forEach((s) => {
+      const lic = s.book && s.book.license ? s.book.license : "";
+      books.set(s.bookTitle, lic);
+    });
+    return Array.from(books.entries()).map(([title, lic]) =>
+      "Adapted from " + title + (lic ? ", licensed " + lic : "") + ". Content outline drawn from the book's section titles, objectives and key terms."
+    );
+  }
+
+  function slideOutline(mod, sections, outcomes) {
+    const slides = [];
+    slides.push({ title: "Module " + mod.moduleNumber + ": " + mod.title, bullets: sections.map((s) => "Reading: " + s.bookTitle + " " + s.number + " " + s.title), notes: "" });
+    const objectives = sections.flatMap((s) => s.objectives || []);
+    const goals = objectives.length ? objectives : (outcomes || []).map((o) => o.description || o.label);
+    if (goals.length) slides.push({ title: "By the end of this module, you will be able to", bullets: goals.slice(0, 6), notes: "" });
+    sections.forEach((s) => {
+      const heads = (s.headings || []).filter(Boolean);
+      slides.push({
+        title: s.number + " " + s.title,
+        bullets: heads.length ? heads.slice(0, 6) : (s.objectives || []).slice(0, 5),
+        notes: "Section headings from the reading. Add your examples and explanations." + (s.url ? " Reading: " + s.url : "")
+      });
+      const gl = (s.glossary || []).slice(0, 6);
+      if (gl.length) slides.push({ title: "Key terms: " + s.title, bullets: gl.map(([t, d]) => t + ": " + d), notes: "Definitions from the book's glossary." });
+      else if ((s.terms || []).length) slides.push({ title: "Key terms: " + s.title, bullets: s.terms.slice(0, 8), notes: "" });
+    });
+    const allGloss = sections.flatMap((s) => (s.glossary || []).map((g) => g));
+    if (allGloss.length >= 4) {
+      const [term, def] = allGloss[0];
+      const options = [term, ...allGloss.slice(1, 4).map((g) => g[0])].sort();
+      slides.push({ title: "Check your understanding", bullets: ["Which term matches: “" + def + "”?", ...options.map((o, i) => String.fromCharCode(65 + i) + ". " + o)], notes: "Answer: " + term });
+    }
+    if (goals.length) slides.push({ title: "Before next class", bullets: goals.slice(0, 4).map((g) => "Can you " + g.charAt(0).toLowerCase() + g.slice(1).replace(/\.$/, "") + "?"), notes: "" });
+    slides.push({ title: "Attribution", bullets: attributionFor(sections), notes: "" });
+    return slides;
+  }
+
+  function notesHtml(mod, sections, outcomes, kind) {
+    const parts = [];
+    const study = kind === "study_guide";
+    parts.push("<h1>" + esc((study ? "Study guide" : "Lecture notes") + " — Module " + mod.moduleNumber + ": " + mod.title) + "</h1>");
+    const goals = sections.flatMap((s) => s.objectives || []);
+    if (goals.length || (outcomes || []).length) {
+      parts.push("<h2>" + (study ? "Check yourself: can you…" : "Learning objectives") + "</h2><ul>" +
+        (goals.length ? goals : outcomes.map((o) => o.description || o.label)).map((g) => "<li>" + esc(study ? g.charAt(0).toLowerCase() + g.slice(1).replace(/\.$/, "") + "?" : g) + "</li>").join("") + "</ul>");
+    }
+    sections.forEach((s) => {
+      parts.push("<h2>" + esc(s.number + " " + s.title) + "</h2>");
+      if (s.url) parts.push("<p>Reading: <a href='" + esc(s.url) + "'>" + esc(s.bookTitle + " " + s.number + " " + s.title) + "</a></p>");
+      if ((s.headings || []).length) parts.push("<h3>" + (study ? "Main ideas to review" : "Outline") + "</h3><ul>" + s.headings.slice(0, 10).map((h) => "<li>" + esc(h) + "</li>").join("") + "</ul>");
+      const gl = s.glossary || [];
+      if (gl.length) parts.push("<h3>Key terms</h3><dl>" + gl.map(([t, d]) => "<dt><strong>" + esc(t) + "</strong></dt><dd>" + esc(d) + "</dd>").join("") + "</dl>");
+      else if ((s.terms || []).length) parts.push("<h3>Key terms</h3><p>" + esc(s.terms.slice(0, 15).join(", ")) + "</p>");
+      if (study && s.url) parts.push("<p><strong>Practice:</strong> work the exercises at the end of <a href='" + esc(s.url) + "'>section " + esc(s.number) + "</a>.</p>");
+      if (!study) parts.push("<p><em>[Add your explanations, worked examples and discussion questions here.]</em></p>");
+    });
+    parts.push("<p style='font-size:0.85em;color:#555'>" + attributionFor(sections).map(esc).join("<br>") + "</p>");
+    return parts.join("\n");
+  }
+
+  function flashcards(sections) {
+    const seen = new Set();
+    const cards = [];
+    sections.forEach((s) => (s.glossary || []).forEach(([t, d]) => {
+      if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); cards.push([t, d]); }
+    }));
+    return cards;
+  }
+
+  // Builds a material without AI. Returns null when the book has nothing to build from.
+  function generateMaterial(kind, mod, sections, outcomes) {
+    const base = { id: uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "" };
+    if (kind === "slides") {
+      const slides = slideOutline(mod, sections, outcomes);
+      return { ...base, title: "Slides: Module " + mod.moduleNumber, slides };
+    }
+    if (kind === "notes" || kind === "study_guide") {
+      if (!sections.length && !(outcomes || []).length) return null;
+      return { ...base, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: notesHtml(mod, sections, outcomes, kind) };
+    }
+    if (kind === "flashcards") {
+      const cards = flashcards(sections);
+      if (!cards.length) return null;
+      return { ...base, title: "Flashcards: Module " + mod.moduleNumber + " (" + cards.length + " terms)", cards };
+    }
+    return null;
+  }
+
+  // Prompt for AI expansion. Only titles, objectives, headings and key terms are sent.
+  function aiPrompt(kind, mod, sections, outcomes, course) {
+    const ctx =
+      "Course: " + course + "\nModule " + mod.moduleNumber + ": " + mod.title + "\n" +
+      "Outcomes: " + (outcomes || []).map((o) => o.description || o.label).join(" | ") + "\n" +
+      sections.map((s) => "Reading " + s.bookTitle + " " + s.number + " " + s.title +
+        (s.objectives?.length ? "\n  Objectives: " + s.objectives.join(" | ") : "") +
+        (s.headings?.length ? "\n  Headings: " + s.headings.slice(0, 10).join(" | ") : "") +
+        (s.terms?.length ? "\n  Key terms: " + s.terms.slice(0, 20).join(", ") : "")).join("\n") +
+      "\nStay within what this reading covers.\n";
+    if (kind === "slides") return ctx + 'Write a lecture slide deck (10-16 slides). Return JSON {"slides":[{"title":"...","bullets":["..."],"notes":"speaker notes"}]}. Max 6 short bullets per slide.';
+    if (kind === "notes") return ctx + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "practice") return ctx + 'Write 8 practice problems of increasing difficulty with full worked solutions. Return JSON {"problems":[{"problem":"...","solution":"..."}]}.';
+    return null;
+  }
+
+  function practiceHtml(problems, withSolutions) {
+    return "<ol>" + problems.map((p) => "<li><p>" + esc(p.problem) + "</p>" + (withSolutions ? "<p><strong>Solution:</strong> " + esc(p.solution) + "</p>" : "") + "</li>").join("") + "</ol>";
+  }
+
+  // Sanitizes AI-written HTML to a small set of tags.
+  function cleanHtml(html) {
+    const doc = new DOMParser().parseFromString("<body>" + String(html || "") + "</body>", "text/html");
+    const allowed = new Set(["H2", "H3", "P", "UL", "OL", "LI", "STRONG", "EM", "DL", "DT", "DD", "BR"]);
+    const walk = (el) => {
+      [...el.children].forEach((c) => {
+        walk(c);
+        if (!allowed.has(c.tagName)) c.replaceWith(...c.childNodes);
+        else [...c.attributes].forEach((a) => c.removeAttribute(a.name));
+      });
+    };
+    walk(doc.body);
+    return doc.body.innerHTML;
+  }
+
+  // ---- Downloads -------------------------------------------------------------------------
+
+  function loadPptx() {
+    if (global.PptxGenJS) return Promise.resolve(global.PptxGenJS);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+      s.onload = () => (global.PptxGenJS ? resolve(global.PptxGenJS) : reject(new Error("PowerPoint library didn't load")));
+      s.onerror = () => reject(new Error("Couldn't load the PowerPoint library"));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function slidesToPptxBlob(item) {
+    const Pptx = await loadPptx();
+    const pptx = new Pptx();
+    pptx.layout = "LAYOUT_WIDE";
+    (item.slides || []).forEach((sl, i) => {
+      const slide = pptx.addSlide();
+      slide.background = { color: "FFFFFF" };
+      slide.addText(sl.title || "", { x: 0.6, y: 0.4, w: 12.1, h: 1.0, fontSize: i === 0 ? 34 : 28, bold: true, color: "1E1B4B", fontFace: "Calibri" });
+      const bullets = (sl.bullets || []).filter(Boolean);
+      if (bullets.length) {
+        slide.addText(bullets.map((b) => ({ text: b, options: { bullet: true, breakLine: true } })), {
+          x: 0.8, y: 1.6, w: 11.8, h: 5.3, fontSize: bullets.length > 5 ? 18 : 22, color: "1F2937", fontFace: "Calibri", valign: "top", paraSpaceAfter: 6
+        });
+      }
+      if (sl.notes) slide.addNotes(sl.notes);
+    });
+    return pptx.write({ outputType: "blob" });
+  }
+
+  function pageHtml(title, body) {
+    return "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + esc(title) +
+      "</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}dt{margin-top:.5rem}</style></head><body>" +
+      body + "</body></html>";
+  }
+
+  function flashcardsCsv(cards) {
+    const q = (t) => '"' + String(t).replace(/"/g, '""') + '"';
+    return cards.map(([t, d]) => q(t) + "," + q(d)).join("\n");
+  }
+
+  function flashcardsHtml(item) {
+    return "<h1>" + esc(item.title) + "</h1><table border='1' cellpadding='6' style='border-collapse:collapse'>" +
+      (item.cards || []).map(([t, d]) => "<tr><th style='text-align:left;vertical-align:top'>" + esc(t) + "</th><td>" + esc(d) + "</td></tr>").join("") + "</table>";
+  }
+
+  // Student-facing HTML for a material (for the module page / LMS export).
+  function materialBodyHtml(item) {
+    if (item.html) return item.html;
+    if (item.cards) return flashcardsHtml(item);
+    if (item.problems) return "<h1>" + esc(item.title) + "</h1>" + practiceHtml(item.problems, false);
+    if (item.slides) return "<h1>" + esc(item.title) + "</h1>" + item.slides.map((s) => "<h2>" + esc(s.title) + "</h2><ul>" + (s.bullets || []).map((b) => "<li>" + esc(b) + "</li>").join("") + "</ul>").join("");
+    return "";
+  }
+
+  global.CourseExtras = {
+    uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
+    MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
+    slidesToPptxBlob, pageHtml, flashcardsCsv, flashcardsHtml, materialBodyHtml
+  };
+})(window);
