@@ -3461,9 +3461,9 @@
         const ordered = modules.slice().sort((a, b) => a.moduleNumber - b.moduleNumber);
         const out = ordered.map((mod) => {
           const usedBy = new Map(finalUsedBy);
-          // Readings later modules already use, except ones this module already has (it keeps those).
-          const laterHave = new Set(ordered.filter((m) => m.moduleNumber > mod.moduleNumber).flatMap((m) => m.oerReadings || []).filter((r) => !(mod.oerReadings || []).includes(r)));
-          const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy, laterHave);
+          // Depends only on this module's matches and what earlier modules end up with, so once applied,
+          // the same suggestions come out again and the list is empty (no second round).
+          const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy);
           const after = picked.readings;
           // A chapter title can look like a placeholder reading (it's in the book's chapter list); it isn't
           // one when it's exactly what's suggested, or the suggestion would never go away.
