@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-01"></script>
-  <script src="assets/ai-providers.js?v=2027-01-01"></script>
-  <script src="assets/studio-store.js?v=2027-01-01"></script>
-  <script src="assets/studio-shell.js?v=2027-01-01"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-01"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-01"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-01"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-01"></script>
-  <script src="assets/openstax-content.js?v=2027-01-01"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-01"></script>
-  <script src="assets/slide-design.js?v=2027-01-01"></script>
-  <script src="assets/course-extras.js?v=2027-01-01"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-01"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-02"></script>
+  <script src="assets/ai-providers.js?v=2027-01-02"></script>
+  <script src="assets/studio-store.js?v=2027-01-02"></script>
+  <script src="assets/studio-shell.js?v=2027-01-02"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-02"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-02"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-02"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-02"></script>
+  <script src="assets/openstax-content.js?v=2027-01-02"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-02"></script>
+  <script src="assets/slide-design.js?v=2027-01-02"></script>
+  <script src="assets/course-extras.js?v=2027-01-02"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-02"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -4029,14 +4029,18 @@
         if (mappedNodes.length) {
           lines.push("<h2>Learning outcomes</h2><ul>" + mappedNodes.map((n) => "<li>" + escapeXml(n.description || n.label) + "</li>").join("") + "</ul>");
         }
-        const todo = [];
         const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || (mod.oerReadings || []).length;
-        todo.push("<li>Read: " + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>");
-        (L.materials || []).forEach((x) => todo.push("<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>"));
-        if (L.checkIn) todo.push("<li>Check your understanding: " + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + " (ungraded)</li>");
+        const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
+        const learn = ["<li>" + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>",
+          ...(L.materials || []).filter((x) => x.cat === "learn").map(li)];
+        const practice = [...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding</li>"] : []),
+          ...(L.materials || []).filter((x) => x.cat !== "learn").map(li)];
+        const graded = (L.graded || []).map((x) => "<li>" + a(x.link, x.title) + "</li>");
         const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
-        (L.graded || []).forEach((x) => todo.push("<li>" + a(x.link, x.title) + "</li>"));
-        lines.push("<h2>This module</h2><ol>" + todo.join("") + "</ol>");
+        lines.push("<h2>This module</h2>");
+        lines.push("<h3>Learn</h3><ul>" + learn.join("") + "</ul>");
+        if (practice.length) lines.push("<h3>Practice (optional, ungraded)</h3><ul>" + practice.join("") + "</ul>");
+        if (graded.length) lines.push("<h3>Graded work</h3><ul>" + graded.join("") + "</ul>");
         if (!L.checkIn && mod.formativeCheck) lines.push("<h2>Check your understanding</h2><p>" + escapeXml(mod.formativeCheck) + "</p>");
         if (msThisWeek.length && !(L.graded || []).length) {
           lines.push("<h2>Project work this module</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
@@ -4421,37 +4425,46 @@
             const links = { readings: readingPage[n].link, materials: [], graded: [] };
 
             // Materials as their own Canvas items (instructor-only ones stay out of the course).
+            // Materials sort into "Learn" (lecture-style) and "Practice" (optional self-study).
+            const LEARN_TYPES = new Set(["slides", "notes", "video"]);
             const matItems = [];
             for (const item of (m.materials || []).filter((x) => !x.instructorOnly)) {
               const title = item.title || CE.typeInfo(item.type).label;
+              const cat = LEARN_TYPES.has(item.type) ? "learn" : "practice";
               const minutes = parseFloat(item.minutes) > 0 ? " (about " + item.minutes + " min)" : "";
               if (item.source === "generated" && item.problems) {
                 const qs = CC.practiceQuestions(item.problems);
                 if (qs.some((q) => q.type === "essay")) oldPractice += 1;
                 const q = pkg.quiz({ id: "quiz_prac_" + item.id, title, practice: true, published: true, questions: qs,
                   description: "<p>Ungraded practice. Take it as many times as you like; each answer shows whether it's right, with a worked solution.</p>" });
-                matItems.push({ id: "item_" + item.id, type: "Quizzes::Quiz", title, ref: q.id });
-                links.materials.push({ title, link: q.link, minutes });
+                matItems.push({ cat, id: "item_" + item.id, type: "Quizzes::Quiz", title, ref: q.id });
+                links.materials.push({ cat, title, link: q.link, minutes });
               } else if (item.source === "generated" && item.cards) {
-                const pg = pkg.page("page_" + item.id, title, CC.flashcardsPageBody(item));
-                matItems.push({ id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
-                links.materials.push({ title, link: pg.link, minutes });
+                // A flip-card deck (a file, so its script runs) shown in the page, with the list as a fallback.
+                const deck = pkg.file("deck_" + item.id, "flashcards/" + CC.slugify(title) + ".html", CC.flashcardsDeckHtml(item));
+                const pg = pkg.page("page_" + item.id, title,
+                  "<p>Flip through the cards: try to answer, then click the card to check. Mark each one &ldquo;Got it&rdquo; or &ldquo;Review again&rdquo;.</p>" +
+                  "<p><iframe src='" + deck.link + "' title='" + escapeXml(title) + "' width='100%' height='480' style='border:0;max-width:680px'></iframe></p>" +
+                  "<p><a href='" + deck.link + "' target='_blank' rel='noopener'>Open the flashcards in a new tab</a></p>" +
+                  "<details><summary>All cards as a list</summary>" + CC.flashcardsPageBody(item) + "</details>");
+                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
+                links.materials.push({ cat, title, link: pg.link, minutes });
               } else if (item.source === "generated" && item.slides) {
                 try {
                   const blob = await CE.slidesToPptxBlob(item, item.theme || slideStyle, deckMetaFor(m));
                   const f = pkg.file("file_" + item.id, "slides/" + CC.slugify(title) + ".pptx", blob);
-                  matItems.push({ id: "item_" + item.id, type: "Attachment", title, ref: f.id });
-                  links.materials.push({ title, link: f.link, minutes });
+                  matItems.push({ cat, id: "item_" + item.id, type: "Attachment", title, ref: f.id });
+                  links.materials.push({ cat, title, link: f.link, minutes });
                 } catch (err) { slideFailures += 1; console.warn(err); }
               } else if (item.source === "generated") {
                 const body = htmlBody(CE.materialBodyHtml(item));
                 if (!body) continue;
                 const pg = pkg.page("page_" + item.id, title, body);
-                matItems.push({ id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
-                links.materials.push({ title, link: pg.link, minutes });
+                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
+                links.materials.push({ cat, title, link: pg.link, minutes });
               } else if (item.url) {
-                matItems.push({ id: "item_" + item.id, type: "ExternalUrl", title, url: item.url, newTab: true });
-                links.materials.push({ title, link: item.url, minutes, external: true });
+                matItems.push({ cat, id: "item_" + item.id, type: "ExternalUrl", title, url: item.url, newTab: true });
+                links.materials.push({ cat, title, link: item.url, minutes, external: true });
               }
             }
 
@@ -4481,12 +4494,26 @@
             if (checkIn) links.checkIn = checkIn.link;
 
             const overview = pkg.page("page_mod_" + n, label + " Overview", buildCanvasOverviewBody(m, links), { urlName: "module-" + n + "-overview" });
+            // Overview, then three labeled groups with their items indented: Learn, Practice, Graded work.
             cm.items.push({ id: "item_mod_" + n + "_page", type: "WikiPage", title: "Module " + n + " Overview", ref: overview.id });
-            cm.items.push({ id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id });
-            cm.items.push(...matItems);
-            if (checkIn) cm.items.push({ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id });
-            g.forEach((x) => cm.items.push({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id }));
-            if (modQuiz) cm.items.push({ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id });
+            const strip = ({ cat, ...it }) => ({ ...it, indent: 1 });
+            const section = (key, label, list) => {
+              if (!list.length) return;
+              cm.items.push({ id: "item_hdr_" + n + "_" + key, type: "ContextModuleSubHeader", title: label });
+              list.forEach((it) => cm.items.push(strip(it)));
+            };
+            section("learn", "Learn", [
+              { id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id },
+              ...matItems.filter((it) => it.cat === "learn")
+            ]);
+            section("practice", "Practice (optional, ungraded)", [
+              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []),
+              ...matItems.filter((it) => it.cat !== "learn")
+            ]);
+            section("graded", "Graded work", [
+              ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
+              ...(modQuiz ? [{ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id }] : [])
+            ]);
             canvasModules.push(cm);
           }
           if (checkInsFromBook.length) notes.push("Check-ins for Module" + (checkInsFromBook.length === 1 ? " " : "s ") + checkInsFromBook.join(", ") + " were built from the book's key terms because those modules were built before check-ins existed; rebuild them to have check-ins written with their assessments.");
