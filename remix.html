@@ -12,10 +12,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-31"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-01"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2026-12-31"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-31"></script>
+  <script src="assets/openstax-content.js?v=2027-01-01"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-01"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -312,7 +312,8 @@
       // ---------- Reader items ----------
       const getItems = (modNum) => remix.remixPlan[modNum] || [];
       const setItems = (modNum, items) => setRemix((r) => ({ ...r, remixPlan: { ...r.remixPlan, [modNum]: items } }));
-      const resolved = (modNum) => getItems(modNum).map((i) => C.resolveRemixItem(i, allSources));
+      const resolved = (modNum) => getItems(modNum).map((i) =>
+        C.resolveRemixItem(i && i.type === "oer" && !i.sectionUrl && i.section ? { ...i, sectionUrl: sectionUrlFor(i.sourceId, i.section) } : i, allSources));
       const findSource = (id) => allSources.find((s) => s.id === id);
 
       const matchChapter = (src, section) => {
@@ -323,10 +324,23 @@
           list.find((c) => c.title.toLowerCase().includes(s) || s.includes(c.title.toLowerCase()));
         return hit ? hit.id : "";
       };
+      // The section's own web address, from the coverage results (keyword matches and AI review).
+      const sectionUrlFor = (sourceId, section) => {
+        const label = String(section || "").trim();
+        if (!label) return "";
+        let url = "";
+        Object.values(snapshot?.aiAuditMap || {}).concat(Object.values(nodeAudit || {})).forEach((a) => {
+          (a?.matches || []).forEach((m) => { if (!url && m.sourceId === sourceId && m.url && (m.sectionLabel === label || m.section?.label === label)) url = m.url; });
+          ((a?.aiReview && a.aiReview.perSource) || []).filter((p) => p.sourceId === sourceId).forEach((p) => (p.sections || []).forEach((sec) => { if (!url && sec.label === label && sec.url) url = sec.url; }));
+        });
+        const src = findSource(sourceId);
+        return url && src && url !== src.url ? url : "";
+      };
       const newOerItem = (src, section = "") => {
         const contentChapterId = matchChapter(src, section);
+        const sectionUrl = sectionUrlFor(src.id, section);
         return {
-          id: newId("rx_"), type: "oer", sourceId: src.id, section, url: "", instructions: "", contentChapterId,
+          id: newId("rx_"), type: "oer", sourceId: src.id, section, url: "", instructions: "", contentChapterId, ...(sectionUrl ? { sectionUrl } : {}),
           changes: contentChapterId ? C.INCLUDED_CHANGES : C.DEFAULT_CHANGES,
           title: src.title, author: src.author || "", license: src.license || ""
         };
