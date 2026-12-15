@@ -11,16 +11,16 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-25"></script>
-  <script src="assets/ai-providers.js?v=2026-12-25"></script>
-  <script src="assets/studio-store.js?v=2026-12-25"></script>
-  <script src="assets/studio-shell.js?v=2026-12-25"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-25"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-25"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-25"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-25"></script>
-  <script src="assets/slide-design.js?v=2026-12-25"></script>
-  <script src="assets/course-extras.js?v=2026-12-25"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-26"></script>
+  <script src="assets/ai-providers.js?v=2026-12-26"></script>
+  <script src="assets/studio-store.js?v=2026-12-26"></script>
+  <script src="assets/studio-shell.js?v=2026-12-26"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-26"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-26"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-26"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-26"></script>
+  <script src="assets/slide-design.js?v=2026-12-26"></script>
+  <script src="assets/course-extras.js?v=2026-12-26"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -2116,11 +2116,22 @@
         const batch = opts.batch || null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
-        const progress = (title, step, from, to, expect) => {
-          if (batch) return batch.report(step);
-          if (studio.apiKey && expect) return aiWait(title, step, from, to, expect);
-          return setAiProgress({ title, step, percent: from });
+        // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
+        const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
+        const steps = [
+          { id: "read", label: "Reading Module " + mod.moduleNumber + "'s book sections", expect: 2 },
+          { id: "assess", label: studio.apiKey ? "Writing the assessments" : "Building the assessments from the book", expect: studio.apiKey ? 40 : 2 },
+          ...wantKinds.map((k) => ({ id: "mat:" + k, label: "Material: " + window.CourseExtras.typeInfo(k).label, expect: studio.apiKey ? (k === "slides" ? 60 : 35) : 2 }))
+        ].map((t) => ({ ...t, status: "pending" }));
+        const stepTitle = "Building Module " + mod.moduleNumber + (wantKinds.length ? " assessments & materials" : " assessments");
+        const stage = (id, note) => {
+          const k = steps.findIndex((t) => t.id === id);
+          steps.forEach((t, i) => { if (i < k && t.status !== "failed") t.status = "done"; });
+          if (k >= 0) { steps[k].status = "running"; steps[k].since = Date.now(); steps[k].note = note || ""; }
+          if (batch) return batch.report(steps[k] ? steps[k].label + " (step " + (k + 1) + " of " + steps.length + ")" : "");
+          setAiProgress({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), step: studio.apiKey ? "Usually under a minute per step. A request that gets no reply within 2 minutes is tried once more." : "" });
         };
+        const progress = (title, step, from, to, expect) => {}; // replaced by stage()
         if (!batch && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
@@ -2137,7 +2148,7 @@
           setOpenAssessModNum(mod.moduleNumber);
         }
         const wantMaterials = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
-        progress("Building Module " + mod.moduleNumber + " assessments", "Reading the module's book sections…", 10);
+        stage("read");
 
         try {
           const sections = await moduleSections(mod);
@@ -2171,8 +2182,9 @@
 
           let built = null;
           let note = "";
+          let aiFailReason = "";
           if (studio.apiKey) {
-            progress("Building Module " + mod.moduleNumber + " assessments", "Writing the assessments…", 20, wantMaterials.length ? 55 : 92, 25);
+            stage("assess");
             try {
               const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
               const prompt =
@@ -2196,7 +2208,7 @@
                 (plan.include.assignment ? ', "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "") +
                 (openPedagogyMode ? ', "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : "") +
                 " }. For true_false use options [\"True\", \"False\"]; for short_answer use options [] and put grading notes in rationale.";
-              const res = await studio.callGeminiJson(prompt);
+              const res = await aiCall(prompt);
               const d = res?.data;
               if (d && Array.isArray(d.quiz)) {
                 built = {
@@ -2223,11 +2235,15 @@
                 note = "Written by AI from your plan" + (plan.notes ? " and notes" : "") + ". Check every question against the reading before using it.";
               }
             } catch (aiErr) {
+              if (aiErr && aiErr.cancelled) throw aiErr;
               console.warn("AI assessment generation failed; building from the book instead:", aiErr);
+              aiFailReason = String((aiErr && aiErr.message) || "unknown error").slice(0, 200);
             }
           }
 
           if (!built) {
+            if (!studio.apiKey) stage("assess");
+            const aiFailNote = aiFailReason ? "The AI request didn't work (" + aiFailReason.replace(/\.$/, "") + "), so these come from the book. Try Rebuild later. " : "";
             const { items, shortfall } = window.OerCoverage
               ? window.OerCoverage.buildQuestions(sections, counts, outcomeText)
               : { items: [], shortfall: counts };
@@ -2239,6 +2255,7 @@
                     "; " + (studio.apiKey ? "the AI request didn't succeed, so add your own." : "add your own, or set an AI key to have them written.")
                   : "");
             }
+            if (aiFailNote) note = aiFailNote + note.replace(/;? ?the AI request didn't succeed, so add your own\./, "; add your own.");
             if (plan.notes && !studio.apiKey) note += (note ? " " : "") + "Your notes are used when an AI key is set; without one, questions come straight from the book.";
             built = {
               ...base,
@@ -2278,7 +2295,7 @@
             const lo = 55 + Math.round((40 * k) / wantMaterials.length);
             const hi = 55 + Math.round((40 * (k + 1)) / wantMaterials.length);
             const label = CEx.typeInfo(kind).label.toLowerCase();
-            progress("Building Module " + mod.moduleNumber + " assessments & materials", "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", lo, hi - 1, kind === "slides" ? 35 : 20);
+            stage("mat:" + kind);
             const { items, note } = await buildMaterialItems(mod, kind, sections, getModuleOerCoverageStatus(mod).mappedNodes);
             if (items.length) made.push(...items); else skipped.push(label + (note ? " (" + note.replace(/\.$/, "") + ")" : ""));
           }
@@ -2292,6 +2309,10 @@
           );
           await completeProgress("Done: Module " + mod.moduleNumber + " is built.");
           return { built, made, skipped };
+        } catch (err) {
+          if (batch) throw err;
+          studio.setStatusBanner(err && err.cancelled ? "Cancelled. Module " + mod.moduleNumber + " wasn't changed." : "Building Module " + mod.moduleNumber + " didn't work: " + (err?.message || "unknown error"));
+          return null;
         } finally {
           if (!batch) {
             setGeneratingModNum(null);
@@ -2525,7 +2546,7 @@
                 "Document Text:\n" + syllabusPasteText.slice(0, 9000) + "\n\n" +
                 'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "Full student learning outcome statement", "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
 
-              const res = await studio.callGeminiJson(prompt);
+              const res = await aiCall(prompt);
               if (res?.data?.nodes?.length) {
                 usedAi = true;
                 if (!finalIaiCode && res.data.iaiCode) finalIaiCode = res.data.iaiCode;
@@ -2557,6 +2578,7 @@
                   .filter((e) => e.source && e.target && e.source !== e.target);
               }
             } catch (aiErr) {
+              if (aiErr && aiErr.cancelled) throw aiErr;
               console.warn("AI syllabus extraction fell back to local parser:", aiErr);
             }
           }
@@ -2681,7 +2703,7 @@
           setExpandedModNum(null);
         } catch (err) {
           console.error("Course build error:", err);
-          setImportError("Unexpected error while building course: " + (err?.message || "Please try again."));
+          setImportError(err && err.cancelled ? "Cancelled. Nothing was built; you can try again." : "Unexpected error while building course: " + (err?.message || "Please try again."));
           setShowImportModal(true);
         } finally {
           setIsImporting(false);
@@ -2765,7 +2787,7 @@
           "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
         aiWait("AI drafting your project", "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “" + p.title + "”…", 10, 88, 20);
         try {
-          const res = await studio.callGeminiJson(prompt);
+          const res = await aiCall(prompt);
           const d = res?.data;
           if (!d) return null;
           setAiProgress({ title: "AI drafting your project", step: "Placing milestones in your modules…", percent: 90 });
@@ -2814,7 +2836,7 @@
         if (studio.apiKey) {
           try {
             if (kind === "slides" && SD) {
-              const res = await studio.callAiJson(SD.aiPrompt(mod, sections, outs, course, slideStyle, cleanTitle));
+              const res = await aiCall(SD.aiPrompt(mod, sections, outs, course, slideStyle, cleanTitle));
               const d = res?.data;
               if (Array.isArray(d?.slides) && d.slides.length >= 3) {
                 const item = { ...base, aiWritten: true, title: "Slides: Module " + mod.moduleNumber, slides: d.slides.map(SD.normalizeSlide) };
@@ -2824,14 +2846,14 @@
             } else if (kind === "flashcards") {
               const local = CE.generateMaterial("flashcards", { ...mod, cleanTitle }, sections, outs);
               if (local && local.cards.length >= 8) return { items: [local] };
-              const res = await studio.callAiJson(CE.aiPrompt("flashcards", mod, sections, outs, course));
+              const res = await aiCall(CE.aiPrompt("flashcards", mod, sections, outs, course));
               const cards = (Array.isArray(res?.data?.cards) ? res.data.cards : []).map((c) => [String(c.front || c.term || "").trim(), String(c.back || c.definition || "").trim()]).filter(([f, b]) => f && b);
               const have = new Set((local?.cards || []).map(([t]) => t.toLowerCase()));
               const merged = [...(local?.cards || []), ...cards.filter(([f]) => !have.has(f.toLowerCase()))];
               if (merged.length) return { items: [{ ...base, aiWritten: cards.length > 0, title: "Flashcards: Module " + mod.moduleNumber + " (" + merged.length + " cards)", cards: merged }] };
             } else {
               const prompt = CE.aiPrompt(kind, mod, sections, outs, course);
-              const res = prompt ? await studio.callAiJson(prompt) : null;
+              const res = prompt ? await aiCall(prompt) : null;
               const d = res?.data;
               if ((kind === "notes" || kind === "study_guide") && d?.html) {
                 return { items: [{ ...base, aiWritten: true, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit }] };
@@ -2847,6 +2869,7 @@
               }
             }
           } catch (err) {
+            if (err && err.cancelled) throw err;
             console.warn("AI material generation failed; building from the book instead:", err);
           }
         }
@@ -2870,10 +2893,105 @@
 
       // While waiting on one AI reply, the bar moves with elapsed time toward a ceiling it never
       // passes: a single request can't report real progress.
+      // Every AI request from this page goes through aiCall, so Cancel can stop all of them.
+      const aiCancelRef = useRef({ controller: null, cancelled: false });
+      const retryNote = ({ waitSec, reason }) =>
+        reason === "no reply" ? "No reply after 2 minutes; trying once more"
+          : (reason === "rate limit" ? "Rate limit reached; " : "Busy; ") + "waiting " + waitSec + " s, then retrying";
+      const aiCall = (prompt, extra = {}) => {
+        if (!extra.onRetry) {
+          extra = { ...extra, onRetry: (info) => setAiProgress((p) => (p && p.tasks ? { ...p, tasks: p.tasks.map((t) => (t.status === "running" ? { ...t, note: retryNote(info) } : t)) } : p && p.wait ? { ...p, step: retryNote(info) } : p)) };
+        }
+        const st = aiCancelRef.current;
+        if (st.cancelled) { const err = new Error("Cancelled."); err.cancelled = true; return Promise.reject(err); }
+        if (!st.controller) st.controller = new AbortController();
+        return studio.callAiJson(prompt, null, { ...extra, signal: st.controller.signal });
+      };
+      const cancelAi = () => {
+        aiCancelRef.current.cancelled = true;
+        if (aiCancelRef.current.controller) aiCancelRef.current.controller.abort();
+        setAiProgress((p) => (p ? { ...p, cancelling: true, step: "Cancelling…" } : p));
+      };
+      // A fresh start once the overlay closes.
+      useEffect(() => {
+        if (!aiProgress) aiCancelRef.current = { controller: null, cancelled: false };
+      }, [Boolean(aiProgress)]);
+
+      // Progress shown on the bar, the browser tab title and the tab icon.
+      const progressPercent = (p, now) => {
+        if (!p) return 0;
+        if (p.done) return 100;
+        const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect));
+        if (p.tasks) {
+          const total = p.tasks.length || 1;
+          const sum = p.tasks.reduce((t, x) => t + (["done", "failed", "cancelled"].includes(x.status) ? 1 : x.status === "running" && x.since ? 0.92 * creep(x.since, x.expect || 30) : 0), 0);
+          return Math.min(97, (sum / total) * 100);
+        }
+        if (p.wait) return p.wait.from + (p.wait.to - p.wait.from) * creep(p.wait.since, Math.max(5, p.wait.expect));
+        return p.percent || 0;
+      };
+      const notifyRef = useRef(false);
+      const [notifyWhenDone, setNotifyWhenDone] = useState(false);
+      const askToNotify = async () => {
+        if (!("Notification" in window)) return;
+        const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+        notifyRef.current = perm === "granted";
+        setNotifyWhenDone(perm === "granted");
+      };
+      const notifyIfHidden = (message) => {
+        try {
+          if (notifyRef.current && document.hidden && "Notification" in window && Notification.permission === "granted") {
+            new Notification("OER Course Studio", { body: message || "Finished." });
+          }
+        } catch (e) {}
+      };
+      // Tab title and icon while work runs, so progress shows from another tab.
+      const baseTitleRef = useRef(typeof document !== "undefined" ? document.title : "OER Course Studio");
+      const finishedWhileHiddenRef = useRef(false);
+      const setTabIcon = (pct, state) => {
+        try {
+          let link = document.querySelector("link[data-progress-icon]");
+          if (!state) { if (link) link.remove(); return; }
+          const c = document.createElement("canvas");
+          c.width = c.height = 64;
+          const g = c.getContext("2d");
+          g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.lineWidth = 10; g.strokeStyle = "#E0E7FF"; g.stroke();
+          if (state === "done") {
+            g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fillStyle = "#059669"; g.fill();
+            g.strokeStyle = "#FFFFFF"; g.lineWidth = 8; g.lineCap = "round"; g.beginPath(); g.moveTo(18, 33); g.lineTo(28, 43); g.lineTo(46, 22); g.stroke();
+          } else {
+            g.beginPath(); g.arc(32, 32, 26, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0.04, pct / 100))); g.strokeStyle = "#4F46E5"; g.lineWidth = 10; g.lineCap = "round"; g.stroke();
+          }
+          if (!link) { link = document.createElement("link"); link.rel = "icon"; link.setAttribute("data-progress-icon", ""); document.head.appendChild(link); }
+          link.href = c.toDataURL("image/png");
+        } catch (e) {}
+      };
+      useEffect(() => {
+        if (aiProgress) {
+          const pct = Math.round(progressPercent(aiProgress, Date.now()));
+          document.title = (aiProgress.done ? "✓ Done · " : "⏳ " + pct + "% · ") + baseTitleRef.current;
+          setTabIcon(pct, aiProgress.done ? "done" : "working");
+          finishedWhileHiddenRef.current = Boolean(aiProgress.done && document.hidden);
+        } else if (finishedWhileHiddenRef.current && document.hidden) {
+          document.title = "✓ Done · " + baseTitleRef.current; // stays until you come back to this tab
+        } else {
+          document.title = baseTitleRef.current;
+          setTabIcon(0, null);
+        }
+      }, [aiProgress, progressTick]);
+      useEffect(() => {
+        const onVisible = () => {
+          if (!document.hidden && !aiProgress) { finishedWhileHiddenRef.current = false; document.title = baseTitleRef.current; setTabIcon(0, null); }
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        return () => document.removeEventListener("visibilitychange", onVisible);
+      }, [Boolean(aiProgress)]);
+
       // Shows the bar reaching 100% (and every checklist item done) before the overlay closes.
       const completeProgress = async (message) => {
-        setAiProgress((p) => (p ? { ...p, wait: null, done: true, percent: 100, step: message || "Done.", tasks: p.tasks ? p.tasks.map((t) => (t.status === "failed" ? t : { ...t, status: "done" })) : p.tasks } : p));
+        setAiProgress((p) => (p ? { ...p, wait: null, done: true, percent: 100, step: message || "Done.", tasks: p.tasks ? p.tasks.map((t) => (t.status === "failed" || t.status === "cancelled" || (p.cancelling && t.status !== "done") ? { ...t, status: t.status === "done" ? "done" : t.status === "failed" ? "failed" : "cancelled" } : { ...t, status: "done" })) : p.tasks } : p));
         await new Promise((r) => setTimeout(r, 900));
+        notifyIfHidden(message);
         setAiProgress(null);
       };
 
@@ -2895,6 +3013,8 @@
           handleUpdateSingleModule(mod.moduleNumber, { materials: mergeMaterials(mod.materials, items) });
           studio.setStatusBanner("Drafted " + items.map((i) => CE.typeInfo(i.type).label.toLowerCase()).join(" and ") + " for Module " + mod.moduleNumber + ".");
           if (studio.apiKey) await completeProgress("Done.");
+        } catch (err) {
+          studio.setStatusBanner(err && err.cancelled ? "Cancelled." : "Drafting didn't work: " + (err?.message || "unknown error"));
         } finally {
           setAiProgress(null);
           setGeneratingMaterial(null);
@@ -2928,7 +3048,7 @@
               (target ? target.label + ": " + target.description : studio.courseTitle) + "\n" +
               "Existing nodes:\n" + studio.graph.nodes.map((n) => n.id + ": " + n.label).join("\n") + "\n" +
               'Return JSON: { "newNodes": [{ "id": "sub_1", "origin": "subconcept", "label": "...", "module": "...", "bloom": "Understand|Apply", "description": "...", "oerIdea": "..." }], "newEdges": [{ "source": "...", "target": "...", "label": "builds_into" }] }';
-            const res = await studio.callGeminiJson(prompt);
+            const res = await aiCall(prompt);
             if (res?.data?.newNodes?.length) {
               const ts = Date.now().toString(36);
               const slug = (studio.courseCode || "IAI").replace(/\s+/g, "-");
@@ -3255,7 +3375,7 @@
       // Builds several modules' assessments (and planned materials), two at a time, with a checklist.
       const runModuleBatch = async (items, title) => {
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
-        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: studio.apiKey ? "Two modules at a time. Each usually takes 20–60 s, more with materials." : "Building from the book's section data." });
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: studio.apiKey ? "Two modules at a time. Each step usually takes under a minute; a request with no reply within 2 minutes is tried once more, then reported." : "Building from the book's section data." });
         const setTask = (id, patch) => { const k = tasks.findIndex((t) => t.id === id); if (k >= 0) tasks[k] = { ...tasks[k], ...patch }; render(); };
         render();
         const results = [];
@@ -3267,14 +3387,19 @@
             setTask(id, { status: "done", note: r && r.skipped && r.skipped.length ? "Some materials couldn't be built" : "" });
             results.push({ mod, ok: true, r });
           } catch (err) {
-            setTask(id, { status: "failed", note: err?.message || "failed" });
-            results.push({ mod, ok: false, error: err?.message });
+            setTask(id, err && err.cancelled ? { status: "cancelled", note: "Cancelled; left as it was" } : { status: "failed", note: err?.message || "failed" });
+            results.push({ mod, ok: false, cancelled: Boolean(err && err.cancelled), error: err?.message });
           }
         };
         try {
           for (let i = 0; i < items.length; i += 2) await Promise.all(items.slice(i, i + 2).map(one));
-          const failed = results.filter((r) => !r.ok).length;
-          await completeProgress(failed ? "Done, but " + failed + " module" + (failed === 1 ? "" : "s") + " failed; see the list." : "All " + items.length + " modules built.");
+          const failed = results.filter((r) => !r.ok && !r.cancelled).length;
+          const cancelled = results.filter((r) => r.cancelled).length;
+          await completeProgress(
+            cancelled ? "Cancelled. " + (items.length - cancelled - failed) + " of " + items.length + " modules were built; the rest are unchanged."
+              : failed ? "Done, but " + failed + " module" + (failed === 1 ? "" : "s") + " failed; see the list."
+              : "All " + items.length + " modules built."
+          );
         } finally {
           setAiProgress(null);
         }
@@ -3463,7 +3588,7 @@
           ...sources.map((src) => ({ id: src.id, label: "Evaluating “" + (src.title || "resource") + "”", status: "pending" })),
           { id: "compare", label: "Comparing resources and choosing the best match", status: "pending" }
         ];
-        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: "Each resource is reviewed separately, two at a time. Replies usually take 15–45 s each." });
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), failedText: "Couldn\u2019t review this one", failedTail: "the others still count", step: "Each resource is reviewed separately, two at a time. Usually under a minute each; a request with no reply within 2 minutes is tried once more, then reported." });
         const setTask = (id, patch) => {
           const k = tasks.findIndex((t) => t.id === id);
           if (k >= 0) tasks[k] = { ...tasks[k], ...patch };
@@ -3486,8 +3611,8 @@
             "what those sections cover (under 25 words); and what's missing (under 20 words, or empty). You see only titles, objectives, headings and key terms, so say when you're unsure.\n" +
             'Return JSON {"outcomes":[{"id":"...","coverage":"covered|partial|not_covered","depth":0,"sections":["exact label"],"covers":"...","missing":""}]}';
           try {
-            const res = await studio.callAiJson(prompt, null, {
-              onRetry: ({ waitSec, reason }) => setTask(src.id, { note: (reason === "rate limit" ? "Rate limit reached; " : "Busy; ") + "waiting " + waitSec + " s, then retrying" })
+            const res = await aiCall(prompt, {
+              onRetry: (info) => setTask(src.id, { note: retryNote(info) })
             });
             const d = res?.data;
             const list = Array.isArray(d) ? d : Array.isArray(d?.outcomes) ? d.outcomes : Array.isArray(d?.results) ? d.results : [];
@@ -4366,16 +4491,9 @@
             {aiProgress && (() => {
               const w = aiProgress.wait;
               const now = Date.now();
-              const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect));
               const tasks = aiProgress.tasks || null;
-              let percent;
-              if (aiProgress.done) percent = 100;
-              else if (tasks) {
-                const total = tasks.length || 1;
-                const sum = tasks.reduce((t, x) => t + (x.status === "done" || x.status === "failed" ? 1 : x.status === "running" && x.since ? 0.92 * creep(x.since, x.expect || 30) : 0), 0);
-                percent = Math.min(97, (sum / total) * 100);
-              } else if (w) percent = w.from + (w.to - w.from) * creep(w.since, Math.max(5, w.expect));
-              else percent = aiProgress.percent || 0;
+              const percent = progressPercent(aiProgress, now);
+              const usesAi = Boolean(studio.apiKey) && (Boolean(w) || (tasks || []).some((t) => (t.expect || 0) > 5));
               const elapsed = w ? Math.max(0, (now - w.since) / 1000) : 0;
               const slow = w && elapsed > w.expect * 2.5;
               return (
@@ -4406,23 +4524,43 @@
                             <span className="w-4 h-4 mt-0.5 shrink-0 flex items-center justify-center" aria-hidden="true">
                               {t.status === "done" ? <span className="text-emerald-600 font-bold">✓</span>
                                 : t.status === "failed" ? <span className="text-rose-600 font-bold">✕</span>
+                                : t.status === "cancelled" ? <span className="text-slate-400 font-bold">–</span>
                                 : t.status === "running" ? <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />
                                 : <span className="w-2.5 h-2.5 rounded-full border-2 border-slate-300" />}
                             </span>
                             <span className={t.status === "pending" ? "text-slate-400" : t.status === "failed" ? "text-rose-700" : "text-slate-800"}>
                               {t.label}
                               {t.status === "running" && t.since && t.expect > 2 ? <span className="text-slate-500"> · {Math.round((now - t.since) / 1000)} s</span> : null}
-                              {t.status === "failed" ? <span className="block text-[11px]">Couldn&rsquo;t review this one ({t.note}); the others still count.</span> : null}
-                              <span className="sr-only"> ({t.status === "done" ? "done" : t.status === "running" ? "in progress" : t.status === "failed" ? "failed" : "waiting"})</span>
+                              {t.status === "running" && t.note ? <span className="block text-[11px] text-slate-500">{t.note}</span> : null}
+                              {t.status === "running" && t.since && t.expect > 5 && (now - t.since) / 1000 > t.expect * 2 ? <span className="block text-[11px] text-amber-700">Slower than usual. If there&rsquo;s no reply within 2 minutes, it&rsquo;s tried once more and then reported.</span> : null}
+                              {t.status === "failed" ? <span className="block text-[11px]">{aiProgress.failedText || "Didn\u2019t finish"} ({t.note}); {aiProgress.failedTail || "left as it was"}.</span> : null}
+                              {t.status === "cancelled" ? <span className="block text-[11px] text-slate-500">{t.note || "Cancelled"}</span> : null}
+                              <span className="sr-only"> ({t.status === "done" ? "done" : t.status === "running" ? "in progress" : t.status === "failed" ? "failed" : t.status === "cancelled" ? "cancelled" : "waiting"})</span>
                             </span>
                           </li>
                         ))}
                       </ul>
                     )}
                     <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
+                    {!aiProgress.done && (
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
+                        <span className="text-[11px] text-slate-500">
+                          You can switch to another tab; this tab&rsquo;s title shows progress.{" "}
+                          {"Notification" in window && !notifyWhenDone && Notification.permission !== "denied" && (
+                            <button type="button" onClick={askToNotify} className="text-indigo-700 underline font-semibold" data-notify-me>Notify me when it&rsquo;s done</button>
+                          )}
+                          {notifyWhenDone && <span className="text-emerald-700 font-semibold">You&rsquo;ll get a notification.</span>}
+                        </span>
+                        {usesAi && (
+                          <button type="button" data-cancel-ai disabled={aiProgress.cancelling} onClick={cancelAi} className="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
+                            {aiProgress.cancelling ? "Cancelling…" : "Cancel"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {w && !aiProgress.done && (
                       <p className="text-[11px] text-slate-500" data-progress-wait>
-                        Waiting for {w.who}: {Math.round(elapsed)} s. Replies usually take {Math.max(5, Math.round(w.expect / 10) * 5)}–{Math.round(w.expect * 1.5 / 5) * 5} s; the bar is an estimate.
+                        Waiting for {w.who}: {Math.round(elapsed)} s. Usually under a minute; a request with no reply within 2 minutes is tried once more. The bar is an estimate.
                         {slow && <span className="block text-amber-700 font-semibold mt-0.5">This is taking longer than usual. {w.who} may be busy; it will finish or show an error.</span>}
                       </p>
                     )}
