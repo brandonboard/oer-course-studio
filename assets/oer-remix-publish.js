@@ -338,55 +338,89 @@
 
     const pages = [];
     const contentsItems = [];
+    // Structured copy of the reader for the Pressbooks export: one part per module,
+    // one chapter per reading or note, each with its own license and author.
+    const pbModules = [];
+    const taslById = new Map();
     const usedModules = modules.filter((m) => (m.items || []).some((i) => i.type === "oer"));
+    const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
 
     for (const m of usedModules) {
       const slug = "module-" + pad2(m.moduleNumber);
-      const parts = ["<h1>Module " + m.moduleNumber + ": " + esc(m.title) + "</h1>"];
+      const modTitle = "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title);
+      const parts = ["<h1>" + esc(modTitle) + "</h1>"];
       if (m.pacing) parts.push("<p class='pacing'>" + esc(m.pacing) + "</p>");
+      const pbItems = [];
       for (const item of m.items) {
         if (item.type === "note") {
           if (!String(item.text || "").trim()) continue;
-          parts.push("<aside class='instructor-note'><p class='note-label'><strong>Instructor note</strong></p><p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p></aside>");
+          const noteHtml = "<p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p>";
+          parts.push("<aside class='instructor-note'><p class='note-label'><strong>Instructor note</strong></p>" + noteHtml + "</aside>");
+          pbItems.push({ kind: "note", title: "Instructor note", html: noteHtml });
           continue;
         }
         const label = item.section || item.title;
-        const att = OerRemixCore.buildTaslAttribution(item);
         let body = "";
+        let rawHtml = "";
+        let record = null;
+        let chapter = null;
         const src = (sources || []).find((s) => s.id === item.sourceId);
         if (item.contentChapterId && src && src.contentId) {
-          const record = await loadRecord(src.contentId);
-          const chapter = record && (record.chapters || []).find((c) => c.id === item.contentChapterId);
+          record = await loadRecord(src.contentId);
+          chapter = record && (record.chapters || []).find((c) => c.id === item.contentChapterId);
           if (chapter) {
             const sourceHtml = typeof item.editedHtml === "string" ? item.editedHtml : chapter.html;
+            rawHtml = demoteHeadings(stripRepeatedTitle(sourceHtml, [label, chapter.title]), 2);
             const text = stripRepeatedTitle(await packageImages(sourceHtml, record, label), [label, chapter.title]);
             body = "<div class='reading-text'>" + demoteHeadings(text, 2) + "</div>";
           } else {
             warnings.push("The text of “" + label + "” isn't available in this browser (it was imported on another device or the browser data was cleared). It's linked instead. Re-import the file to include it.");
           }
         }
+        // The reading's own web address and license, when its chapter has them.
+        const tasl = {
+          ...item,
+          // A link typed for this reading wins; then the chapter's own page; then the book.
+          sourceUrl: (item.sourceUrl && item.sourceUrl !== item.bookUrl ? item.sourceUrl : "") || (chapter && (chapter.link || chapter.url)) || item.sourceUrl || item.url || "",
+          license: (chapter && chapter.license) || item.license
+        };
+        taslById.set(item.id, tasl);
+        const readOnline = tasl.sourceUrl || item.url;
         if (!body) {
-          body = item.url
-            ? "<p class='read-online'><strong>Read online:</strong> <a href='" + esc(item.url) + "'>" + esc(item.url) + "</a></p>"
+          body = readOnline
+            ? "<p class='read-online'><a href='" + esc(readOnline) + "'>Read “" + esc(label) + "” online" + (hostOf(readOnline) ? " at " + esc(hostOf(readOnline)) : "") + "</a></p>"
             : "<p class='read-online'><em>See the original source for this reading.</em></p>";
         }
-        parts.push(
-          "<section class='reading'><h2>" + esc(label) + "</h2>" +
-          "<p class='reading-source'>From <cite>" + esc(item.title) + "</cite>" + (item.author ? " by " + esc(item.author) : "") + "</p>" +
-          (item.instructions ? "<p class='instructions'><strong>Reading instructions:</strong> " + esc(item.instructions) + "</p>" : "") +
-          body +
-          "<p class='attribution'><small>" + esc(att.text) +
-          (att.licenseUrl ? " <a href='" + esc(att.licenseUrl) + "'>License terms</a>." : "") +
-          (item.adapted && typeof item.editedHtml === "string"
-            ? (OerRemixCore.adaptationRule(item.license).resultLicense
-              ? " This adapted version is licensed under " + esc(OerRemixCore.adaptationRule(item.license).resultLicense) + "."
-              : "")
-            : "") +
-          "</small></p></section>"
-        );
+        const glossary = (chapter && Array.isArray(chapter.glossary) ? chapter.glossary : []).filter((g) => g && g[0] && g[1]);
+        const glossaryHtml = glossary.length
+          ? "<section class='key-terms'><h3>Key terms</h3><dl>" + glossary.map(([t, d]) => "<dt>" + esc(t) + "</dt><dd>" + esc(d) + "</dd>").join("") + "</dl></section>"
+          : "";
+        const rule = OerRemixCore.adaptationRule(tasl.license);
+        const adaptedNote = item.adapted && typeof item.editedHtml === "string" && rule.resultLicense
+          ? " This adapted version is licensed under " + esc(rule.resultLicense) + "."
+          : "";
+        const attributionHtml = "<p class='attribution'><small>" + OerRemixCore.buildTaslAttributionHtml(tasl) + adaptedNote + "</small></p>";
+        const sourceLine = "<p class='reading-source'>From <cite>" + esc(item.title) + "</cite>" + (item.author ? " by " + esc(item.author) : "") + "</p>";
+        const instructions = item.instructions ? "<p class='instructions'><strong>Reading instructions:</strong> " + esc(item.instructions) + "</p>" : "";
+        parts.push("<section class='reading'><h2>" + esc(label) + "</h2>" + sourceLine + instructions + body + glossaryHtml + attributionHtml + "</section>");
+        pbItems.push({
+          kind: "reading",
+          title: label,
+          author: item.author || "",
+          license: item.adapted && rule.resultLicense ? rule.resultLicense : tasl.license,
+          // Text with image placeholders; the Pressbooks export turns them into web or embedded images.
+          rawHtml,
+          record,
+          linkHtml: rawHtml ? "" : body,
+          lead: sourceLine + instructions,
+          glossary,
+          glossaryHtml,
+          attributionHtml
+        });
       }
-      pages.push({ slug, kind: "chapter", title: "Module " + m.moduleNumber + ": " + m.title, bodyHtml: parts.join("\n") });
-      contentsItems.push("<li><a href='page:" + slug + "'>Module " + m.moduleNumber + ": " + esc(m.title) + "</a></li>");
+      pages.push({ slug, kind: "chapter", title: modTitle, bodyHtml: parts.join("\n") });
+      contentsItems.push("<li><a href='page:" + slug + "'>" + esc(modTitle) + "</a></li>");
+      pbModules.push({ moduleNumber: m.moduleNumber, title: modTitle, pacing: m.pacing || "", items: pbItems });
     }
 
     const notesStatement = notesLicense.kind === "unknown"
@@ -402,11 +436,141 @@
     pages.unshift({ slug: "about", kind: "front", title: "About This Reader", bodyHtml: aboutHtml });
 
     const attributionHtml = "<h1>Attributions</h1>\n<p>Readings are listed by module with title, author, source and license (TASL).</p>\n" +
-      OerRemixCore.attributionListHtml(usedModules.map((m) => ({ moduleNumber: m.moduleNumber, title: m.title, items: m.items })), "h2") +
+      OerRemixCore.attributionListHtml(usedModules.map((m) => ({ moduleNumber: m.moduleNumber, title: m.title, items: m.items.map((i) => taslById.get(i.id) || i) })), "h2") +
       "\n<p>" + notesStatement + "</p>";
     pages.push({ slug: "attributions", kind: "back", title: "Attributions", bodyHtml: attributionHtml });
 
-    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], compiler: settings.compiler || "", notesStatement };
+    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], compiler: settings.compiler || "", notesStatement, notesLicense, pbModules, courseCode, courseTitle };
+  }
+
+  // ---------- Pressbooks export (WordPress WXR, the format Pressbooks imports) ----------
+  // Each module becomes a part and each reading a chapter. Every chapter carries its own
+  // license (pb_section_license) and author (pb_section_author), which Pressbooks reads on
+  // import, so the license sits in the book's metadata rather than only in the text.
+  // Images: web images stay linked; images from uploaded files are embedded (PNG/JPEG).
+  async function buildPressbooksWxr(book) {
+    const cdata = (t) => "<![CDATA[" + String(t || "").replace(/]]>/g, "]]]]><![CDATA[>") + "]]>";
+    const x = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const dataUriCache = new Map();
+    const blobToDataUri = (blob) => new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+    async function embeddable(rec) {
+      if (!rec) return null;
+      if (rec.url) return rec.url; // e.g. OpenStax figures on GitHub
+      const portable = await toPortableImage(rec);
+      if (!portable) return null;
+      let blob = portable.blob;
+      if (portable.ext === "gif") {
+        // Pressbooks keeps embedded PNG/JPEG only.
+        const png = await toPortableImage({ name: "x.bmp", blob });
+        if (!png) return null;
+        blob = png.blob;
+      }
+      return blobToDataUri(blob);
+    }
+    async function withImages(html, record) {
+      const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body><div id='x'>" + html + "</div></body></html>", "text/html");
+      const root = doc.getElementById("x");
+      for (const img of [...root.querySelectorAll("img[data-oer-img]")]) {
+        const key = img.getAttribute("data-oer-img");
+        img.removeAttribute("data-oer-img");
+        if (!dataUriCache.has(key)) dataUriCache.set(key, await embeddable(record && record.images && record.images[key]));
+        const src = dataUriCache.get(key);
+        if (src) img.setAttribute("src", src);
+        else {
+          const span = doc.createElement("span");
+          span.textContent = img.getAttribute("alt") ? "[Image: " + img.getAttribute("alt") + "]" : "";
+          img.replaceWith(span);
+        }
+      }
+      return root.innerHTML;
+    }
+
+    let nextId = 1;
+    const items = [];
+    const date = new Date().toISOString().replace("T", " ").slice(0, 19);
+    const post = ({ id, title, type, content, parent = 0, order = 0, meta = [], categories = [] }) => {
+      items.push(
+        "  <item>\n" +
+        "    <title>" + x(title) + "</title>\n" +
+        "    <dc:creator>" + cdata(book.compiler || "") + "</dc:creator>\n" +
+        "    <content:encoded>" + cdata(content) + "</content:encoded>\n" +
+        "    <excerpt:encoded>" + cdata("") + "</excerpt:encoded>\n" +
+        "    <wp:post_id>" + id + "</wp:post_id>\n" +
+        "    <wp:post_date>" + date + "</wp:post_date>\n" +
+        "    <wp:post_date_gmt>" + date + "</wp:post_date_gmt>\n" +
+        "    <wp:comment_status>closed</wp:comment_status>\n" +
+        "    <wp:ping_status>closed</wp:ping_status>\n" +
+        "    <wp:post_name>" + cdata(String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "item-" + id) + "</wp:post_name>\n" +
+        "    <wp:status>publish</wp:status>\n" +
+        "    <wp:post_parent>" + parent + "</wp:post_parent>\n" +
+        "    <wp:menu_order>" + order + "</wp:menu_order>\n" +
+        "    <wp:post_type>" + type + "</wp:post_type>\n" +
+        "    <wp:post_password></wp:post_password>\n" +
+        "    <wp:is_sticky>0</wp:is_sticky>\n" +
+        categories.map((c) => "    <category domain=\"" + c.domain + "\" nicename=\"" + c.slug + "\">" + cdata(c.name) + "</category>\n").join("") +
+        meta.filter(([, v]) => v !== "" && v != null).map(([k, v]) => "    <wp:postmeta>\n      <wp:meta_key>" + k + "</wp:meta_key>\n      <wp:meta_value>" + cdata(v) + "</wp:meta_value>\n    </wp:postmeta>\n").join("") +
+        "  </item>"
+      );
+    };
+
+    const notesSlug = OerRemixCore.pressbooksLicenseSlug(book.notesLicense ? book.notesLicense.label : "");
+    const about = book.pages.find((p) => p.slug === "about");
+    const aboutHtml = about ? about.bodyHtml.replace(/<h2>Contents<\/h2>[\s\S]*$/, "").replace(/^<h1>[\s\S]*?<\/h1>/, "") : "";
+    post({ id: nextId++, title: "About This Reader", type: "front-matter", content: aboutHtml, order: 1, meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
+
+    const glossary = new Map();
+    let partOrder = 0;
+    for (const m of book.pbModules || []) {
+      const partId = nextId++;
+      post({ id: partId, title: m.title, type: "part", content: m.pacing ? "<p>" + x(m.pacing) + "</p>" : "", order: ++partOrder });
+      let chOrder = 0;
+      for (const it of m.items) {
+        if (it.kind === "note") {
+          post({ id: nextId++, title: it.title, type: "chapter", content: it.html, parent: partId, order: ++chOrder,
+            meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
+          continue;
+        }
+        const text = it.rawHtml ? await withImages(it.rawHtml, it.record) : it.linkHtml;
+        (it.glossary || []).forEach(([t, d]) => { if (!glossary.has(t.toLowerCase())) glossary.set(t.toLowerCase(), [t, d]); });
+        post({
+          id: nextId++, title: it.title, type: "chapter", parent: partId, order: ++chOrder,
+          content: it.lead + text + (it.glossaryHtml || "") + it.attributionHtml,
+          meta: [["pb_section_license", OerRemixCore.pressbooksLicenseSlug(it.license)], ["pb_section_author", it.author], ["pb_show_title", "on"]]
+        });
+      }
+    }
+
+    const attributions = book.pages.find((p) => p.slug === "attributions");
+    if (attributions) {
+      post({ id: nextId++, title: "Attributions", type: "back-matter", content: attributions.bodyHtml.replace(/^<h1>[\s\S]*?<\/h1>/, ""), order: 1,
+        meta: [["pb_section_license", notesSlug], ["pb_show_title", "on"]] });
+    }
+    let gOrder = 0;
+    for (const [term, def] of glossary.values()) {
+      post({ id: nextId++, title: term, type: "glossary", content: "<p>" + x(def) + "</p>", order: ++gOrder });
+    }
+
+    const xml =
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<rss version="2.0" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/" xmlns:content="http://purl.org/rss/1.0/modules/content/" ' +
+      'xmlns:wfw="http://wellformedweb.org/CommentAPI/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/">\n' +
+      "<channel>\n" +
+      "  <title>" + x(book.title) + "</title>\n" +
+      "  <link>https://oer-course-studio.invalid/</link>\n" +
+      "  <description>" + x("Course reader for " + (book.courseCode ? book.courseCode + ": " : "") + (book.courseTitle || "")) + "</description>\n" +
+      "  <language>en</language>\n" +
+      "  <wp:wxr_version>1.2</wp:wxr_version>\n" +
+      "  <wp:base_site_url>https://oer-course-studio.invalid/</wp:base_site_url>\n" +
+      "  <wp:base_blog_url>https://oer-course-studio.invalid/</wp:base_blog_url>\n" +
+      "  <generator>OER Course Studio</generator>\n" +
+      items.join("\n") + "\n" +
+      "</channel>\n</rss>\n";
+    return { blob: new Blob([xml], { type: "application/xml" }), chapterCount: (book.pbModules || []).reduce((t, m) => t + m.items.length, 0), glossaryCount: glossary.size };
   }
 
   // Imported chapters usually open with their own title, which would repeat the reading heading.
@@ -641,15 +805,20 @@
 
   async function exportReaderBackup({ courseId, courseLabel, remix }) {
     const contents = {};
-    for (const src of remix.sources || []) {
-      if (!src.contentId || contents[src.contentId]) continue;
-      const rec = await OerContentStore.get(src.contentId);
+    // Imported books, plus text brought in on the reader page (e.g. OpenStax sections).
+    const contentIds = [
+      ...(remix.sources || []).map((src) => src.contentId),
+      ...Object.values(remix.contentAttachments || {}).map((a) => a && a.contentId)
+    ].filter(Boolean);
+    for (const contentId of contentIds) {
+      if (contents[contentId]) continue;
+      const rec = await OerContentStore.get(contentId);
       if (!rec) continue;
       const images = {};
       for (const [key, im] of Object.entries(rec.images || {})) {
-        if (im.blob) images[key] = { name: im.name, type: im.type, b64: await blobToBase64(im.blob) };
+        if (im.blob) images[key] = { name: im.name, type: im.type, url: im.url, b64: await blobToBase64(im.blob) };
       }
-      contents[src.contentId] = { chapters: rec.chapters, images, fileName: rec.fileName, format: rec.format };
+      contents[contentId] = { chapters: rec.chapters, images, fileName: rec.fileName, format: rec.format };
     }
     const edits = {};
     for (const items of Object.values(remix.remixPlan || {})) {
@@ -670,7 +839,7 @@
     if (data.kind !== "oer-course-reader-backup" || !data.remix) throw new Error("This isn't a course reader backup file.");
     for (const [id, rec] of Object.entries(data.contents || {})) {
       const images = {};
-      for (const [key, im] of Object.entries(rec.images || {})) images[key] = { name: im.name, type: im.type, blob: base64ToBlob(im.b64, im.type) };
+      for (const [key, im] of Object.entries(rec.images || {})) images[key] = { name: im.name, type: im.type, ...(im.url ? { url: im.url } : {}), blob: base64ToBlob(im.b64, im.type) };
       await OerContentStore.put(id, { chapters: rec.chapters, images, fileName: rec.fileName, format: rec.format });
     }
     const remix = JSON.parse(JSON.stringify(data.remix));
@@ -687,7 +856,7 @@
 
   global.OerRemixPublish = {
     OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText, sanitizeImportedChapter,
-    assembleCourseReader, buildEpub, buildWebsiteZip, defaultBookTitle,
+    assembleCourseReader, buildEpub, buildPressbooksWxr, buildWebsiteZip, defaultBookTitle,
     editKey, compareVersions, suggestChangesText, exportReaderBackup, importReaderBackup, htmlToText
   };
 })(window);

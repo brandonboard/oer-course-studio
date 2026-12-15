@@ -11,15 +11,15 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-21"></script>
-  <script src="assets/ai-providers.js?v=2026-12-21"></script>
-  <script src="assets/studio-store.js?v=2026-12-21"></script>
-  <script src="assets/studio-shell.js?v=2026-12-21"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-21"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-21"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-21"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-21"></script>
-  <script src="assets/course-extras.js?v=2026-12-21"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
+  <script src="assets/ai-providers.js?v=2026-12-22"></script>
+  <script src="assets/studio-store.js?v=2026-12-22"></script>
+  <script src="assets/studio-shell.js?v=2026-12-22"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-22"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-22"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-22"></script>
+  <script src="assets/course-extras.js?v=2026-12-22"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -2024,7 +2024,7 @@
               const prompt =
                 "Write assessments for one module of a college course, following the instructor's plan exactly.\n" +
                 "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
-                "Module " + mod.moduleNumber + ": " + mod.title + "\n" +
+                "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
                 "Module outcomes: " + outcomeText.join(" | ") + "\n" +
                 "Assigned reading: " + sectionList + "\n" +
                 (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
@@ -2164,7 +2164,11 @@
         });
         if (!ctx.fresh && studio.generatedModulePlan?.lmsSchedule) plan.lmsSchedule = studio.generatedModulePlan.lmsSchedule;
         if (ctx.moduleTitles.length) {
-          plan.modules = plan.modules.map((m, idx) => ({ ...m, title: ctx.moduleTitles[idx] || m.title }));
+          // Syllabus week lists often read "Module 3: Topic"; the app adds "Module 3:" itself.
+          plan.modules = plan.modules.map((m, idx) => {
+            const t = ctx.moduleTitles[idx] ? OerRemixCore.stripModulePrefix(String(ctx.moduleTitles[idx]).replace(/^\s*week\s*\d+\s*[:.\-–—]\s*/i, "")) : "";
+            return { ...m, title: t || m.title, autoTitle: t || m.autoTitle };
+          });
         }
         plan.modules = applyWeekLabels(plan.modules, plan.courseWeeks);
         return commitPlan(plan);
@@ -3034,6 +3038,57 @@
         }
       };
 
+      // Optional AI review of coverage: judges meaning, not shared words. Sends the outcomes and
+      // each book's table of contents (titles, objectives, headings, key terms); never book text.
+      const [isAiReviewing, setIsAiReviewing] = useState(false);
+      const handleAiCoverageReview = async () => {
+        if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
+        setIsAiReviewing(true);
+        setAiProgress({ title: "AI coverage review", step: "Gathering each book's table of contents…", percent: 15 });
+        try {
+          const { outline, sectionIndex } = await window.OerCoverage.buildReviewOutline(safeOerSources);
+          const outs = studio.graph.nodes;
+          setAiProgress({ title: "AI coverage review", step: "Asking " + (studio.aiProviderLabel || "the AI") + " to judge " + outs.length + " outcomes against " + safeOerSources.length + " resource" + (safeOerSources.length === 1 ? "" : "s") + "…", percent: 50 });
+          const prompt =
+            "You are reviewing whether open textbooks teach a college course's learning outcomes. Judge by meaning, not shared words: " +
+            "an outcome can be taught in a section that words it differently, and a section can share words with an outcome without teaching it.\n" +
+            "Course: " + studio.courseCode + " - " + studio.courseTitle + "\n\nOUTCOMES:\n" +
+            outs.map((n) => n.id + ": " + n.label + (n.description ? " — " + n.description : "")).join("\n") +
+            "\n\nTABLE OF CONTENTS (section labels in brackets):\n" + outline + "\n\n" +
+            "For every outcome, decide: covered (the listed sections clearly teach it), partial (related material, but part of the outcome or its depth is missing), or not_covered. " +
+            "Use only section labels exactly as written in brackets. You see only titles, objectives, headings and key terms, so say when you're unsure.\n" +
+            'Return JSON {"outcomes":[{"id":"...","verdict":"covered|partial|not_covered","sections":["exact label"],"reason":"one sentence","missing":"what is not covered, or empty"}]}';
+          const res = await studio.callAiJson(prompt);
+          const list = Array.isArray(res?.data?.outcomes) ? res.data.outcomes : [];
+          if (!list.length) throw new Error("The AI didn't return a review.");
+          const byLabel = new Map(sectionIndex.map((x) => [x.label.toLowerCase(), x]));
+          const next = { ...(studio.aiAuditMap || {}) };
+          let agree = 0, differ = 0;
+          const keywordVerdict = (st) => (st === "full" ? "covered" : st === "partial" ? "partial" : "not_covered");
+          list.forEach((r) => {
+            const node = outs.find((n) => n.id === r.id);
+            if (!node) return;
+            const verdict = ["covered", "partial", "not_covered"].includes(r.verdict) ? r.verdict : "partial";
+            const sections = (Array.isArray(r.sections) ? r.sections : []).map((l) => byLabel.get(String(l).toLowerCase())).filter(Boolean).slice(0, 3);
+            const base = next[node.id] && next[node.id].version === 2 ? next[node.id] : studio.nodeOerAuditMap[node.id];
+            if (base && base.status !== "unchecked") (keywordVerdict(base.status) === verdict ? agree++ : differ++);
+            next[node.id] = {
+              ...(base && base.version === 2 ? base : { version: 2, status: "unchecked", label: "Not checked yet", rationale: "", matches: [] }),
+              aiReview: { verdict, sections, reason: String(r.reason || ""), missing: String(r.missing || ""), model: res.modelUsed || "", at: new Date().toISOString() }
+            };
+          });
+          studio.setAiAuditMap(next);
+          studio.setStatusBanner(
+            "AI review done for " + list.length + " outcomes" + (differ ? ": it disagrees with the keyword check on " + differ + " (marked below); look at those first." : ": it agrees with the keyword check.")
+          );
+        } catch (err) {
+          studio.setStatusBanner("The AI review didn't work: " + (err?.message || "unknown error"));
+        } finally {
+          setAiProgress(null);
+          setIsAiReviewing(false);
+        }
+      };
+
       // --- Download & Export Helpers ---
       const downloadFile = (filename, content, mime) => {
         const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
@@ -3087,9 +3142,9 @@
         const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
         const lines = [
-          "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - Module " + mod.moduleNumber + ": " + mod.title) + "</title>",
+          "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title)) + "</title>",
           "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{color:#1e1b4b;border-bottom:2px solid #4f46e5;padding-bottom:.4rem}a{color:#2563eb;font-weight:600;text-decoration:underline}.oer-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:12px}</style></head><body>",
-          "<h1>Module " + mod.moduleNumber + ": " + escapeXml(mod.title) + " (" + escapeXml(mod.pacing || "") + ")</h1>",
+          "<h1>Module " + mod.moduleNumber + ": " + escapeXml(OerRemixCore.stripModulePrefix(mod.title)) + " (" + escapeXml(mod.pacing || "") + ")</h1>",
           "<p><strong>Course:</strong> " + escapeXml(studio.courseCode + " — " + studio.courseTitle) + (associatedIaiCode ? " (IAI: " + escapeXml(associatedIaiCode) + ")" : "") + " | <strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + "</p>",
           "<h2>Module Learning Outcomes</h2><ul>"
         ];
@@ -3344,7 +3399,7 @@
             const mHref = "modules/module_" + m.moduleNumber + ".html";
             orgItems.push(
               '        <item identifier="' + mItemId + '">' + NL +
-              '          <title>Module ' + m.moduleNumber + ': ' + escapeXml(m.title) + '</title>' + NL +
+              '          <title>Module ' + m.moduleNumber + ': ' + escapeXml(OerRemixCore.stripModulePrefix(m.title)) + '</title>' + NL +
               '          <item identifier="' + mItemId + '_page" identifierref="' + mResId + '"><title>Module ' + m.moduleNumber + ' Overview, OER Links &amp; Activities</title></item>' + NL +
               (gradedByModule[m.moduleNumber] || []).map((g) => '          <item identifier="item_' + g.id + '" identifierref="' + g.id + '"><title>' + escapeXml(g.title) + '</title></item>' + NL).join("") +
               '        </item>'
@@ -3435,7 +3490,7 @@
           const assess = moduleAssessments[m.moduleNumber];
           const oerLinks = resolveOerLinksForModule(m, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
-          htmlLines.push("<h2>Module " + m.moduleNumber + ": " + escapeXml(m.title) + " (" + escapeXml(m.pacing || "") + ")</h2>");
+          htmlLines.push("<h2>Module " + m.moduleNumber + ": " + escapeXml(OerRemixCore.stripModulePrefix(m.title)) + " (" + escapeXml(m.pacing || "") + ")</h2>");
           htmlLines.push("<h3>Module Learning Outcomes</h3><ul>");
           mappedNodes.forEach((n) => htmlLines.push("<li><strong>[" + escapeXml(n.bloom) + "]</strong> " + escapeXml(n.description || n.label) + "</li>"));
           htmlLines.push("</ul>");
@@ -3496,7 +3551,7 @@
           const oerLinks = resolveOerLinksForModule(m, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
           const assess = moduleAssessments[m.moduleNumber];
 
-          lines.push("### Module " + m.moduleNumber + ": " + m.title + " (" + (m.pacing || "") + ")");
+          lines.push("### Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title) + " (" + (m.pacing || "") + ")");
           const curatedItems = getResolvedRemixItems(m.moduleNumber);
           if (curatedItems.some((i) => i.type === "oer")) {
             lines.push("- **Required Readings (Curated OER):**");
@@ -5244,6 +5299,16 @@
                         {isAuditingOer && <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
                         {isAuditingOer ? "Checking Outcomes..." : "↻ Re-check Coverage"}
                       </button>
+                      <button
+                        type="button"
+                        data-ai-review
+                        onClick={handleAiCoverageReview}
+                        disabled={!studio.apiKey || isAiReviewing || !safeOerSources.length}
+                        title={studio.apiKey ? "Ask the AI to judge coverage by meaning, using each book's table of contents (no book text is sent)" : "Set up an AI key to use this"}
+                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+                      >
+                        {isAiReviewing ? "Reviewing…" : "✨ Review with AI"}
+                      </button>
                     </div>
                   </div>
 
@@ -5274,7 +5339,7 @@
                         <div className="space-y-1.5">
                           <div className="font-bold text-rose-800">What it can&rsquo;t do</div>
                           <ul className="list-disc pl-4 space-y-1 leading-relaxed">
-                            <li>It matches words, not meaning. An outcome worded differently from the book can be missed, and a shared word (&ldquo;limit&rdquo; in calculus and in the Central Limit Theorem) can give a false partial match.</li>
+                            <li>It matches words, not meaning. An outcome worded differently from the book can be missed, and a shared word (&ldquo;limit&rdquo; in calculus and in the Central Limit Theorem) can give a false partial match. <strong>Review with AI</strong> (if you&rsquo;ve set up a key) judges meaning instead, using each book&rsquo;s section titles, objectives, headings and key terms; it doesn&rsquo;t see the book text, so treat it as a second opinion.</li>
                             <li>A match means the topic is discussed there, not that it&rsquo;s taught at the depth or Bloom&rsquo;s level your outcome needs.</li>
                             <li>What it can read: every OpenStax book (section data comes with the app), Pressbooks books (read through Pressbooks&rsquo; public interface), and any PDF, EPUB or Word file you upload. Other links can&rsquo;t be read by a browser app; for those it can only compare chapter titles you type in.</li>
                           </ul>
@@ -5301,6 +5366,15 @@
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add a Textbook or Resource</h3>
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
+                        <div className="font-bold text-slate-800">How deep the coverage check goes</div>
+                        <ul className="space-y-0.5">
+                          <li><strong>OpenStax link:</strong> each section&rsquo;s objectives, key terms, headings and the words of its teaching text.</li>
+                          <li><strong>Pressbooks link:</strong> the full text of every chapter.</li>
+                          <li><strong>Uploaded PDF, EPUB or Word file:</strong> the full text. <em>Use this for any other book.</em></li>
+                          <li><strong>Other links:</strong> chapter titles only, a high-level check. Upload the file instead if you can.</li>
+                        </ul>
+                      </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
                         <div className="flex gap-1.5">
@@ -5560,6 +5634,30 @@
                                 ) : (
                                   <div className="text-[11px] text-slate-600">{audit.rationale}</div>
                                 )}
+                                {audit.aiReview && (() => {
+                                  const r = audit.aiReview;
+                                  const kw = audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "uncovered" ? "not_covered" : "";
+                                  const differs = kw && kw !== r.verdict;
+                                  const label = r.verdict === "covered" ? "Covered" : r.verdict === "partial" ? "Partly covered" : "Not covered";
+                                  return (
+                                    <div className={"rounded-lg border p-2 text-[11px] " + (differs ? "border-amber-300 bg-amber-50" : "border-indigo-100 bg-indigo-50/50")} data-ai-review-result={n.id}>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-indigo-900">✨ AI review: {label}</span>
+                                        {differs && <span className="font-semibold text-amber-800">· differs from the keyword check</span>}
+                                        {r.sections.map((sx, k) => (
+                                          <span key={k}>
+                                            {sx.url
+                                              ? <a href={sx.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{sx.label}</a>
+                                              : <span className="font-semibold text-slate-700">{sx.label}</span>}
+                                            {k < r.sections.length - 1 ? "," : ""}
+                                          </span>
+                                        ))}
+                                      </div>
+                                      {r.reason && <div className="text-slate-700 mt-0.5">{r.reason}</div>}
+                                      {r.missing && <div className="text-slate-600 mt-0.5"><strong>Missing:</strong> {r.missing}</div>}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             );
                           })}
