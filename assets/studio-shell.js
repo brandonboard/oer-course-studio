@@ -464,7 +464,7 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and course materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Prompts include your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings, never the text of your OER books. The coverage check doesn't use AI at all."
+                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and course materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Prompts include your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings, never the text of your OER books. The keyword coverage check doesn't use AI; the optional AI review sends only each book's outline."
               ),
               h(
                 "div",
