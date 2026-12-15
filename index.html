@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-30"></script>
-  <script src="assets/ai-providers.js?v=2026-12-30"></script>
-  <script src="assets/studio-store.js?v=2026-12-30"></script>
-  <script src="assets/studio-shell.js?v=2026-12-30"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-30"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-30"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-30"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-30"></script>
-  <script src="assets/openstax-content.js?v=2026-12-30"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-30"></script>
-  <script src="assets/slide-design.js?v=2026-12-30"></script>
-  <script src="assets/course-extras.js?v=2026-12-30"></script>
-  <script src="assets/canvas-cartridge.js?v=2026-12-30"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-31"></script>
+  <script src="assets/ai-providers.js?v=2026-12-31"></script>
+  <script src="assets/studio-store.js?v=2026-12-31"></script>
+  <script src="assets/studio-shell.js?v=2026-12-31"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-31"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-31"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-31"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-31"></script>
+  <script src="assets/openstax-content.js?v=2026-12-31"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-31"></script>
+  <script src="assets/slide-design.js?v=2026-12-31"></script>
+  <script src="assets/course-extras.js?v=2026-12-31"></script>
+  <script src="assets/canvas-cartridge.js?v=2026-12-31"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -383,14 +383,16 @@
     // A module's readings, skipping any reading an earlier module already assigns. `usedBy` maps a
     // reading to the module that has it. Returns { readings, repeats: [{ reading, moduleNumber }] } where
     // repeats are outcomes whose every candidate is taken (left without a reading here).
-    function distinctModuleReadings(mod, sources, audit, usedBy) {
+    function distinctModuleReadings(mod, sources, audit, usedBy, avoid = null) {
       const part = mod.partOf ? mod.partOf.part - 1 : 0;
       const readings = [];
       const repeats = [];
       (mod.conceptIds || []).forEach((cid) => {
         const cands = readingCandidates(audit[cid], sources, part);
         if (!cands.length) return;
-        const free = cands.find((c) => !usedBy.has(c) || usedBy.get(c) === mod.moduleNumber);
+        const open = (c) => !usedBy.has(c) || usedBy.get(c) === mod.moduleNumber;
+        // Prefer a section no later module already uses, so fixing one module doesn't create a repeat further on.
+        const free = cands.find((c) => open(c) && !(avoid && avoid.has(c))) || cands.find(open);
         if (free) { if (!readings.includes(free)) readings.push(free); }
         else if (!repeats.some((x) => x.reading === cands[0])) repeats.push({ reading: cands[0], moduleNumber: usedBy.get(cands[0]) });
       });
@@ -3429,18 +3431,26 @@
         const audit = studio.aiAuditMap || {};
         const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
         const live = (r) => titles.some((t) => String(r || "").startsWith(t));
-        return modules.map((mod) => {
+        // Worked out in module order as one plan: each module sees the readings earlier modules will have
+        // after these suggestions, so applying them all at once leaves no repeats and nothing to redo.
+        const finalUsedBy = new Map();
+        const ordered = modules.slice().sort((a, b) => a.moduleNumber - b.moduleNumber);
+        const out = ordered.map((mod) => {
           const before = (mod.oerReadings || []).filter((r) => !isGenericReading(r));
-          const usedBy = usedBefore(mod);
-          const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy);
+          const usedBy = new Map(finalUsedBy);
+          // Readings later modules already use, except ones this module already has (it keeps those).
+          const laterHave = new Set(ordered.filter((m) => m.moduleNumber > mod.moduleNumber).flatMap((m) => m.oerReadings || []).filter((r) => !before.includes(r)));
+          const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy, laterHave);
           const after = picked.readings;
+          const keep = (list) => list.forEach((r) => { if (!finalUsedBy.has(r)) finalUsedBy.set(r, mod.moduleNumber); });
           // Readings this module repeats from an earlier one.
           const repeated = before.filter((r) => usedBy.has(r)).map((r) => ({ reading: r, moduleNumber: usedBy.get(r) }));
-          if (!after.length && !repeated.length) return null;
+          if (!after.length && !repeated.length) { keep(before); return null; }
           const same = before.length === after.length && before.every((r) => after.includes(r));
-          if (same) return null;
+          if (same) { keep(before); return null; }
           const key = after.join("|") || "none:" + before.join("|");
-          if (mod.readingSuggestionDismissed === key) return null;
+          if (mod.readingSuggestionDismissed === key) { keep(before); return null; }
+          keep(after);
           return {
             moduleNumber: mod.moduleNumber,
             title: OerRemixCore.stripModulePrefix(mod.title),
@@ -3454,6 +3464,7 @@
             hasAssessments: Boolean(moduleAssessments[mod.moduleNumber] && (moduleAssessments[mod.moduleNumber].generatedAt || (moduleAssessments[mod.moduleNumber].quiz || []).length))
           };
         }).filter(Boolean);
+        return out;
       }, [modules, studio.aiAuditMap, safeOerSources, moduleAssessments]);
 
       // Fills only modules with no real reading yet and no assessments built.
@@ -3490,6 +3501,9 @@
         studio.setStatusBanner("Built assessments for " + ok + " of " + items.length + " modules" + (ok < items.length ? "; the rest failed, so build them one at a time." : "."));
       };
       const [selectedProposals, setSelectedProposals] = useState(null); // Set of module numbers, null = all
+      // A new or changed set of suggestions starts with every one ticked.
+      const proposalKeys = readingProposals.map((p) => p.moduleNumber + ":" + p.key).join(",");
+      useEffect(() => { setSelectedProposals(null); }, [proposalKeys]);
       const applyReadingProposals = async (nums, rebuild) => {
         setReadingDialog(null);
         const chosen = readingProposals.filter((p) => nums.includes(p.moduleNumber));
@@ -6629,7 +6643,7 @@
                         data-ai-review
                         onClick={() => handleAiCoverageReview()}
                         disabled={!studio.apiKey || isAiReviewing || !safeOerSources.length}
-                        title={studio.apiKey ? "Ask the AI to judge coverage by meaning, using each book's table of contents (no book text is sent)" : "Set up an AI key to use this"}
+                        title={studio.apiKey ? "Ask the AI to compare your outcomes with each book's outline (section titles, objectives, headings, key terms) by meaning. No chapter text is sent." : "Set up an AI key to use this"}
                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
                       >
                         {isAiReviewing ? "Reviewing…" : "✨ Review with AI"}
@@ -6665,19 +6679,20 @@
                               <div className="text-[11px] text-slate-600">Optional · uses your AI key · button: ✨ Review with AI</div>
                             </div>
                           </div>
-                          <p className="leading-relaxed">Asks the AI whether each book <em>teaches</em> each outcome, judged by meaning. Each book is reviewed separately: covered, partly covered or not covered, a depth from 0 to 5, the sections, what they cover and what&rsquo;s missing. The best rating and depth is the best match.</p>
+                          <p className="leading-relaxed">Sends the AI each book&rsquo;s <strong>outline</strong>: every section&rsquo;s title, learning objectives, headings and key terms (see the table below). The AI compares each outcome with that outline by meaning rather than exact words, so it can tell that an outcome about &ldquo;measures of spread&rdquo; fits a section on variance and standard deviation even when they share no words.</p>
+                          <p className="leading-relaxed">Each book is reviewed separately: covered, partly covered or not covered, a depth from 0 to 5, the sections, what they cover and what&rsquo;s missing. The best rating and depth is the best match.</p>
                           <p className="leading-relaxed">Once you run it, it&rsquo;s shown first for each outcome; the keyword evidence is still there underneath.</p>
-                          <p className="leading-relaxed text-slate-600"><strong>Limit:</strong> it never sees the book&rsquo;s text, only its table of contents (below), so it can&rsquo;t confirm how a topic is explained.</p>
+                          <p className="leading-relaxed text-slate-600"><strong>Limit:</strong> it reads the outline, not the chapters. It can tell what a section sets out to teach, but not how well or how thoroughly the chapter explains it. The app sends only the outline to keep requests small enough for free AI plans.</p>
                         </div>
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border border-slate-200 rounded-lg text-[11px]" data-what-each-reads>
                           <caption className="text-left font-bold text-slate-800 mb-1">What each check reads, by kind of source</caption>
                           <thead className="bg-slate-50">
-                            <tr><th scope="col" className="p-2">Source</th><th scope="col" className="p-2 text-emerald-900">1. Keyword check reads</th><th scope="col" className="p-2 text-indigo-900">2. AI review sees</th></tr>
+                            <tr><th scope="col" className="p-2">Source</th><th scope="col" className="p-2 text-emerald-900">1. Keyword check reads</th><th scope="col" className="p-2 text-indigo-900">2. AI review reads</th></tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            <tr><th scope="row" className="p-2">OpenStax link</th><td className="p-2">Each section&rsquo;s title, objectives, key terms, headings, and word counts from its full teaching text</td><td className="p-2" rowSpan={3}>Only the table of contents: section titles, learning objectives, headings and key terms. Never the book&rsquo;s text, for any source.</td></tr>
+                            <tr><th scope="row" className="p-2">OpenStax link</th><td className="p-2">Each section&rsquo;s title, objectives, key terms, headings, and word counts from its full teaching text</td><td className="p-2" rowSpan={3}>The outline only: section titles, learning objectives, headings and key terms. Not the chapter text, for any source, even when the keyword check has it.</td></tr>
                             <tr><th scope="row" className="p-2">Pressbooks link</th><td className="p-2">The full text of every chapter</td></tr>
                             <tr><th scope="row" className="p-2">Uploaded PDF, EPUB or Word file</th><td className="p-2">The full text</td></tr>
                             <tr><th scope="row" className="p-2">Other links</th><td className="p-2">Only the chapter titles you type in</td><td className="p-2">Only those chapter titles</td></tr>
@@ -6685,7 +6700,7 @@
                         </table>
                       </div>
                       <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 leading-relaxed">
-                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial match&rdquo; means the AI judged that a book teaches the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
+                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial match&rdquo; means the AI judged from the book&rsquo;s outline that it covers the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
                       </div>
                       <p className="leading-relaxed"><strong>Neither check changes your modules.</strong> Suggested reading changes appear above the results; you choose which to apply. Treat both checks as a starting point: open the section and confirm before you assign it.</p>
                     </div>
@@ -6716,7 +6731,7 @@
                           <li><strong>Uploaded PDF, EPUB or Word file:</strong> the full text. <em>Use this for any other book.</em></li>
                           <li><strong>Other links:</strong> chapter titles only, a high-level check. Upload the file instead if you can.</li>
                         </ul>
-                        <p className="text-slate-600">The optional AI review sees only section titles, objectives, headings and key terms, for every kind of source.</p>
+                        <p className="text-slate-600">The optional AI review reads only each section&rsquo;s outline (title, objectives, headings, key terms), not the chapter text, for every kind of source.</p>
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
@@ -6932,7 +6947,7 @@
                             <p className="text-[11px] text-slate-500 max-w-2xl">
                               {Object.values(studio.aiAuditMap || {}).some((a) => a?.aiReview)
                                 ? "Showing the AI review for each outcome; the keyword check's evidence is under each one. Open the sections to confirm."
-                                : "Showing the keyword check. Run ✨ Review with AI for a judgment by meaning. Open the sections to confirm."}
+                                : "Showing the keyword check. Run ✨ Review with AI to have the AI compare outcomes with each book's outline by meaning. Open the sections to confirm."}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px]">
