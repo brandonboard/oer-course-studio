@@ -345,6 +345,34 @@
     return result;
   }
 
+  // A compact table of contents for an AI review: section titles, objectives, headings
+  // and key terms only (never body text). Trimmed to keep the prompt a reasonable size.
+  async function buildReviewOutline(sources, maxChars = 60000) {
+    const books = [];
+    for (const src of sources || []) {
+      const data = await sectionsForSource(src);
+      books.push({ src, data });
+    }
+    const render = (limits) => books.map(({ src, data }) => {
+      const lines = data.sections.slice(0, 300).map((s) => {
+        const bits = [];
+        if ((s.objectives || []).length) bits.push("Objectives: " + s.objectives.slice(0, limits.obj).join("; "));
+        if ((s.headings || []).length && limits.head) bits.push("Headings: " + s.headings.slice(0, limits.head).join("; "));
+        if ((s.terms || []).length && limits.terms) bits.push("Key terms: " + s.terms.slice(0, limits.terms).join(", "));
+        return "- [" + s.label + "]" + (bits.length ? " " + bits.join(" | ") : "");
+      });
+      return "BOOK: " + (src.title || data.bookTitle || "Resource") + (data.evidence === "titles" ? " (chapter titles only)" : "") + "\n" + lines.join("\n");
+    }).join("\n\n");
+    let outline = "";
+    for (const limits of [{ obj: 4, head: 8, terms: 10 }, { obj: 3, head: 4, terms: 6 }, { obj: 2, head: 0, terms: 4 }, { obj: 1, head: 0, terms: 0 }]) {
+      outline = render(limits);
+      if (outline.length <= maxChars) break;
+    }
+    const sectionIndex = [];
+    books.forEach(({ src, data }) => data.sections.forEach((s) => sectionIndex.push({ label: s.label, url: s.url || src.url || "", sourceId: src.id, sourceTitle: src.title || data.bookTitle })));
+    return { outline: outline.slice(0, maxChars), sectionIndex };
+  }
+
   // Section data (objectives, key terms, glossary, word count) for readings like
   // "Calculus Volume 1 — 2.3 The Limit Laws". Returns [] for sources without bundled data.
   async function sectionsForLabels(src, labels) {
@@ -486,5 +514,5 @@
       .slice(0, limit);
   }
 
-  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
+  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
 })(window);

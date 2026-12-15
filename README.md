@@ -28,9 +28,12 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 - `assets/oer-coverage.js`: the outcome coverage check, book-grounded quiz questions, and simulation suggestions. Runs in the browser; no book text is sent anywhere.
 - `assets/studio-store.js`, `assets/studio-shell.js`: Course Studio state and shared header/navigation.
 - `assets/oer-remix-core.js`: license parsing, compatibility checks, attributions, reader storage (shared by both pages).
-- `assets/oer-remix-publish.js`: EPUB/Word import, editing support, EPUB and website builders, backups (Remix & Publish only).
+- `assets/oer-remix-publish.js`: EPUB/Word import, editing support, EPUB and website builders, backups (Remix & Publish only). Also builds the Pressbooks import file (WordPress WXR): one part per module and one chapter per reading, each with its own `pb_section_license` and `pb_section_author`, plus glossary terms. Pressbooks reads those on import (see `inc/modules/import/wordpress/class-wxr.php` in the Pressbooks source).
+- `assets/openstax-content.js`: brings OpenStax section text into the reader. It fetches the CNXML source from OpenStax's public GitHub repositories (`raw.githubusercontent.com/openstax/osbooks-*`; each book's repository is recorded as `repo` in `assets/openstax/*.json`) and converts it to HTML, keeping figures, tables, math (MathML) and worked examples and leaving out end-of-section exercises and solutions.
 
 AI features are optional and use the user's own API key for the provider they choose (Google Gemini, Claude, OpenAI or OpenRouter; see `assets/ai-providers.js`). The key is stored only in their browser and sent only to that provider. Gemini has a free tier; the others are pay-as-you-go and billed separately from ChatGPT or Claude.ai subscriptions. OpenAI may refuse requests made directly from web pages; the settings dialog's Test key button shows whether it works, and OpenRouter can reach OpenAI models when it doesn't.
+
+What AI prompts contain: course code, title and description; outcomes and module titles; the syllabus text when a syllabus is imported with AI on (first 9,000 characters); instructor notes; and, for assigned readings, the book and section titles, headings, learning objectives and key terms. Prompts never include the body text of OER books. The OER coverage check is local term matching against section data and doesn't call AI. The optional **Review with AI** on the OER Library tab sends the outcomes and each book's table of contents (section titles, learning objectives, headings and key terms), never body text, and asks the AI to judge coverage by meaning.
 
 License guidance in the app is general information based on Creative Commons license terms, not legal advice.
 
@@ -48,4 +51,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-21, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-22, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).

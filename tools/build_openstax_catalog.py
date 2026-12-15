@@ -208,6 +208,8 @@ def build(repo, slug, outdir):
         "attribution": "Section titles, objectives, key terms and excerpts from " + book_title +
                        " by OpenStax, " + license_name + " (" + license_url + "). Access for free at https://openstax.org/books/" + slug + ".",
         "stemmer": 2,
+        # GitHub repository the section text comes from (the reader fetches it from raw.githubusercontent.com)
+        "repo": os.path.basename(os.path.normpath(repo)),
         "sections": sections,
     }
     os.makedirs(outdir, exist_ok=True)
@@ -222,7 +224,7 @@ def build_index(outdir):
     for name in sorted(os.listdir(outdir)):
         if name.endswith(".json") and name != "index.json":
             d = json.load(open(os.path.join(outdir, name)))
-            books.append({"slug": d["slug"], "title": d["title"], "license": d["license"], "sections": len(d["sections"])})
+            books.append({"slug": d["slug"], "title": d["title"], "license": d["license"], "sections": len(d["sections"]), "repo": d.get("repo", "")})
     with open(os.path.join(outdir, "index.json"), "w") as f:
         json.dump({"books": books}, f, separators=(",", ":"))
     print(len(books), "books in index")

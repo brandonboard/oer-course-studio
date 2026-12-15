@@ -131,7 +131,7 @@
     const byId = new Map();
     for (let page = 1; page <= 20; page++) {
       if (onProgress) onProgress("Reading chapters " + ((page - 1) * 100 + 1) + "+ from Pressbooks…", Math.min(90, page * 15));
-      const r = await fetchJson(info.base + "/wp-json/pressbooks/v2/chapters?per_page=100&page=" + page + "&_fields=id,title,content,link", 30000);
+      const r = await fetchJson(info.base + "/wp-json/pressbooks/v2/chapters?per_page=100&page=" + page + "&_fields=id,title,content,link,meta", 30000);
       if (!r.ok || !Array.isArray(r.data) || !r.data.length) break;
       r.data.forEach((c) => byId.set(c.id, c));
       if (r.data.length < 100) break;
@@ -165,6 +165,8 @@
         id: "pb" + c.id,
         title: P().htmlToText(c.title?.rendered || t.title || "Chapter " + (i + 1)).trim(),
         link: c.link || t.link || "",
+        // Pressbooks chapters can carry their own license (pb_section_license).
+        license: (window.OerRemixCore && OerRemixCore.licenseFromPressbooksSlug(c.meta && c.meta.pb_section_license)) || "",
         html,
         text,
         ...enrich,
@@ -277,7 +279,7 @@
       url: url || "",
       license: parsed.license || "",
       chapters: parsed.chapters.map((c) => c.title).join("; "),
-      contentChapters: parsed.chapters.map((c) => ({ id: c.id, title: c.title })),
+      contentChapters: parsed.chapters.map((c) => ({ id: c.id, title: c.title, ...(c.link ? { link: c.link } : {}), ...(c.license ? { license: c.license } : {}) })),
       contentId: id,
       importedFrom: parsed.format === "Pressbooks" ? "Pressbooks: " + url : parsed.format + " file: " + fileName,
       textSource: parsed.format === "Pressbooks" ? "pressbooks" : parsed.format === "PDF" && !parsed.hasOutline ? "pdf-pages" : "file"

@@ -96,6 +96,36 @@
     return { text: lead + work + by + ", " + licText + "." + changes, url: item.url || "", licenseUrl: licenseUrl(lic) };
   }
 
+  // TASL attribution as HTML: the title links to the source, the license name links to its deed.
+  // No bare URLs, so screen readers announce meaningful link text.
+  function buildTaslAttributionHtml(item) {
+    const lic = parseOerLicense(item.license);
+    const deed = licenseUrl(lic);
+    const link = (href, text) => (href ? "<a href='" + escapeHtml(href) + "'>" + text + "</a>" : text);
+    const sourceUrl = item.sourceUrl || item.url || "";
+    const work = item.section
+      ? "“" + link(sourceUrl, escapeHtml(item.section)) + "” from " + (item.bookUrl && item.bookUrl !== sourceUrl ? link(item.bookUrl, "<cite>" + escapeHtml(item.title || "OER resource") + "</cite>") : "<cite>" + escapeHtml(item.title || "OER resource") + "</cite>")
+      : link(sourceUrl, "<cite>" + escapeHtml(item.title || "OER resource") + "</cite>");
+    const by = item.author ? " by " + escapeHtml(item.author) : "";
+    const licHtml = lic.kind === "unknown" ? "license not verified" : "licensed under " + link(deed, escapeHtml(lic.label));
+    const changes = item.changes ? " " + escapeHtml(item.changes.replace(/\s*$/, "").replace(/([^.])$/, "$1.")) : "";
+    return (item.adapted ? "Adapted from " : "") + work + by + ", " + licHtml + "." + changes;
+  }
+
+  // Pressbooks section-license slugs (pb_section_license) ↔ license labels.
+  const PB_LICENSE_LABELS = {
+    "cc-by": "CC BY 4.0", "cc-by-sa": "CC BY-SA 4.0", "cc-by-nd": "CC BY-ND 4.0", "cc-by-nc": "CC BY-NC 4.0",
+    "cc-by-nc-sa": "CC BY-NC-SA 4.0", "cc-by-nc-nd": "CC BY-NC-ND 4.0", "cc-zero": "CC0 1.0", "public-domain": "Public Domain",
+    "all-rights-reserved": "All Rights Reserved"
+  };
+  function licenseFromPressbooksSlug(slug) { return PB_LICENSE_LABELS[String(slug || "").toLowerCase()] || ""; }
+  function pressbooksLicenseSlug(raw) {
+    const lic = parseOerLicense(raw);
+    if (lic.kind === "pd") return /public domain/i.test(String(raw)) && !/cc0/i.test(String(raw)) ? "public-domain" : "cc-zero";
+    if (lic.kind !== "cc") return "all-rights-reserved";
+    return ["cc", "by"].concat(lic.nc ? ["nc"] : [], lic.sa ? ["sa"] : [], lic.nd ? ["nd"] : []).join("-");
+  }
+
   // Whether a reading's text may be edited (adapted), and what license the adapted version carries.
   function adaptationRule(license) {
     const lic = parseOerLicense(license);
@@ -135,7 +165,7 @@
   function getActiveProjectId() { try { return localStorage.getItem(ACTIVE_PROJECT_KEY) || ""; } catch (e) { return ""; } }
   function readProjectSnapshot(id) { return id ? readJson(PROJECT_DATA_PREFIX + id, null) : null; }
 
-  function emptyRemix() { return { remixPlan: {}, remixSettings: { ...SETTINGS_DEFAULTS }, sources: [] }; }
+  function emptyRemix() { return { remixPlan: {}, remixSettings: { ...SETTINGS_DEFAULTS }, sources: [], contentAttachments: {} }; }
 
   function loadRemix(projectId) {
     if (!projectId) return emptyRemix();
@@ -144,7 +174,8 @@
     return {
       remixPlan: rec.remixPlan || {},
       remixSettings: { ...SETTINGS_DEFAULTS, ...(rec.remixSettings || {}) },
-      sources: Array.isArray(rec.sources) ? rec.sources : []
+      sources: Array.isArray(rec.sources) ? rec.sources : [],
+      contentAttachments: rec.contentAttachments && typeof rec.contentAttachments === "object" ? rec.contentAttachments : {}
     };
   }
 
@@ -178,12 +209,16 @@
   function resolveRemixItem(item, sources) {
     if (!item || item.type !== "oer") return item;
     const src = (sources || []).find((s) => s.id === item.sourceId);
+    // A chapter can carry its own web address and license (Pressbooks section licenses, OpenStax pages).
+    const ch = src && item.contentChapterId ? (src.contentChapters || []).find((c) => c.id === item.contentChapterId) : null;
     return {
       ...item,
       title: (src && src.title) || item.title || "OER resource",
       author: (src && src.author) || item.author || "",
-      license: (src && src.license) || item.license || "",
+      license: (ch && ch.license) || (src && src.license) || item.license || "",
       url: item.url || (src && src.url) || "",
+      sourceUrl: item.url || (ch && ch.link) || (src && src.url) || "",
+      bookUrl: (src && src.url) || "",
       hasContent: Boolean(src && src.contentId && item.contentChapterId),
       adapted: Boolean(item.edited && item.contentChapterId),
       sourceMissing: !src
@@ -210,9 +245,7 @@
         "<li style='margin:8px 0'>" + linked +
         (i.section ? " — <em>" + escapeHtml(i.title) + "</em>" : "") +
         (i.instructions ? "<br/>" + escapeHtml(i.instructions) : "") +
-        "<br/><small style='color:#475569'>" + escapeHtml(att.text) +
-        (att.licenseUrl ? " <a href='" + escapeHtml(att.licenseUrl) + "' target='_blank' rel='noopener noreferrer'>License terms</a>" : "") +
-        "</small></li>"
+        "<br/><small style='color:#475569'>" + buildTaslAttributionHtml(i) + "</small></li>"
       );
     });
     out.push("</ol></div>");
@@ -226,19 +259,18 @@
     moduleGroups.forEach((g) => {
       const items = (g.items || []).filter((i) => i.type === "oer");
       if (!items.length) return;
-      out.push("<" + tag + ">Module " + g.moduleNumber + ": " + escapeHtml(g.title) + "</" + tag + "><ul>");
+      out.push("<" + tag + ">Module " + g.moduleNumber + ": " + escapeHtml(stripModulePrefix(g.title)) + "</" + tag + "><ul>");
       items.forEach((i) => {
-        const att = buildTaslAttribution(i);
-        out.push(
-          "<li>" + escapeHtml(att.text) +
-          (att.url ? " Source: <a href='" + escapeHtml(att.url) + "'>" + escapeHtml(att.url) + "</a>." : "") +
-          (att.licenseUrl ? " License: <a href='" + escapeHtml(att.licenseUrl) + "'>" + escapeHtml(att.licenseUrl) + "</a>" : "") +
-          "</li>"
-        );
+        out.push("<li>" + buildTaslAttributionHtml(i) + "</li>");
       });
       out.push("</ul>");
     });
     return out.join("\n");
+  }
+
+  // "Module 3: Measures of Spread" → "Measures of Spread", so callers can add their own "Module 3:".
+  function stripModulePrefix(title) {
+    return String(title || "").replace(/^\s*(module|unit|week|chapter|lesson)\s*\d+[a-z]?\s*[:.\-–—]\s*/i, "").trim() || String(title || "");
   }
 
   global.OerRemixCore = {
@@ -247,6 +279,7 @@
     escapeHtml, parseOerLicense, licenseUrl, analyzeRemixLicenses, buildTaslAttribution, adaptationRule, csvCell,
     getProjectIndex, getActiveProjectId, readProjectSnapshot,
     emptyRemix, loadRemix, saveRemix, hasRemix, deleteRemix, copyRemix, migrateFromSnapshot,
-    resolveRemixItem, curatedReadingsHtml, attributionListHtml
+    resolveRemixItem, curatedReadingsHtml, attributionListHtml,
+    buildTaslAttributionHtml, licenseFromPressbooksSlug, pressbooksLicenseSlug, stripModulePrefix
   };
 })(window);

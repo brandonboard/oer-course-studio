@@ -346,7 +346,7 @@
               h(
                 "p",
                 { className: "text-slate-700 leading-relaxed" },
-                "Everything in the app works without AI, but functionality is limited. With a key, the app can draft learning outcomes, quiz questions, multi-week projects, lecture slides, study guides and practice problems for you. Your key stays in this browser, and only titles, objectives and headings are sent, never the text of your OER books."
+                "Everything in the app works without AI, but functionality is limited. With a key, the app can draft learning outcomes, quiz questions, multi-week projects, lecture slides, study guides and practice problems for you. Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings. It never sees the text of your OER books, and the coverage check runs entirely in your browser."
               ),
               h(
                 "div",
@@ -464,7 +464,7 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and course materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Only titles, objectives and headings go into prompts, never the text of your OER books."
+                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and course materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Prompts include your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings, never the text of your OER books. The coverage check doesn't use AI at all."
               ),
               h(
                 "div",

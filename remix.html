@@ -10,9 +10,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-15"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-15"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-15"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-22"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-22"></script>
+  <script src="assets/openstax-content.js?v=2026-12-22"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -292,8 +294,10 @@
       const nodes = snapshot?.graph?.nodes || [];
       const courseSources = snapshot?.oerSources || [];
       const allSources = useMemo(
-        () => [...courseSources.map((s) => ({ ...s, origin: "course" })), ...remix.sources.map((s) => ({ ...s, origin: "reader" }))],
-        [courseSources, remix.sources]
+        () => [...courseSources.map((s) => ({ ...s, origin: "course" })), ...remix.sources.map((s) => ({ ...s, origin: "reader" }))]
+          // Text brought in on this page (e.g. OpenStax sections) for sources that don't carry their own.
+          .map((s) => (!s.contentId && remix.contentAttachments && remix.contentAttachments[s.id] ? { ...s, ...remix.contentAttachments[s.id] } : s)),
+        [courseSources, remix.sources, remix.contentAttachments]
       );
       const nodeAudit = useMemo(() => {
         const map = {};
@@ -525,6 +529,57 @@
           setImporting(false);
         }
       };
+      // ---------- OpenStax: bring the assigned sections' text into the reader ----------
+      const [openStaxBusy, setOpenStaxBusy] = useState(null); // { id, text }
+      const openStaxSlug = (src) => (window.OerCoverage ? OerCoverage.catalogSlugForSource(src) : "");
+      const includeOpenStaxText = async (src) => {
+        const slug = openStaxSlug(src);
+        if (!slug || !window.OpenStaxContent) return;
+        setOpenStaxBusy({ id: src.id, text: "Loading the book's contents…" });
+        try {
+          const book = await OerCoverage.loadOpenStaxBook(slug);
+          const assigned = modules.flatMap((m) => getItems(m.moduleNumber).filter((i) => i.type === "oer" && i.sourceId === src.id));
+          const numbers = new Set(assigned.map((i) => (String(i.section || "").match(/(\d+\.\d+)/) || [])[1]).filter(Boolean));
+          const wanted = book.sections.filter((s) => numbers.has(s.number));
+          if (!wanted.length) {
+            setBanner("Assign sections of “" + src.title + "” to modules first (for example “2.1 Display Data”), then bring in their text.");
+            return;
+          }
+          const existingId = remix.contentAttachments?.[src.id]?.contentId;
+          const existing = existingId ? await P.OerContentStore.get(existingId) : null;
+          const have = new Set((existing?.chapters || []).map((c) => c.id));
+          const missing = wanted.filter((s) => !have.has(s.id));
+          const { record, failed } = await OpenStaxContent.importSections(book, missing, ({ done, total, label }) =>
+            setOpenStaxBusy({ id: src.id, text: label ? "Section " + (done + 1) + " of " + total + ": " + label : "Saving…" }));
+          const chapters = [...(existing?.chapters || []), ...record.chapters];
+          const contentId = existingId || newId("osx_");
+          await P.OerContentStore.put(contentId, { chapters, images: { ...(existing?.images || {}), ...record.images }, format: "OpenStax", fileName: book.title });
+          const contentChapters = chapters.map((c) => ({ id: c.id, title: c.title, link: c.link, license: c.license }));
+          setRemix((r) => {
+            const plan = { ...r.remixPlan };
+            Object.keys(plan).forEach((k) => {
+              plan[k] = plan[k].map((i) => {
+                if (i.type !== "oer" || i.sourceId !== src.id || i.contentChapterId) return i;
+                const num = (String(i.section || "").match(/(\d+\.\d+)/) || [])[1];
+                const sec = num && book.sections.find((x) => x.number === num);
+                if (!sec || !chapters.some((c) => c.id === sec.id)) return i;
+                return { ...i, contentChapterId: sec.id, changes: !i.changes || i.changes === C.DEFAULT_CHANGES ? C.INCLUDED_CHANGES : i.changes };
+              });
+            });
+            return { ...r, remixPlan: plan, contentAttachments: { ...(r.contentAttachments || {}), [src.id]: { contentId, contentChapters } } };
+          });
+          setBanner(
+            "Included the text of " + record.chapters.length + " section" + (record.chapters.length === 1 ? "" : "s") + " from " + book.title +
+            (missing.length < wanted.length ? " (" + (wanted.length - missing.length) + " already included)" : "") +
+            (failed.length ? ". Couldn't load: " + failed.join(", ") + "; they stay as links." : ".")
+          );
+        } catch (err) {
+          setBanner("Couldn't bring in the OpenStax text: " + (err?.message || "unknown error") + ". The readings stay as links.");
+        } finally {
+          setOpenStaxBusy(null);
+        }
+      };
+
       const addLinkSource = () => {
         if (!linkForm.title.trim()) return;
         setRemix((r) => ({
@@ -561,6 +616,12 @@
         try {
           const book = await assemble();
           setWarnings(book.warnings);
+          if (kind === "pressbooks") {
+            const wxr = await P.buildPressbooksWxr(book);
+            downloadBlob(fileSlug(courseCode) + "_Course_Reader_Pressbooks.xml", wxr.blob);
+            setBanner("Pressbooks file ready: " + wxr.chapterCount + " chapters" + (wxr.glossaryCount ? " and " + wxr.glossaryCount + " glossary terms" : "") + ". Import it with Tools → Import → WordPress XML.");
+            return;
+          }
           const epub = await P.buildEpub(book);
           if (kind === "epub") {
             downloadBlob(fileSlug(courseCode) + "_Course_Reader.epub", epub);
@@ -698,7 +759,9 @@
                     <div key={src.id} className="p-3 flex flex-wrap items-start justify-between gap-3" data-source-id={src.id}>
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">{src.title}</span>
+                          {src.url
+                            ? <a href={src.url} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-indigo-800 underline">{src.title}<span className="sr-only"> (opens in a new tab)</span></a>
+                            : <span className="text-xs font-bold text-slate-900">{src.title}</span>}
                           <span className={"text-[10px] font-bold px-1.5 py-0.5 rounded border " + badgeClass(lic.code)}>{lic.code}</span>
                           <span className={"text-[10px] font-semibold px-1.5 py-0.5 rounded " + (src.origin === "course" ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700")}>
                             {src.origin === "course" ? "Course library" : "This reader only"}
@@ -706,8 +769,22 @@
                           {src.contentId && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">✓ Text & images ({(src.contentChapters || []).length} chapters)</span>}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {src.author ? "By " + src.author + " · " : ""}{src.importedFrom || src.url || "No web address"}
+                          {src.author ? "By " + src.author + " · " : ""}
+                          {src.importedFrom
+                            ? (/^Pressbooks: /.test(src.importedFrom) ? "Imported from Pressbooks" : src.importedFrom)
+                            : src.url ? "Linked from " + (() => { try { return new URL(src.url).hostname.replace(/^www\./, ""); } catch (e) { return "the web"; } })() : "No web address"}
                         </div>
+                        {openStaxSlug(src) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1" data-openstax-include={src.id}>
+                            <button type="button" disabled={!!openStaxBusy} onClick={() => includeOpenStaxText(src)}
+                              className="px-2.5 py-1 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold disabled:opacity-50">
+                              {openStaxBusy?.id === src.id ? "Bringing in text…" : src.contentId ? "Bring in text for newly assigned sections" : "Include the text of assigned sections"}
+                            </button>
+                            <span className="text-[11px] text-slate-500" aria-live={openStaxBusy?.id === src.id ? "polite" : undefined}>
+                              {openStaxBusy?.id === src.id ? openStaxBusy.text : "Copies the sections you've assigned (text, figures, math) from OpenStax's open source files, so the reader contains them instead of links."}
+                            </span>
+                          </div>
+                        )}
                         {lic.kind === "unknown" && <div className="text-[11px] font-semibold text-amber-700">License not recognized. {src.origin === "course" ? "Fix it in the Course Studio's OER Library." : "Set it here before assigning."}</div>}
                       </div>
                       {src.origin === "reader" && (
@@ -933,22 +1010,31 @@
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white border-2 border-indigo-200 rounded-xl p-5 shadow-sm space-y-2">
-                  <h3 className="text-sm font-bold text-slate-900">EPUB: for Pressbooks &amp; e-readers</h3>
+                  <h3 className="text-sm font-bold text-slate-900">EPUB: for e-readers and LMSs</h3>
                   <p className="text-[11px] text-slate-600">One chapter per module, plus About and Attributions pages, with all images packaged inside.</p>
-                  <details className="text-[11px] text-slate-600">
-                    <summary className="cursor-pointer font-semibold text-indigo-700">Importing into Pressbooks</summary>
-                    <ol className="list-decimal ml-4 mt-1 space-y-0.5">
-                      <li>In your book, go to <strong>Tools → Import</strong> and choose <strong>EPUB</strong>.</li>
-                      <li>Upload the file and select all items.</li>
-                      <li>Set “About This Reader” to <em>Front Matter</em> and “Attributions” to <em>Back Matter</em>; leave modules as <em>Chapters</em>.</li>
-                      <li>Pressbooks places imported chapters in the book's first part; rename it or add parts afterward.</li>
-                    </ol>
-                  </details>
+
                   <button type="button" onClick={() => runBuild("epub")} disabled={!oerItems.length || building}
                     className="w-full px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50">
                     {building === "epub" ? "Building…" : "⬇ Download EPUB"}
+                  </button>
+                </div>
+                <div className="bg-white border-2 border-emerald-200 rounded-xl p-5 shadow-sm space-y-2" data-pressbooks-export>
+                  <h3 className="text-sm font-bold text-slate-900">Pressbooks</h3>
+                  <p className="text-[11px] text-slate-600">A Pressbooks import file: each module becomes a part and each reading a chapter, with its own license and author set in the chapter's metadata. Key terms are added to the book's glossary.</p>
+                  <details className="text-[11px] text-slate-600">
+                    <summary className="cursor-pointer font-semibold text-emerald-700">Importing into Pressbooks</summary>
+                    <ol className="list-decimal ml-4 mt-1 space-y-0.5">
+                      <li>In your book, go to <strong>Tools → Import</strong> and choose <strong>WordPress XML (WXR)</strong>.</li>
+                      <li>Upload the downloaded .xml file and select all items.</li>
+                      <li>Each chapter's license appears in its Chapter Metadata (Section license). If your book shows licenses at the end of each chapter, they'll display automatically.</li>
+                      <li>Figures from uploaded files are embedded in the chapters; figures from websites (such as OpenStax) are linked from their original location.</li>
+                    </ol>
+                  </details>
+                  <button type="button" onClick={() => runBuild("pressbooks")} disabled={!oerItems.length || building}
+                    className="w-full px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50">
+                    {building === "pressbooks" ? "Building…" : "⬇ Download for Pressbooks (.xml)"}
                   </button>
                 </div>
                 <div className="bg-white border-2 border-slate-200 rounded-xl p-5 shadow-sm space-y-2">
