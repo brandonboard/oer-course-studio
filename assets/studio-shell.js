@@ -47,7 +47,7 @@
           h(
             "div",
             { className: "w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-xs tracking-wider shadow-sm shrink-0" },
-            "IAI"
+            "OER"
           ),
           h(
             "div",
@@ -58,12 +58,12 @@
               h(
                 "span",
                 { className: "text-[11px] font-extrabold uppercase tracking-wider text-indigo-300" },
-                "OER Course-Building Studio"
+                "OER Course Studio"
               ),
               h(
                 "span",
                 { className: "hidden sm:inline-block text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold" },
-                studio?.courseCode || "IAI Course"
+                studio?.courseCode || "Course"
               )
             ),
             h(
