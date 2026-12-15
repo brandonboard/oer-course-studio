@@ -11,13 +11,13 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js"></script>
-  <script src="assets/studio-store.js"></script>
-  <script src="assets/studio-shell.js"></script>
-  <script src="assets/oer-remix-core.js"></script>
-  <script src="assets/oer-remix-publish.js"></script>
-  <script src="assets/oer-coverage.js"></script>
-  <script src="assets/oer-ingest.js"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-15"></script>
+  <script src="assets/studio-store.js?v=2026-12-15"></script>
+  <script src="assets/studio-shell.js?v=2026-12-15"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-15"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-15"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-15"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-15"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -878,6 +878,32 @@
         </div>
       );
     }
+
+    // Shows a readable message instead of a blank page if a tab fails to render.
+    class TabErrorBoundary extends React.Component {
+      constructor(props) { super(props); this.state = { error: null }; }
+      static getDerivedStateFromError(error) { return { error }; }
+      componentDidCatch(error, info) { console.error("Tab failed to render:", error, info?.componentStack); }
+      componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null }); }
+      render() {
+        if (!this.state.error) return this.props.children;
+        return (
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="max-w-2xl mx-auto bg-white border border-rose-200 rounded-xl p-5 shadow-sm space-y-2 text-sm">
+              <div className="font-bold text-rose-800">This tab couldn&rsquo;t load.</div>
+              <p className="text-slate-700">
+                This usually happens right after an update, when the browser still has some old files cached. Reloading the page normally fixes it. Your work is saved.
+              </p>
+              <p className="text-[11px] text-slate-500 font-mono break-all">{String(this.state.error?.message || this.state.error)}</p>
+              <button type="button" onClick={() => window.location.reload()} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Reload the page</button>
+            </div>
+          </div>
+        );
+      }
+    }
+
+    // Runs its render function as its own component, so errors in it reach TabErrorBoundary.
+    function RenderInside({ render }) { return render(); }
 
     function StandaloneCourseWorkbench() {
       const studio = window.useStudioWorkspace(1080);
@@ -2981,6 +3007,7 @@
               </div>
             )}
 
+            <TabErrorBoundary resetKey={activeTab}><RenderInside render={() => (<>
             {/* ===================================================================== */}
             {/* TAB 1: SYLLABUS & MODULES (Strictly Grounded in Verified OER Topics)  */}
             {/* ===================================================================== */}
@@ -4447,17 +4474,17 @@
                                       <div key={i} className={"rounded-lg border p-2 " + (i === 0 ? "border-slate-200 bg-slate-50" : "border-slate-100")}>
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <span className="text-[10px] font-bold uppercase text-slate-500">{i === 0 ? "Best match" : "Also in"}</span>
-                                          <span className="font-bold text-slate-800">{m.sourceTitle}</span>
+                                          <span className="font-bold text-slate-800">{m.sourceTitle || m.title || "OER source"}</span>
                                           <span className="text-slate-400">›</span>
                                           {m.url ? (
-                                            <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel} ↗</a>
+                                            <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel || "Open source"} ↗</a>
                                           ) : (
-                                            <span className="font-semibold text-slate-700">{m.sectionLabel}</span>
+                                            <span className="font-semibold text-slate-700">{m.sectionLabel || ""}</span>
                                           )}
                                           {m.evidenceLevel === "titles" && <span className="text-[10px] text-amber-700">(chapter title only)</span>}
                                         </div>
                                         <div className="text-[11px] text-slate-600 mt-0.5">
-                                          Matched <strong>{m.matchedTerms.join(", ")}</strong>{m.matchedIn.length ? " in " + m.matchedIn.join(", ") : ""}
+                                          Matched <strong>{(m.matchedTerms || []).join(", ") || "—"}</strong>{(m.matchedIn || []).length ? " in " + m.matchedIn.join(", ") : ""}
                                         </div>
                                         {i === 0 && m.snippet && <div className="text-[11px] text-slate-700 italic mt-1">{m.snippet}</div>}
                                       </div>
@@ -4893,6 +4920,8 @@
                 </div>
               </div>
             )}
+
+            </>)} /></TabErrorBoundary>
 
             {/* Multi-Course Project Manager Modal (with "Are you sure?" Delete Confirmation) */}
             {showProjectManager && (
