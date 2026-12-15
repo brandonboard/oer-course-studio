@@ -36,6 +36,8 @@ AI features are optional and use the user's own API key for the provider they ch
 
 What AI prompts contain: course code, title and description; outcomes and module titles; the syllabus text when a syllabus is imported with AI on (first 9,000 characters); instructor notes; and, for assigned readings, the book and section titles, headings, learning objectives and key terms. Prompts never include the body text of OER books. The OER coverage check is local term matching against section data and doesn't call AI. The optional **Review with AI** on the OER Library tab sends the outcomes and each book's table of contents (section titles, learning objectives, headings and key terms), never body text, and asks the AI to judge coverage by meaning. Each resource is reviewed separately (two at a time, outcomes in batches of 10); rate limits are retried after the wait the provider asks for, and replies cut off for length are retried in smaller batches. Reading changes from either check are suggestions: module readings change only when the instructor applies them.
 
+Long AI jobs show a checklist of steps (building one module: reading sections, writing assessments, then each chosen material) with time elapsed on the current step. Any AI request with no reply within 2 minutes is tried once more and then reported, so nothing waits forever; a **Cancel** button stops the job and leaves the course as it was. While a job runs, the browser tab's title and icon show progress (for example "⏳ 40% · OER Course Studio") and change to a check mark when it finishes, so instructors can work in another tab. An optional **Notify me when it's done** sends a browser notification if the tab is in the background.
+
 License guidance in the app is general information based on Creative Commons license terms, not legal advice.
 
 ## Bundled data
@@ -52,4 +54,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-25, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-26, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).

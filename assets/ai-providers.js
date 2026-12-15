@@ -34,16 +34,40 @@
     return msg;
   }
 
-  // fetch that turns a browser block (CORS / network) into a plain-language error.
-  async function reach(providerLabel, url, opts) {
+  // fetch with a time limit and an optional cancel signal; turns a browser block (CORS / network)
+  // into a plain-language error. ctl: { signal, timeoutMs }.
+  const DEFAULT_TIMEOUT_MS = 120000;
+  async function reach(providerLabel, url, opts, ctl = {}) {
+    const ac = new AbortController();
+    let why = "";
+    const timeoutMs = ctl.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS;
+    const timer = setTimeout(() => { why = "timeout"; ac.abort(); }, timeoutMs);
+    const onCancel = () => { why = "cancel"; ac.abort(); };
+    if (ctl.signal) { if (ctl.signal.aborted) onCancel(); else ctl.signal.addEventListener("abort", onCancel, { once: true }); }
     try {
-      return await fetch(url, opts);
+      const res = await fetch(url, { ...opts, signal: ac.signal });
+      // Read the body inside the time limit too (a reply can stall midway).
+      const text = await res.text();
+      return {
+        ok: res.ok, status: res.status, headers: res.headers,
+        text: async () => text,
+        json: async () => JSON.parse(text)
+      };
     } catch (e) {
+      if (why === "cancel") { const err = new Error("Cancelled."); err.cancelled = true; throw err; }
+      if (why === "timeout") {
+        const err = new Error(providerLabel + " didn't reply within " + Math.round(timeoutMs / 1000) + " s.");
+        err.timedOut = true;
+        throw err;
+      }
       const err = new Error(
         "Your browser couldn't reach " + providerLabel + ". This usually means the provider doesn't accept requests from web pages, or you're offline."
       );
       err.blocked = true;
       throw err;
+    } finally {
+      clearTimeout(timer);
+      if (ctl.signal) ctl.signal.removeEventListener("abort", onCancel);
     }
   }
 
@@ -89,7 +113,7 @@
     if (!model && !discovered) {
       discovered = [];
       try {
-        const r = await reach("Google Gemini", GEMINI_BASE, { headers: { "x-goog-api-key": key } });
+        const r = await reach("Google Gemini", GEMINI_BASE, { headers: { "x-goog-api-key": key } }, { signal: opts.signal, timeoutMs: 15000 });
         if (r.ok) {
           const d = await r.json();
           discovered = (d.models || [])
@@ -110,7 +134,11 @@
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32768 } })
+        }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m }); return null; }
+          throw e;
         });
+        if (!res) continue; // timed out: try once more
         if (res.ok) {
           const d = await res.json();
           const cand = d?.candidates?.[0];
@@ -148,7 +176,7 @@
   });
   async function pickAnthropicModel(key) {
     try {
-      const r = await reach("Claude", ANTHROPIC + "/models?limit=50", { headers: anthropicHeaders(key) });
+      const r = await reach("Claude", ANTHROPIC + "/models?limit=50", { headers: anthropicHeaders(key) }, { timeoutMs: 15000 });
       if (r.ok) {
         const ids = ((await r.json()).data || []).map((m) => m.id); // newest first
         return ids.find((id) => /sonnet/i.test(id)) || ids.find((id) => /haiku/i.test(id)) || ids[0] || "";
@@ -168,7 +196,11 @@
           method: "POST",
           headers: anthropicHeaders(key),
           body: JSON.stringify({ model: m, max_tokens: 16000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
+        }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m }); return null; }
+          throw e;
         });
+        if (!res) continue;
         if ((res.status === 429 || res.status === 529) && attempt < 2) {
           const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
           if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model: m });
@@ -202,7 +234,11 @@
         messages: [{ role: "system", content: JSON_SYSTEM }, { role: "user", content: prompt }],
         ...(jsonMode ? { response_format: { type: "json_object" } } : {})
       })
+    }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+      if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model }); return null; }
+      throw e;
     });
+    if (!res) continue;
       if (res.status === 429 && attempt < 2) {
         const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
         if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model });
@@ -221,7 +257,7 @@
 
   const OPENAI = "https://api.openai.com/v1";
   async function pickOpenAiModel(key) {
-    const r = await reach("OpenAI", OPENAI + "/models", { headers: { Authorization: "Bearer " + key } });
+    const r = await reach("OpenAI", OPENAI + "/models", { headers: { Authorization: "Bearer " + key } }, { timeoutMs: 15000 });
     if (!r.ok) throw new Error("OpenAI: " + (await errorText(r)));
     const models = ((await r.json()).data || [])
       .filter((m) => /^gpt-\d/i.test(m.id) && !/audio|realtime|image|transcribe|tts|search|instruct|codex|preview|\d{4}-\d{2}-\d{2}/i.test(m.id))
@@ -305,12 +341,12 @@
     set(modelStorage(provider), String(model || "").trim());
   }
 
-  async function callJson(prompt, { provider = getProvider(), key, model, onRetry } = {}) {
+  async function callJson(prompt, { provider = getProvider(), key, model, onRetry, signal, timeoutMs } = {}) {
     const p = PROVIDERS[provider] || PROVIDERS.gemini;
     const k = cleanKey(key !== undefined ? key : getKey(p.id));
     if (!k) return null;
     const m = model !== undefined ? String(model || "").trim() : getModel(p.id);
-    return p.call(k, prompt, m, { onRetry });
+    return p.call(k, prompt, m, { onRetry, signal, timeoutMs });
   }
 
   // Small round trip to check a key (and that the browser can reach the provider).
@@ -324,5 +360,5 @@
 
   const isStorageKey = (k) => k === PROVIDER_KEY || /^iai_ai_(key|model)_|^iai_gemini_api_key$/.test(k || "");
 
-  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey };
+  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey, timeoutMs: DEFAULT_TIMEOUT_MS };
 })(window);
