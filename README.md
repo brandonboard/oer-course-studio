@@ -7,6 +7,7 @@ A browser-based studio for building courses around Open Educational Resources (O
 ## Pages
 
 - **Course Studio** (`index.html`): course map, module plan, OER library and coverage audit, assessments, IAI transfer alignment, and LMS exports (Canvas Common Cartridge, QTI, HTML, syllabus).
+  - The Canvas cartridge turns project milestones, applied cases and written assignments into gradable assignments (Common Cartridge 1.3 assignment resources, which Canvas's importer reads with their points and, if a first day of class is set, due dates). Discussion prompts become discussion topics. Assignments import unpublished. Other LMSs that don't support the assignment extension still get the project and module pages.
 - **Remix & Publish** (`remix.html`): curate readings per module from the course's OER library and imported EPUB or Word files, make light edits, check license compatibility, and export an EPUB (for Pressbooks or e-readers), a GitHub Pages website, attributions, and a remix plan.
 
 ## How data is stored
@@ -47,4 +48,4 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-16, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-17, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).

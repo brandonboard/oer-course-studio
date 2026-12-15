@@ -14,10 +14,10 @@
 
   // App assumptions for student time per milestone (editable in the app).
   const MILESTONE_DEFAULTS = {
-    proposal: { title: "Proposal", deliverable: "A short proposal: topic, question and plan (about 1 page).", minutes: 60 },
-    draft: { title: "Draft", deliverable: "A full working draft for feedback.", minutes: 180 },
-    review: { title: "Peer review", deliverable: "Written feedback on two classmates' drafts.", minutes: 60 },
-    final: { title: "Final submission", deliverable: "The finished project, revised from feedback.", minutes: 240 }
+    proposal: { title: "Proposal", deliverable: "A short proposal: topic, question and plan (about 1 page).", minutes: 60, points: 5 },
+    draft: { title: "Draft", deliverable: "A full working draft for feedback.", minutes: 180, points: 10 },
+    review: { title: "Peer review", deliverable: "Written feedback on two classmates' drafts.", minutes: 60, points: 5 },
+    final: { title: "Final submission", deliverable: "The finished project, revised from feedback.", minutes: 240, points: null } // null: the rubric total
   };
 
   function defaultMilestones(start, due) {
@@ -54,6 +54,114 @@
       rubric: draftRubric(outcomes),
       template: true
     };
+  }
+
+  // Open pedagogy project: students make an openly licensed resource for future
+  // students, with their own choice of license or a private opt-out.
+  const OP_MILESTONES = [
+    { key: "choose", title: "Choose a topic and license", deliverable: "Pick a course topic you'll explain for future students, and choose a Creative Commons license for your work, or opt out of public sharing.", minutes: 45, points: 5 },
+    { key: "draft", title: "Draft your open resource", deliverable: "A draft explainer, worked example or study guide section based on the assigned OER reading, with attribution for anything you adapt.", minutes: 180, points: 10 },
+    { key: "review", title: "Peer review", deliverable: "Feedback on two classmates' drafts: accuracy, clarity for a new student, and attribution.", minutes: 60, points: 5 },
+    { key: "publish", title: "Revise and publish", deliverable: "Your revised resource. With your permission and chosen license, it joins the course's open study companion for future students.", minutes: 150, points: null }
+  ];
+  function newOpenPedagogyProject({ outcomes, start, due, agencyClause }) {
+    const s = Math.min(start, due), d = Math.max(start, due);
+    const span = d - s + 1;
+    const at = [s, s + Math.max(1, Math.floor((span - 1) / 2)), Math.max(s, d - 1), d].map((m) => Math.min(d, m));
+    return {
+      id: uid("proj"),
+      openPedagogy: true,
+      title: "Open pedagogy project: a resource for future students",
+      description:
+        "You'll create a short, openly licensed learning resource that helps next semester's students with one topic from this course, " +
+        "grounded in our assigned OER reading. You choose how it's shared." + (agencyClause ? "\n\n" + agencyClause : ""),
+      outcomeIds: (outcomes || []).map((o) => o.id),
+      startModule: s,
+      dueModule: d,
+      milestones: OP_MILESTONES.map((m, i) => ({ id: uid("ms"), module: at[i], title: m.title, deliverable: m.deliverable, minutes: m.minutes, points: m.points })),
+      rubric: [
+        { id: uid("rb"), criterion: "Accuracy", description: "Explains the topic correctly, consistent with the assigned OER reading.", points: 15 },
+        { id: uid("rb"), criterion: "Helpful for future students", description: "Clear, approachable and focused on what a new student needs.", points: 15 },
+        { id: uid("rb"), criterion: "Attribution and licensing", description: "Credits adapted material correctly (TASL) and states the chosen license or opt-out.", points: 10 },
+        { id: uid("rb"), criterion: "Revision from feedback", description: "Final version responds to peer feedback.", points: 10 }
+      ],
+      template: true
+    };
+  }
+
+  // Points for a milestone: its own value, or the rubric total for the final one.
+  // Blank means: the rubric total for the last milestone, 10 points for the others.
+  function milestonePoints(project, milestone) {
+    if (milestone.points !== "" && milestone.points !== null && milestone.points !== undefined) {
+      const own = parseFloat(milestone.points);
+      if (own >= 0) return own;
+    }
+    const sorted = (project.milestones || []).slice().sort((x, y) => Number(x.module) - Number(y.module));
+    if (sorted.length && sorted[sorted.length - 1].id === milestone.id) {
+      const total = (project.rubric || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+      return total || 100;
+    }
+    return 10;
+  }
+
+  // ---- Canvas (Common Cartridge 1.3 assignment extension; Canvas reads it on import) ----
+
+  // Due date for a module: the chosen weekday/time in that module's week, counting from
+  // the first day of class. Returns an ISO timestamp, or "" without a first day.
+  function dueDateFor(mod, settings) {
+    if (!settings || !settings.firstDay) return "";
+    const first = new Date(settings.firstDay + "T00:00:00");
+    if (isNaN(first)) return "";
+    const week = parseInt((String(mod.pacing || "").match(/(\d+)/) || [])[1], 10) || mod.moduleNumber;
+    const start = new Date(first);
+    start.setDate(first.getDate() + (week - 1) * 7);
+    const want = Number.isInteger(Number(settings.dueWeekday)) ? Number(settings.dueWeekday) : 0;
+    const due = new Date(start);
+    while (due.getDay() !== want) due.setDate(due.getDate() + 1);
+    const [hh, mm] = String(settings.dueTime || "23:59").split(":").map((x) => parseInt(x, 10) || 0);
+    due.setHours(hh, mm, 0, 0);
+    return due.toISOString();
+  }
+
+  function assignmentXml({ id, title, html, points, dueAt, submissionTypes = ["online_upload", "online_text_entry"] }) {
+    const cdata = (t) => "<![CDATA[" + String(t || "").replace(/]]>/g, "]]]]><![CDATA[>") + "]]>";
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<assignment xmlns="http://www.imsglobal.org/xsd/imscc_extensions/assignment" identifier="' + esc(id) + '">',
+      "  <title>" + esc(title) + "</title>",
+      '  <text texttype="text/html">' + cdata(html) + "</text>",
+      '  <gradable points_possible="' + Number(points || 0) + '">true</gradable>',
+      "  <submission_formats>" + submissionTypes.map((t) => '<format type="' + (t === "online_upload" ? "file" : "text") + '"/>').join("") + "</submission_formats>",
+      '  <extensions platform="canvas.instructure.com">',
+      '    <assignment identifier="' + esc(id) + '">',
+      "      <title>" + esc(title) + "</title>",
+      dueAt ? "      <due_at>" + esc(dueAt) + "</due_at>" : "",
+      "      <points_possible>" + Number(points || 0) + "</points_possible>",
+      "      <grading_type>points</grading_type>",
+      "      <submission_types>" + submissionTypes.join(",") + "</submission_types>",
+      "      <workflow_state>unpublished</workflow_state>",
+      "    </assignment>",
+      "  </extensions>",
+      "</assignment>"
+    ].filter(Boolean).join("\n");
+  }
+
+  function discussionXml({ title, html }) {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<topic xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imsdt_v1p1">',
+      "  <title>" + esc(title) + "</title>",
+      '  <text texttype="text/html">' + esc(html) + "</text>",
+      "</topic>"
+    ].join("\n");
+  }
+
+  function rubricHtml(project) {
+    const rows = project.rubric || [];
+    if (!rows.length) return "";
+    const total = rows.reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+    return "<h3>Rubric (" + total + " points)</h3><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Criterion</th><th>Description</th><th>Points</th></tr>" +
+      rows.map((r) => "<tr><td>" + esc(r.criterion) + "</td><td>" + esc(r.description) + "</td><td>" + esc(r.points) + "</td></tr>").join("") + "</table>";
   }
 
   // Milestones that fall in a module, with their project.
@@ -283,6 +391,7 @@
 
   global.CourseExtras = {
     uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
+    newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
     slidesToPptxBlob, pageHtml, flashcardsCsv, flashcardsHtml, materialBodyHtml
   };
