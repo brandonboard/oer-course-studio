@@ -1,0 +1,252 @@
+/*
+ * OER Remix core — shared by the Course Studio (index.html) and Remix & Publish (remix.html).
+ * Plain JavaScript (no JSX). Exposes window.OerRemixCore.
+ *
+ * Data ownership:
+ *  - Course data lives in the project snapshot "iai_project_data_<id>", written ONLY by index.html.
+ *  - Reader data lives in "iai_remix_v1_<id>", written ONLY by remix.html (index.html just reads it,
+ *    and copies/deletes it alongside its project). Neither page overwrites the other's record, so
+ *    both can be open in separate tabs.
+ */
+(function (global) {
+  "use strict";
+
+  const PROJECTS_INDEX_KEY = "iai_projects_index_v1";
+  const ACTIVE_PROJECT_KEY = "iai_active_project_id_v1";
+  const PROJECT_DATA_PREFIX = "iai_project_data_";
+  const REMIX_PREFIX = "iai_remix_v1_";
+
+  const SETTINGS_DEFAULTS = { bookTitle: "", compiler: "", notesLicense: "CC BY 4.0", hypothesis: false };
+  const DEFAULT_CHANGES = "Used unchanged; linked from the original source.";
+  const INCLUDED_CHANGES = "Text reproduced without changes; formatting adapted for this collection.";
+
+  function escapeHtml(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // ---------- Licenses ----------
+  // Parses free-text labels ("CC BY-NC-SA 4.0", "Creative Commons Attribution 4.0", "CC0") into terms.
+  function parseOerLicense(raw) {
+    const text = String(raw || "").trim();
+    const t = text.toLowerCase();
+    if (!t) return { code: "Unknown", kind: "unknown", label: "License not listed" };
+    if (/\bcc0\b|cc zero|public domain/.test(t)) {
+      return { code: "CC0", kind: "pd", by: false, nc: false, sa: false, nd: false, version: "1.0", label: "CC0 / Public Domain" };
+    }
+    const isCc = /\bcc\b|creative commons/.test(t) || /\bby(-|\s)?(nc|sa|nd)?\b/.test(t);
+    if (!isCc || /all rights reserved|copyright ©|proprietary|verify/.test(t)) {
+      return { code: text, kind: "unknown", label: text };
+    }
+    const nc = /\bnc\b|non-?commercial/.test(t);
+    const sa = /\bsa\b|share-?alike/.test(t);
+    const nd = /\bnd\b|no-?deriv/.test(t);
+    const version = (t.match(/\b([1-4]\.[05])\b/) || [])[1] || "4.0";
+    const parts = ["BY"].concat(nc ? ["NC"] : [], sa ? ["SA"] : [], nd ? ["ND"] : []);
+    const code = "CC " + parts.join("-") + " " + version;
+    return { code, kind: "cc", by: true, nc, sa, nd, version, label: code };
+  }
+
+  function licenseUrl(lic) {
+    if (typeof lic === "string") lic = parseOerLicense(lic);
+    if (lic.kind === "pd") return "https://creativecommons.org/publicdomain/zero/1.0/";
+    if (lic.kind !== "cc") return "";
+    const slug = ["by"].concat(lic.nc ? ["nc"] : [], lic.sa ? ["sa"] : [], lic.nd ? ["nd"] : []).join("-");
+    return "https://creativecommons.org/licenses/" + slug + "/" + lic.version + "/";
+  }
+
+  // Answers two questions: (1) can these be assigned as linked/collected readings (each keeps its
+  // own license)? (2) if adapted and merged into one text, what license must it carry, or what blocks it?
+  function analyzeRemixLicenses(licenseStrings) {
+    const lics = licenseStrings.map(parseOerLicense);
+    const cc = lics.filter((l) => l.kind === "cc");
+    const adaptable = cc.filter((l) => !l.nd);
+    const hasBySa = adaptable.some((l) => l.sa && !l.nc);
+    const hasNcSa = adaptable.some((l) => l.sa && l.nc);
+    const hasNc = adaptable.some((l) => l.nc);
+    const conflicts = [];
+    if (hasBySa && hasNcSa) {
+      conflicts.push("CC BY-SA and CC BY-NC-SA material can't be merged into one adapted work: each ShareAlike license requires the result to carry its own terms.");
+    } else if (hasBySa && hasNc) {
+      conflicts.push("CC BY-SA material can't be merged with NonCommercial (NC) material: the result would have to be BY-SA, which doesn't allow adding an NC restriction.");
+    }
+    let resultCode = "CC BY 4.0";
+    if (hasNcSa) resultCode = "CC BY-NC-SA 4.0";
+    else if (hasBySa) resultCode = "CC BY-SA 4.0";
+    else if (hasNc) resultCode = "CC BY-NC 4.0";
+    return {
+      total: lics.length,
+      counts: lics.reduce((acc, l) => { acc[l.code] = (acc[l.code] || 0) + 1; return acc; }, {}),
+      unknownCount: lics.filter((l) => l.kind === "unknown").length,
+      ndCount: cc.filter((l) => l.nd).length,
+      conflicts,
+      adaptResultLicense: conflicts.length ? "" : resultCode
+    };
+  }
+
+  // TASL attribution: Title, Author, Source, License (+ changes made).
+  function buildTaslAttribution(item) {
+    const lic = parseOerLicense(item.license);
+    const work = item.section ? "“" + item.section + "” from " + (item.title || "OER resource") : (item.title || "OER resource");
+    const by = item.author ? " by " + item.author : "";
+    const licText = lic.kind === "unknown" ? "license not verified" : "licensed under " + lic.label;
+    const changes = item.changes ? " " + item.changes.replace(/\s*$/, "").replace(/([^.])$/, "$1.") : "";
+    const lead = item.adapted ? "Adapted from " : "";
+    return { text: lead + work + by + ", " + licText + "." + changes, url: item.url || "", licenseUrl: licenseUrl(lic) };
+  }
+
+  // Whether a reading's text may be edited (adapted), and what license the adapted version carries.
+  function adaptationRule(license) {
+    const lic = parseOerLicense(license);
+    if (lic.kind === "unknown") {
+      return { allowed: false, reason: "Set a recognized open license for this source first. Without one, editing (adapting) isn't clearly permitted." };
+    }
+    if (lic.nd) {
+      return { allowed: false, reason: "This reading is NoDerivatives (ND): it can be shared unchanged but not edited." };
+    }
+    if (lic.kind === "pd") {
+      return { allowed: true, resultLicense: "", required: false, note: "Public domain: you can edit freely and license your version however you like." };
+    }
+    return {
+      allowed: true,
+      resultLicense: lic.label,
+      required: lic.sa,
+      note: lic.sa
+        ? "ShareAlike: your edited version must stay " + lic.label + ", including any paragraphs you add to it."
+        : "Keep " + lic.label + " on your edited version (recommended)" + (lic.nc ? "; the NonCommercial terms continue to apply." : ".")
+    };
+  }
+
+  function csvCell(v) {
+    const s = String(v == null ? "" : v);
+    return /[",\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s;
+  }
+
+  // ---------- Storage ----------
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+
+  function getProjectIndex() { return readJson(PROJECTS_INDEX_KEY, []); }
+  function getActiveProjectId() { try { return localStorage.getItem(ACTIVE_PROJECT_KEY) || ""; } catch (e) { return ""; } }
+  function readProjectSnapshot(id) { return id ? readJson(PROJECT_DATA_PREFIX + id, null) : null; }
+
+  function emptyRemix() { return { remixPlan: {}, remixSettings: { ...SETTINGS_DEFAULTS }, sources: [] }; }
+
+  function loadRemix(projectId) {
+    if (!projectId) return emptyRemix();
+    const rec = readJson(REMIX_PREFIX + projectId, null);
+    if (!rec) return emptyRemix();
+    return {
+      remixPlan: rec.remixPlan || {},
+      remixSettings: { ...SETTINGS_DEFAULTS, ...(rec.remixSettings || {}) },
+      sources: Array.isArray(rec.sources) ? rec.sources : []
+    };
+  }
+
+  function saveRemix(projectId, data) {
+    if (!projectId) return false;
+    try {
+      localStorage.setItem(REMIX_PREFIX + projectId, JSON.stringify({ ...data, updatedAt: new Date().toISOString() }));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function hasRemix(projectId) { try { return localStorage.getItem(REMIX_PREFIX + projectId) != null; } catch (e) { return false; } }
+  function deleteRemix(projectId) { try { localStorage.removeItem(REMIX_PREFIX + projectId); } catch (e) {} }
+  function copyRemix(fromId, toId) {
+    try {
+      const raw = localStorage.getItem(REMIX_PREFIX + fromId);
+      if (raw) localStorage.setItem(REMIX_PREFIX + toId, raw);
+    } catch (e) {}
+  }
+
+  // Earlier versions kept remixPlan inside the course snapshot. Move it to its own record once.
+  function migrateFromSnapshot(projectId, snapshot) {
+    if (!projectId || hasRemix(projectId)) return;
+    const plan = snapshot && snapshot.remixPlan;
+    if (plan && Object.keys(plan).length) saveRemix(projectId, { ...emptyRemix(), remixPlan: plan });
+  }
+
+  // ---------- Items ----------
+  // Source details come live from the library (so a corrected license flows through); the copy
+  // stored on the item is a fallback if that source was later removed.
+  function resolveRemixItem(item, sources) {
+    if (!item || item.type !== "oer") return item;
+    const src = (sources || []).find((s) => s.id === item.sourceId);
+    return {
+      ...item,
+      title: (src && src.title) || item.title || "OER resource",
+      author: (src && src.author) || item.author || "",
+      license: (src && src.license) || item.license || "",
+      url: item.url || (src && src.url) || "",
+      hasContent: Boolean(src && src.contentId && item.contentChapterId),
+      adapted: Boolean(item.edited && item.contentChapterId),
+      sourceMissing: !src
+    };
+  }
+
+  // Curated readings block for LMS module pages (Canvas cartridge, HTML reader).
+  function curatedReadingsHtml(items, headingTag) {
+    const tag = headingTag || "h2";
+    const list = (items || []).filter((i) => i && (i.type === "oer" || String(i.text || "").trim()));
+    if (!list.some((i) => i.type === "oer")) return "";
+    const out = ["<div class='oer-card'><" + tag + ">Required Readings (Curated OER)</" + tag + "><ol>"];
+    list.forEach((i) => {
+      if (i.type === "note") {
+        out.push("<li style='list-style:none;margin:8px 0;padding:8px 12px;background:#fff;border-left:3px solid #4f46e5'><strong>Instructor note:</strong> " + escapeHtml(i.text) + "</li>");
+        return;
+      }
+      const att = buildTaslAttribution(i);
+      const label = escapeHtml(i.section || i.title);
+      const linked = i.url
+        ? "<a href='" + escapeHtml(i.url) + "' target='_blank' rel='noopener noreferrer'>" + label + "</a>"
+        : label + (i.hasContent ? " <em>(included in the course reader)</em>" : "");
+      out.push(
+        "<li style='margin:8px 0'>" + linked +
+        (i.section ? " — <em>" + escapeHtml(i.title) + "</em>" : "") +
+        (i.instructions ? "<br/>" + escapeHtml(i.instructions) : "") +
+        "<br/><small style='color:#475569'>" + escapeHtml(att.text) +
+        (att.licenseUrl ? " <a href='" + escapeHtml(att.licenseUrl) + "' target='_blank' rel='noopener noreferrer'>License terms</a>" : "") +
+        "</small></li>"
+      );
+    });
+    out.push("</ol></div>");
+    return out.join("\n");
+  }
+
+  // Attribution lists for every module: [{ moduleNumber, title, items: [resolved items] }].
+  function attributionListHtml(moduleGroups, headingTag) {
+    const tag = headingTag || "h2";
+    const out = [];
+    moduleGroups.forEach((g) => {
+      const items = (g.items || []).filter((i) => i.type === "oer");
+      if (!items.length) return;
+      out.push("<" + tag + ">Module " + g.moduleNumber + ": " + escapeHtml(g.title) + "</" + tag + "><ul>");
+      items.forEach((i) => {
+        const att = buildTaslAttribution(i);
+        out.push(
+          "<li>" + escapeHtml(att.text) +
+          (att.url ? " Source: <a href='" + escapeHtml(att.url) + "'>" + escapeHtml(att.url) + "</a>." : "") +
+          (att.licenseUrl ? " License: <a href='" + escapeHtml(att.licenseUrl) + "'>" + escapeHtml(att.licenseUrl) + "</a>" : "") +
+          "</li>"
+        );
+      });
+      out.push("</ul>");
+    });
+    return out.join("\n");
+  }
+
+  global.OerRemixCore = {
+    PROJECTS_INDEX_KEY, ACTIVE_PROJECT_KEY, PROJECT_DATA_PREFIX, REMIX_PREFIX,
+    SETTINGS_DEFAULTS, DEFAULT_CHANGES, INCLUDED_CHANGES,
+    escapeHtml, parseOerLicense, licenseUrl, analyzeRemixLicenses, buildTaslAttribution, adaptationRule, csvCell,
+    getProjectIndex, getActiveProjectId, readProjectSnapshot,
+    emptyRemix, loadRemix, saveRemix, hasRemix, deleteRemix, copyRemix, migrateFromSnapshot,
+    resolveRemixItem, curatedReadingsHtml, attributionListHtml
+  };
+})(window);
