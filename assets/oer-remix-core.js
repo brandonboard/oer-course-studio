@@ -206,6 +206,15 @@
   // ---------- Items ----------
   // Source details come live from the library (so a corrected license flows through); the copy
   // stored on the item is a fallback if that source was later removed.
+  // Drops a source's own numbering from a chapter or section title ("2.3 The Limit Laws" → "The Limit Laws",
+  // "Chapter 4: Probability" → "Probability"), since a remixed reader has its own order. A bare leading
+  // number without punctuation ("1984 and Orwell") is kept.
+  function stripSectionNumber(title) {
+    const s = String(title || "").trim();
+    const out = s.replace(/^(?:(?:chapter|section|unit|lesson|topic)\s+\d+(?:\.\d+)*[a-z]?\s*[:.)\-–—]?\s*|\d+(?:\.\d+)+[a-z]?\s*[:.)\-–—]?\s+|\d+\s*[:.)\-–—]\s+)/i, "").trim();
+    return out.length >= 3 ? out : s;
+  }
+
   function resolveRemixItem(item, sources) {
     if (!item || item.type !== "oer") return item;
     const src = (sources || []).find((s) => s.id === item.sourceId);
@@ -280,6 +289,6 @@
     getProjectIndex, getActiveProjectId, readProjectSnapshot,
     emptyRemix, loadRemix, saveRemix, hasRemix, deleteRemix, copyRemix, migrateFromSnapshot,
     resolveRemixItem, curatedReadingsHtml, attributionListHtml,
-    buildTaslAttributionHtml, licenseFromPressbooksSlug, pressbooksLicenseSlug, stripModulePrefix
+    buildTaslAttributionHtml, licenseFromPressbooksSlug, pressbooksLicenseSlug, stripModulePrefix, stripSectionNumber
   };
 })(window);

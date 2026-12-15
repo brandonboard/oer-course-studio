@@ -294,6 +294,7 @@
   async function assembleCourseReader({ courseCode, courseTitle, modules, sources, settings }) {
     const warnings = [];
     const a11yFixes = {};
+    const firstReading = new Map(); // reading → { moduleNumber, itemId } where it first appears
     const a11yIssues = [];
     const title = (settings.bookTitle || "").trim() || defaultBookTitle(courseCode, courseTitle);
     const notesLicense = OerRemixCore.parseOerLicense(settings.notesLicense || "CC BY 4.0");
@@ -358,10 +359,22 @@
           if (!String(item.text || "").trim()) continue;
           const noteHtml = "<p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p>";
           parts.push("<aside class='instructor-note'><h2 class='note-label'>Instructor note</h2>" + noteHtml + "</aside>");
-          pbItems.push({ kind: "note", title: "Instructor note", html: noteHtml });
+          pbItems.push({ kind: "note", title: "Instructor note", html: noteHtml, text: item.text.trim() });
           continue;
         }
-        const label = item.section || item.title;
+        // The reader has its own order, so the source's chapter numbers are dropped from titles.
+        const fullLabel = item.section || item.title;
+        const label = OerRemixCore.stripSectionNumber(fullLabel);
+        // The same reading in an earlier module: point back to it instead of repeating it.
+        const dupKey = (item.sourceId || "") + "|" + (item.contentChapterId || label.toLowerCase());
+        const earlier = (item.contentChapterId || (item.section || "").trim()) ? firstReading.get(dupKey) : null;
+        if (earlier) {
+          const back = "<p class='repeat'>This reading is also assigned in Module " + earlier.moduleNumber + ": <a href='page:module-" + pad2(earlier.moduleNumber) + "#r-" + esc(earlier.itemId) + "'>“" + esc(label) + "” in Module " + earlier.moduleNumber + "</a>.</p>";
+          parts.push("<section class='reading' id='r-" + esc(item.id) + "'><h2>" + esc(label) + "</h2>" + (item.instructions ? "<p class='instructions'><strong>Reading instructions:</strong> " + esc(item.instructions) + "</p>" : "") + back + "</section>");
+          pbItems.push({ kind: "reading", itemId: item.id, dupKey, title: label, repeat: true });
+          continue;
+        }
+        if (item.contentChapterId || (item.section || "").trim()) firstReading.set(dupKey, { moduleNumber: m.moduleNumber, itemId: item.id });
         let body = "";
         let rawHtml = "";
         let record = null;
@@ -372,7 +385,7 @@
           chapter = record && (record.chapters || []).find((c) => c.id === item.contentChapterId);
           if (chapter) {
             const sourceHtml = typeof item.editedHtml === "string" ? item.editedHtml : chapter.html;
-            const stripped = stripRepeatedTitle(sourceHtml, [label, chapter.title]);
+            const stripped = stripRepeatedTitle(sourceHtml, [label, fullLabel, chapter.title, OerRemixCore.stripSectionNumber(chapter.title)]);
             // Accessibility cleanup: in a Pressbooks chapter the text starts at h2 (the chapter title is h1);
             // in the EPUB and website it sits under the module (h1) and reading (h2) headings.
             const A = global.OerA11y;
@@ -418,6 +431,8 @@
         pbItems.push({
           kind: "reading",
           itemId: item.id,
+          // Same source and chapter as a reading in an earlier module: one chapter in Pressbooks.
+          dupKey,
           title: label,
           author: item.author || "",
           license: item.adapted && rule.resultLicense ? rule.resultLicense : tasl.license,
@@ -551,22 +566,46 @@
     post({ id: nextId++, title: "About This Reader", type: "front-matter", content: aboutHtml, order: 1, meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
 
     const glossary = new Map();
-    let partOrder = 0;
+    // Chapters only: Pressbooks keeps chapters only when they belong to a part, so everything goes in
+    // one part with Pressbooks' default name, in module order. Instructor notes join the reading that
+    // follows them (or the one before, at the end of a module).
+    const partId = nextId++;
+    post({ id: partId, title: "Main Body", type: "part", content: "", order: 1 });
+    let chOrder = 0;
+    const seen = new Set();
     for (const m of book.pbModules || []) {
-      const partId = nextId++;
-      post({ id: partId, title: m.title, type: "part", content: m.pacing ? "<p>" + x(m.pacing) + "</p>" : "", order: ++partOrder });
-      let chOrder = 0;
+      const chapters = [];
+      let pendingNotes = [];
       for (const it of m.items) {
-        if (it.kind === "note") {
-          post({ id: nextId++, title: it.title, type: "chapter", content: it.html, parent: partId, order: ++chOrder, slug: pressbooksChapterSlug(m.moduleNumber, it.title),
+        if (it.kind === "note") { pendingNotes.push(it); continue; }
+        if (seen.has(it.dupKey)) continue; // already in the book from an earlier module
+        seen.add(it.dupKey);
+        chapters.push({ it, notesBefore: pendingNotes, notesAfter: [] });
+        pendingNotes = [];
+      }
+      if (pendingNotes.length) {
+        if (chapters.length) chapters[chapters.length - 1].notesAfter = pendingNotes;
+        else {
+          // A module with notes and no new readings: the notes still get a chapter.
+          post({ id: nextId++, title: "Instructor Notes: " + OerRemixCore.stripModulePrefix(m.title), type: "chapter", content: pendingNotes.map((n) => n.html).join(""), parent: partId, order: ++chOrder,
+            slug: pressbooksChapterSlug(m.moduleNumber, "instructor-notes"),
             meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
-          continue;
         }
+      }
+      const noteBox = (notes) => notes.length
+        ? "<div class='textbox shaded instructor-note'><p class='note-label'>Instructor note</p>" + notes.map((n) => n.html).join("") + "</div>"
+        : "";
+      for (const { it, notesBefore, notesAfter } of chapters) {
         const text = it.rawHtml ? await withImages(it.rawHtml, it.record) : it.linkHtml;
         (it.glossary || []).forEach(([t, d]) => { if (!glossary.has(t.toLowerCase())) glossary.set(t.toLowerCase(), [t, d]); });
+        const hasNotes = notesBefore.length || notesAfter.length;
+        const notesCredit = hasNotes
+          ? "<p class='attribution'><small>Instructor notes in this chapter are by " + x(book.compiler || "the course instructor") +
+            (book.notesLicense && book.notesLicense.label ? ", licensed under " + x(book.notesLicense.label) : "") + ".</small></p>"
+          : "";
         post({
           id: nextId++, title: it.title, type: "chapter", parent: partId, order: ++chOrder, slug: pressbooksChapterSlug(m.moduleNumber, it.title),
-          content: it.lead + text + (it.glossaryHtml || "") + it.attributionHtml,
+          content: noteBox(notesBefore) + it.lead + text + noteBox(notesAfter) + (it.glossaryHtml || "") + it.attributionHtml + notesCredit,
           meta: [["pb_section_license", OerRemixCore.pressbooksLicenseSlug(it.license)], ["pb_section_author", it.author], ["pb_show_title", "on"]]
         });
       }
@@ -597,7 +636,7 @@
       "  <generator>OER Course Studio</generator>\n" +
       items.join("\n") + "\n" +
       "</channel>\n</rss>\n";
-    return { blob: new Blob([xml], { type: "application/xml" }), chapterCount: (book.pbModules || []).reduce((t, m) => t + m.items.length, 0), glossaryCount: glossary.size };
+    return { blob: new Blob([xml], { type: "application/xml" }), chapterCount: chOrder, glossaryCount: glossary.size };
   }
 
   // Imported chapters usually open with their own title, which would repeat the reading heading.
@@ -610,7 +649,7 @@
     return doc.getElementById("x").innerHTML;
   }
 
-  const linkPages = (html, toHref) => html.replace(/href='page:([a-z0-9-]+)'/g, (m, slug) => "href='" + toHref(slug) + "'");
+  const linkPages = (html, toHref) => html.replace(/href='page:([a-z0-9-]+)(#[^']*)?'/g, (m, slug, hash) => "href='" + toHref(slug) + (hash || "") + "'");
 
   // HTML → well-formed XHTML (EPUB 2 content documents must be XML).
   function toXhtmlFragment(html) {
@@ -912,10 +951,13 @@
     const unmatched = [];
     modules.forEach((m) => (m.items || []).forEach((i) => {
       if (i.type !== "oer") return;
-      const label = i.section || i.title;
-      const slug = pressbooksChapterSlug(m.moduleNumber, label);
-      const bySlug = chapters.find((c) => c.slug === slug) || chapters.find((c) => String(c.slug || "").startsWith(slug + "-"));
-      const sameTitle = chapters.filter((c) => normTitle(c.title && c.title.rendered) === normTitle(label));
+      const full = i.section || i.title;
+      const label = OerRemixCore.stripSectionNumber(full);
+      // Current slugs, and the numbered ones books imported before numbers were dropped have.
+      const slugs = [pressbooksChapterSlug(m.moduleNumber, label), pressbooksChapterSlug(m.moduleNumber, full)];
+      const bySlug = chapters.find((c) => slugs.includes(c.slug)) || chapters.find((c) => slugs.some((sl) => String(c.slug || "").startsWith(sl + "-")));
+      const bare = (t) => normTitle(OerRemixCore.stripSectionNumber(String(t || "").replace(/<[^>]+>/g, "")));
+      const sameTitle = chapters.filter((c) => bare(c.title && c.title.rendered) === bare(label));
       const hit = bySlug || (sameTitle.length === 1 ? sameTitle[0] : null);
       if (hit && hit.link) links[i.id] = hit.link; else unmatched.push("Module " + m.moduleNumber + ": " + label);
     }));
@@ -940,7 +982,8 @@
       const m = /^module-(\d+)$/.exec(pg.slug || "");
       if (!m) return;
       // Canvas shows the page title as the top heading, so the text starts at h2.
-      pages[Number(m[1])] = String(pg.bodyHtml || "").replace(/^\s*<h1>[\s\S]*?<\/h1>/, "");
+      pages[Number(m[1])] = String(pg.bodyHtml || "").replace(/^\s*<h1>[\s\S]*?<\/h1>/, "")
+        .replace(/href='page:module-(\d+)(#[^']*)?'/g, (x, n, hash) => "href='module_" + Number(n) + "_readings.html" + (hash || "") + "'");
     });
     return { pages, images: book.images || [] };
   }
