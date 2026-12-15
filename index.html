@@ -50,6 +50,9 @@
       { value: 16, label: "16 Modules (16-Week Semester)" }
     ];
 
+    // Shown when a source has no license recorded; never assume CC BY.
+    const UNSPECIFIED_LICENSE = "License not specified (check source)";
+
     const OER_LICENSE_OPTIONS = [
       "CC BY 4.0",
       "CC BY-SA 4.0",
@@ -62,12 +65,16 @@
       "All Rights Reserved (Library Licensed / Free Access)"
     ];
 
+    // Licenses checked against each book's OpenStax preface (Dec 2026). OpenStax
+    // licenses vary by title: most are CC BY 4.0, but e.g. the Calculus volumes
+    // are CC BY-NC-SA 4.0. Confirm on the book page before relying on these.
     const QUICK_OER_CATALOG = [
       { title: "OpenStax Introductory Statistics (2e)", url: "https://openstax.org/details/books/introductory-statistics-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Sampling & Data; Ch. 2 Descriptive Statistics; Ch. 3 Probability; Ch. 8 Confidence Intervals; Ch. 9 Hypothesis Testing; Ch. 12 Linear Regression" },
       { title: "OpenStax Biology (2e)", url: "https://openstax.org/details/books/biology-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Unit 1 Chemistry of Life; Unit 2 The Cell; Unit 3 Genetics; Unit 4 Evolutionary Processes; Unit 8 Ecology" },
       { title: "OpenStax Psychology (2e)", url: "https://openstax.org/details/books/psychology-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Intro to Psychology; Ch. 2 Psychological Research; Ch. 3 Biopsychology; Ch. 6 Learning; Ch. 8 Memory; Ch. 12 Social Psychology" },
       { title: "OpenStax College Algebra (2e)", url: "https://openstax.org/details/books/college-algebra-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Prerequisites; Ch. 2 Equations & Inequalities; Ch. 3 Functions; Ch. 5 Polynomial & Rational Functions; Ch. 6 Exponential & Logarithmic Functions" },
-      { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" }
+      { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" },
+      { title: "OpenStax Calculus Volume 1", url: "https://openstax.org/details/books/calculus-volume-1", author: "Gilbert Strang & Edwin Herman (OpenStax)", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Functions and Graphs; Ch. 2 Limits; Ch. 3 Derivatives; Ch. 4 Applications of Derivatives; Ch. 5 Integration; Ch. 6 Applications of Integration" }
     ];
 
     const OPEN_PEDAGOGY_AGENCY_DEFAULT =
@@ -108,7 +115,7 @@
                 title: src.title || "OER Resource",
                 chapter: chLabel,
                 url: src.url || "https://openstax.org",
-                license: src.license || "CC BY 4.0"
+                license: src.license || UNSPECIFIED_LICENSE
               });
             }
           }
@@ -126,7 +133,7 @@
               title: matchedSrc.title || "OER Resource",
               chapter: rStr,
               url: matchedSrc.url || "https://openstax.org",
-              license: matchedSrc.license || "CC BY 4.0"
+              license: matchedSrc.license || UNSPECIFIED_LICENSE
             });
           }
         }
@@ -140,7 +147,7 @@
           title: primary.title || "OER Resource",
           chapter: ch,
           url: primary.url || "https://openstax.org",
-          license: primary.license || "CC BY 4.0"
+          license: primary.license || UNSPECIFIED_LICENSE
         });
       }
 
@@ -148,101 +155,87 @@
     }
 
     // Screen-ratio-aware Horizontal Progression Layout: prioritizes filling horizontal widescreen space
-    function computeResponsiveHorizontalLayout(nodes, edges, viewport = { width: 1080, height: 640 }) {
+    // Serpentine ("snake") layout: concepts are ordered so foundations come
+    // first, then laid out in rows that alternate direction (left→right, then
+    // right→left, …) like a path. The number of columns is chosen so the whole
+    // map fits the visible canvas at the largest possible zoom.
+    function computeSerpentineLayout(nodes, edges, viewport = { width: 1080, height: 640 }) {
       const nodeList = Array.isArray(nodes) ? nodes : [];
       const edgeList = Array.isArray(edges) ? edges : [];
       if (!nodeList.length) return { nodes: [], edges: [] };
 
       const nodeW = E.NODE_WIDTH || 210;
       const nodeH = 92;
-      const vpW = Math.max(640, viewport?.width || 1080);
-      const vpH = Math.max(420, viewport?.height || 640);
+      const gapX = 56;
+      const gapY = 44;
+      const pad = 24;
+      const vpW = Math.max(320, viewport?.width || 1080);
+      const vpH = Math.max(320, viewport?.height || 640);
 
-      const idToNode = new Map(nodeList.map((n) => [n.id, n]));
-      const inDegree = new Map(nodeList.map((n) => [n.id, 0]));
+      // Order: a topological sort that prefers the earliest unit, then the
+      // original order, so the path reads like the course sequence.
+      const ids = new Set(nodeList.map((n) => n.id));
+      const unitRank = new Map();
+      nodeList.forEach((n) => { if (!unitRank.has(n.module)) unitRank.set(n.module, unitRank.size); });
+      const origIdx = new Map(nodeList.map((n, i) => [n.id, i]));
+      const indeg = new Map(nodeList.map((n) => [n.id, 0]));
       const adj = new Map(nodeList.map((n) => [n.id, []]));
-
       edgeList.forEach((e) => {
-        if (idToNode.has(e.source) && idToNode.has(e.target) && e.source !== e.target) {
+        if (ids.has(e.source) && ids.has(e.target) && e.source !== e.target) {
           adj.get(e.source).push(e.target);
-          inDegree.set(e.target, (inDegree.get(e.target) || 0) + 1);
+          indeg.set(e.target, indeg.get(e.target) + 1);
         }
       });
-
-      const depth = new Map(nodeList.map((n) => [n.id, 0]));
-      const queue = nodeList.filter((n) => (inDegree.get(n.id) || 0) === 0).map((n) => n.id);
-      const visited = new Set();
-
-      while (queue.length) {
-        const curr = queue.shift();
-        visited.add(curr);
-        const currDepth = depth.get(curr) || 0;
-        (adj.get(curr) || []).forEach((nxt) => {
-          if ((depth.get(nxt) || 0) < currDepth + 1) {
-            depth.set(nxt, currDepth + 1);
-          }
-          const rem = (inDegree.get(nxt) || 1) - 1;
-          inDegree.set(nxt, rem);
-          if (rem <= 0 && !visited.has(nxt)) {
-            queue.push(nxt);
-          }
+      const idToNode = new Map(nodeList.map((n) => [n.id, n]));
+      const rank = (id) => [unitRank.get(idToNode.get(id).module) || 0, origIdx.get(id)];
+      const ready = nodeList.filter((n) => indeg.get(n.id) === 0).map((n) => n.id);
+      const ordered = [];
+      const placed = new Set();
+      const pickNext = () => {
+        ready.sort((a, b) => { const ra = rank(a), rb = rank(b); return ra[0] - rb[0] || ra[1] - rb[1]; });
+        return ready.shift();
+      };
+      while (ordered.length < nodeList.length) {
+        let id = ready.length ? pickNext() : null;
+        if (!id) {
+          // A cycle: place the earliest remaining concept and carry on.
+          id = nodeList.filter((n) => !placed.has(n.id)).map((n) => n.id).sort((a, b) => { const ra = rank(a), rb = rank(b); return ra[0] - rb[0] || ra[1] - rb[1]; })[0];
+        }
+        if (placed.has(id)) continue;
+        placed.add(id);
+        ordered.push(idToNode.get(id));
+        (adj.get(id) || []).forEach((t) => {
+          indeg.set(t, indeg.get(t) - 1);
+          if (indeg.get(t) <= 0 && !placed.has(t) && !ready.includes(t)) ready.push(t);
         });
       }
 
-      const targetRows = Math.max(2, Math.min(5, Math.floor((vpH - 48) / (nodeH + 26))));
-      const minColsForScreen = Math.max(3, Math.ceil(nodeList.length / targetRows));
-      const maxDepth = Math.max(0, ...Array.from(depth.values()));
-
-      const useTopologicalCols = maxDepth >= 2 && maxDepth + 1 >= Math.min(4, minColsForScreen);
-      const colCount = useTopologicalCols ? maxDepth + 1 : minColsForScreen;
-
-      const columns = Array.from({ length: colCount }, () => []);
-      if (useTopologicalCols) {
-        nodeList.forEach((n) => {
-          const c = Math.min(colCount - 1, depth.get(n.id) || 0);
-          columns[c].push(n);
-        });
-      } else {
-        const ordered = [...nodeList].sort((a, b) => (depth.get(a.id) || 0) - (depth.get(b.id) || 0));
-        ordered.forEach((n, idx) => {
-          const c = idx % colCount;
-          columns[c].push(n);
-        });
+      // Choose the column count that lets the map fit on screen at the largest scale.
+      const count = ordered.length;
+      let bestCols = Math.min(count, 4);
+      let bestScale = -1;
+      for (let cols = 1; cols <= count; cols++) {
+        const rows = Math.ceil(count / cols);
+        const w = pad * 2 + cols * nodeW + (cols - 1) * gapX;
+        const h = pad * 2 + rows * nodeH + (rows - 1) * gapY;
+        const scale = Math.min(1, vpW / w, vpH / h);
+        if (scale > bestScale + 0.001) { bestScale = scale; bestCols = cols; }
       }
 
-      const nonEmptyCols = columns.filter((col) => col.length > 0);
-      const actualCols = Math.max(1, nonEmptyCols.length);
-      const maxRowsInCol = Math.max(1, ...nonEmptyCols.map((col) => col.length));
-
-      const padX = 28;
-      const padY = 26;
-      const availW = Math.max(actualCols * (nodeW + 44), vpW - padX * 2);
-      const availH = Math.max(maxRowsInCol * (nodeH + 24), vpH - padY * 2);
-
-      const colStep = actualCols > 1
-        ? Math.max(nodeW + 48, Math.min(340, (availW - nodeW) / (actualCols - 1)))
-        : nodeW + 48;
-
-      const positioned = [];
-      nonEmptyCols.forEach((colNodes, cIdx) => {
-        const rowsHere = colNodes.length;
-        const rowStep = rowsHere > 1
-          ? Math.max(nodeH + 20, Math.min(165, (availH - nodeH) / (rowsHere - 1)))
-          : nodeH + 24;
-        const colTotalH = (rowsHere - 1) * rowStep + nodeH;
-        const startY = Math.max(padY, (availH - colTotalH) / 2 + padY * 0.4);
-
-        colNodes.forEach((n, rIdx) => {
-          positioned.push({
-            ...n,
-            x: Math.round(padX + cIdx * colStep),
-            y: Math.round(startY + rIdx * rowStep),
-            height: nodeH,
-            stageCol: cIdx,
-            band: rIdx,
-            isReversedRow: false
-          });
-        });
+      const positioned = ordered.map((n, i) => {
+        const row = Math.floor(i / bestCols);
+        const posInRow = i % bestCols;
+        const reversed = row % 2 === 1;
+        const col = reversed ? bestCols - 1 - posInRow : posInRow;
+        return {
+          ...n,
+          x: pad + col * (nodeW + gapX),
+          y: pad + row * (nodeH + gapY),
+          height: nodeH,
+          pathIndex: i,
+          band: row,
+          isReversedRow: reversed
+        };
       });
 
       return { nodes: positioned, edges: edgeList };
@@ -252,7 +245,7 @@
       const vp = typeof viewportOrWidth === "number"
         ? { width: viewportOrWidth, height: 640 }
         : (viewportOrWidth || { width: 1080, height: 640 });
-      return computeResponsiveHorizontalLayout(nodes, edges, vp);
+      return computeSerpentineLayout(nodes, edges, vp);
     }
 
     function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}) {
@@ -272,7 +265,7 @@
         const audit = focus ? aiAuditMap[focus.id] : null;
         const matchedSrc = (audit?.matchedSourceId && (oerSources || []).find((s) => s.id === audit.matchedSourceId)) || (oerSources || [])[0];
 
-        let readingLabel = "Attach an OER textbook in Tab 3 to lock readings";
+        let readingLabel = "Attach an OER textbook in the OER Library to lock readings";
         if (matchedSrc) {
           const chapters = getChaptersList(matchedSrc);
           const ch = audit?.matchedChapter || chapters[i % Math.max(1, chapters.length)] || "Core Section";
@@ -363,7 +356,9 @@
           deliverable: "2-page structured analysis referencing specific sections of " + oerRef + "."
         },
         virtualLab: {
-          toolName: "PhET / Desmos / LibreTexts Interactive OER Simulation",
+          enabled: true,
+          toolName: "",
+          simUrl: "",
           objective: "Explore parameters of " + label + " as presented in " + oerRef + " and compare empirical observations with OER theory.",
           procedureSteps: [
             "Review the key definitions in " + oerRef + " and open the simulation workspace.",
@@ -676,7 +671,7 @@
 
       // Associated IAI descriptor code
       const [associatedIaiCode, setAssociatedIaiCode] = useState(() =>
-        initialSnapshot ? initialSnapshot.associatedIaiCode || "" : readLegacyKey("iai_associated_code_v1") || ""
+        initialSnapshot ? initialSnapshot.associatedIaiCode || "" : readLegacyKey("iai_associated_code_v1") || (E.IAI_PRESETS["M1 900-1"]?.iaiCode || "")
       );
 
       // Open Pedagogy Mode & Hover Tooltip state
@@ -714,7 +709,7 @@
       const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
       const [isExpandingSubconcepts, setIsExpandingSubconcepts] = useState(false);
 
-      // Right Inspector State (Concept & Rigor Map tab)
+      // Right Inspector State (Concept Map tab)
       const [isEditingNode, setIsEditingNode] = useState(false);
       const [editDraft, setEditDraft] = useState(null);
       const [newFoundationId, setNewFoundationId] = useState("");
@@ -740,9 +735,9 @@
       const [expandedModNum, setExpandedModNum] = useState(1);
 
       // Tab 3: OER Library & Alignment state
-      const [newOerForm, setNewOerForm] = useState({ title: "", author: "", url: "", license: "CC BY 4.0", chapters: "" });
+      const [newOerForm, setNewOerForm] = useState({ title: "", author: "", url: "", license: "", chapters: "" });
       const [isAuditingOer, setIsAuditingOer] = useState(false);
-      const [showAuditMethodology, setShowAuditMethodology] = useState(true);
+      const [showAuditMethodology, setShowAuditMethodology] = useState(false);
 
       // Tab 6: Export building state
       const [isPackagingCartridge, setIsPackagingCartridge] = useState(false);
@@ -950,8 +945,8 @@
               module: "Unit 1",
               bloom: "Understand",
               skosUri: "iai:NEW-101/new_1",
-              description: "Import a syllabus or IAI descriptor to populate your course outcomes.",
-              oerIdea: "Attach an OER textbook in Tab 3."
+              description: "Import a syllabus or course description to populate your course outcomes.",
+              oerIdea: "Attach an OER textbook in the OER Library."
             }
           ];
           const blankGraph = safeLayoutGraph(blankNodes, [], canvasViewport);
@@ -1020,15 +1015,16 @@
       );
 
       const svgDimensions = useMemo(() => {
-        const maxX = Math.max(canvasViewport.width - 8, ...studio.graph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 36));
-        const maxY = Math.max(canvasViewport.height - 8, ...studio.graph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 36));
-        return { width: maxX, height: maxY };
-      }, [studio.graph.nodes, canvasViewport]);
+        const z = zoom || 1;
+        const maxX = Math.max((canvasViewport.width - 8) / z, ...studio.graph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 24));
+        const maxY = Math.max((canvasViewport.height - 8) / z, ...studio.graph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 24));
+        return { width: Math.floor(maxX), height: Math.floor(maxY) };
+      }, [studio.graph.nodes, canvasViewport, zoom]);
 
       const fitGraphToViewport = (targetGraph = studio.graph, vp = canvasViewport) => {
-        const gMaxX = Math.max(640, ...targetGraph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 36));
-        const gMaxY = Math.max(420, ...targetGraph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 36));
-        const bestZoom = Math.max(0.65, Math.min(1.0, +Math.min((vp.width - 12) / gMaxX, (vp.height - 12) / gMaxY).toFixed(2)));
+        const gMaxX = Math.max(200, ...targetGraph.nodes.map((n) => (n.x || 0) + (E.NODE_WIDTH || 210) + 24));
+        const gMaxY = Math.max(120, ...targetGraph.nodes.map((n) => (n.y || 0) + (n.height || 92) + 24));
+        const bestZoom = Math.max(0.5, Math.min(1.0, Math.floor(Math.min((vp.width - 8) / gMaxX, (vp.height - 8) / gMaxY) * 100) / 100));
         setZoom(bestZoom);
         setPan({ x: 0, y: 0 });
       };
@@ -1139,7 +1135,7 @@
         const existing = moduleAssessments[mod.moduleNumber];
         if (existing && !forceConfirm) {
           const ok = window.confirm(
-            "Regenerate OER-grounded quiz, scenario, virtual lab, and open pedagogy assignment for Module " +
+            "Regenerate the OER-grounded quiz, scenario and lab" + (openPedagogyMode ? ", and open pedagogy assignment," : "") + " for Module " +
             mod.moduleNumber + "? Your current edits for this module will be replaced."
           );
           if (!ok) return;
@@ -1153,7 +1149,7 @@
         setOpenAssessModNum(mod.moduleNumber);
         setAiProgress({
           title: studio.apiKey ? "AI Generating OER-Grounded Module " + mod.moduleNumber + " Package" : "Generating OER-Grounded Module " + mod.moduleNumber + " Package",
-          step: "Strictly aligning QTI quiz items, scenario, lab & open pedagogy prompt to " + oerReadingContext + "...",
+          step: "Aligning quiz items, scenario and lab" + (openPedagogyMode ? " and open pedagogy prompt" : "") + " to " + oerReadingContext + "...",
           percent: 65
         });
 
@@ -1161,13 +1157,14 @@
           if (studio.apiKey) {
             try {
               const prompt =
-                "Create a college-level aligned assessment package including a Renewable Open Pedagogy assignment for this course module.\n" +
+                "Create a college-level aligned assessment package" + (openPedagogyMode ? " including a Renewable Open Pedagogy assignment" : "") + " for this course module.\n" +
+                "The virtual lab must use an EXISTING free online simulation (e.g., a specific PhET, GeoGebra or Desmos activity) that students open in their browser; give its exact name in toolName and its URL in simUrl if you are confident it exists, otherwise leave simUrl empty.\n" +
                 "STRICT GROUNDING RULE: Every quiz question, scenario, virtual lab, and assignment MUST ONLY test or reference concepts explicitly covered in the Assigned OER Reading below. Do NOT reference topics that have not been introduced yet.\n" +
                 "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
                 "Module " + mod.moduleNumber + ": " + mod.title + "\n" +
                 "Assigned OER Reading: " + oerReadingContext + "\n" +
                 "Target Outcome: " + mappedNode.label + " (" + mappedNode.bloom + ") - " + mappedNode.description + "\n" +
-                'Return JSON: { "title": "...", "quiz": [{ "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "rationale": "..." }], "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "..." }, "virtualLab": { "toolName": "...", "objective": "...", "procedureSteps": ["Step 1...", "Step 2...", "Step 3..."] }, "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." } }';
+                'Return JSON: { "title": "...", "quiz": [{ "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "rationale": "..." }], "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "..." }, "virtualLab": { "toolName": "...", "simUrl": "", "objective": "...", "procedureSteps": ["Step 1...", "Step 2...", "Step 3..."] }' + (openPedagogyMode ? ', "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : "") + ' }';
               const res = await studio.callGeminiJson(prompt);
               if (res?.data?.quiz) {
                 const updated = {
@@ -1175,8 +1172,9 @@
                   moduleNumber: mod.moduleNumber,
                   targetNodeId: mappedNode.id,
                   oerGroundedTo: oerReadingContext,
+                  virtualLab: { enabled: true, simUrl: "", ...(res.data.virtualLab || {}) },
                   renewableAssignment: {
-                    enabled: true,
+                    enabled: openPedagogyMode,
                     artifactType: res.data.renewableAssignment?.artifactType || "Student-Authored OER Artifact",
                     prompt: res.data.renewableAssignment?.prompt || buildDefaultRenewableAssignment(mappedNode, safeOerSources, oerReadingContext).prompt,
                     publicValue: res.data.renewableAssignment?.publicValue || "Added to the cohort OER companion guide.",
@@ -1185,7 +1183,7 @@
                 };
                 setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: updated });
                 studio.setGeneratedAssessment(updated);
-                studio.setStatusBanner("Generated OER-grounded quiz, lab & open pedagogy assignment inside Module " + mod.moduleNumber + ".");
+                studio.setStatusBanner("Generated OER-grounded quiz, scenario & lab" + (openPedagogyMode ? " plus open pedagogy assignment" : "") + " inside Module " + mod.moduleNumber + ".");
                 return;
               }
             } catch (aiErr) {
@@ -1193,14 +1191,16 @@
             }
           }
 
+          const base = createDefaultAssessment(studio.courseCode, mappedNode, safeOerSources, oerReadingContext);
           const built = {
-            ...createDefaultAssessment(studio.courseCode, mappedNode, safeOerSources, oerReadingContext),
+            ...base,
+            renewableAssignment: { ...base.renewableAssignment, enabled: openPedagogyMode },
             moduleNumber: mod.moduleNumber,
             targetNodeId: mappedNode.id
           };
           setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: built });
           studio.setGeneratedAssessment(built);
-          studio.setStatusBanner("Generated OER-grounded quiz, scenario, lab & open pedagogy prompt inside Module " + mod.moduleNumber + ".");
+          studio.setStatusBanner("Generated OER-grounded quiz, scenario & lab" + (openPedagogyMode ? " plus open pedagogy prompt" : "") + " inside Module " + mod.moduleNumber + ".");
         } finally {
           setGeneratingModNum(null);
           setAiProgress(null);
@@ -1334,7 +1334,7 @@
         const parsed = parseCourseDocumentLocally(
           syllabusPasteText,
           importSourceType,
-          importCourseCode.trim() || (importSourceType === "iai" ? "IAI 101" : "COURSE 101"),
+          importCourseCode.trim() || "COURSE 101",
           importCourseTitle.trim() || "Imported Course"
         );
         const proposedCode = importCourseCode.trim() || parsed.courseCode;
@@ -1449,7 +1449,7 @@
                 id: uid,
                 origin: "iai",
                 label: shortLabel,
-                module: scheduleHints[idx] || (importSourceType === "iai" ? "IAI Transfer Outcomes" : "Core Course Outcomes"),
+                module: scheduleHints[idx] || "Core Course Outcomes",
                 bloom: inferBloomFromText(line),
                 skosUri: "iai:" + slug + "/" + uid,
                 description: line,
@@ -1680,7 +1680,7 @@
       };
 
       // --- Tab 3: OER Library & Multi-Signal Coverage Audit Handlers ---
-      const runMultiSignalOerAudit = async (sourcesList, nodesList) => {
+      const runMultiSignalOerAudit = async (sourcesList, nodesList, onProgress = null) => {
         if (!Array.isArray(sourcesList) || !sourcesList.length) return {};
 
         if (studio.apiKey) {
@@ -1691,8 +1691,15 @@
               "OER Sources:\n" + sourcesList.map((s) => "- [ID: " + s.id + "] " + s.title + " (" + getChaptersDisplayString(s) + ")").join("\n") + "\n" +
               "Outcomes:\n" + nodesList.map((n) => "- [ID: " + n.id + "] " + n.label + " (Bloom: " + n.bloom + ") — " + n.description).join("\n") + "\n" +
               'Return strict JSON: { "audit": { "<nodeId>": { "status": "full|partial|uncovered", "label": "Full OER Match|Partial Match|Unaddressed in OER", "confidence": 92, "matchedSourceId": "<sourceId>", "matchedChapter": "Specific chapter/section", "evidenceSignals": ["Concept match: ...", "Cognitive level match: ..."], "rationale": "Detailed explanation of how the OER text addresses this outcome (or what is missing)" } } }';
-            const res = await studio.callGeminiJson(prompt);
+            let fake = 0;
+            const timer = onProgress ? setInterval(() => {
+              fake = Math.min(nodesList.length - 1, fake + 1);
+              onProgress(fake, nodesList.length, nodesList[fake]?.label || "", true);
+            }, 900) : null;
+            let res;
+            try { res = await studio.callGeminiJson(prompt); } finally { if (timer) clearInterval(timer); }
             if (res?.data?.audit) {
+              if (onProgress) onProgress(nodesList.length, nodesList.length, "", true);
               return res.data.audit;
             }
           } catch (aiErr) {
@@ -1715,7 +1722,15 @@
           });
         });
 
-        nodesList.forEach((n) => {
+        // Step through outcomes one at a time so the progress bar shows real
+        // per-outcome progress (paced so the whole audit takes about 2 seconds).
+        const stepDelay = Math.max(40, Math.min(180, Math.round(2000 / Math.max(1, nodesList.length))));
+        for (let idx = 0; idx < nodesList.length; idx++) {
+          const n = nodesList[idx];
+          if (onProgress) {
+            onProgress(idx, nodesList.length, n.label, false);
+            await new Promise((r) => setTimeout(r, stepDelay));
+          }
           const outcomeText = (n.label + " " + n.description + " " + (n.module || "")).toLowerCase();
           const outcomeTokens = outcomeText.split(/\W+/).filter((w) => w.length > 3);
 
@@ -1788,9 +1803,69 @@
                 "Not explicitly covered in the currently attached OER chapters. Attach a supplemental OER section or restrict modules to verified OER topics."
             };
           }
-        });
+        }
 
+        if (onProgress) onProgress(nodesList.length, nodesList.length, "", false);
         return nextAudit;
+      };
+
+      // Runs the audit behind the progress overlay, updating it outcome by outcome.
+      const runAuditWithProgress = async (sourcesList, nodesList, title) => {
+        const total = nodesList.length;
+        setAiProgress({ title, step: "Preparing " + total + " outcomes…", percent: 2 });
+        try {
+          return await runMultiSignalOerAudit(sourcesList, nodesList, (done, all, label, viaAi) => {
+            const percent = all ? Math.round((done / all) * 100) : 100;
+            setAiProgress({
+              title,
+              percent: Math.max(2, percent),
+              step: done >= all
+                ? "Done: checked all " + all + " outcomes."
+                : viaAi
+                  ? "AI is checking " + all + " outcomes against your OER…"
+                  : "Checking outcome " + (done + 1) + " of " + all + ": " + (label || "")
+            });
+          });
+        } finally {
+          await new Promise((r) => setTimeout(r, 350));
+          setAiProgress(null);
+        }
+      };
+
+      // Keep each module's readings in step with the OER Library without rebuilding
+      // the plan: readings from removed sources are dropped, and a module with no
+      // reading left gets the best match for its own concept from the latest audit.
+      // Titles, activities and other faculty edits are left alone.
+      const syncModuleReadings = (nextSources, nextAudit) => {
+        const sourceTitles = nextSources.map((s) => String(s.title || "")).filter(Boolean);
+        const fromLiveSource = (r) => sourceTitles.some((t) => String(r || "").startsWith(t));
+        const readingFor = (mod, idx) => {
+          const conceptId = (mod.conceptIds || [])[0];
+          const audit = conceptId ? nextAudit[conceptId] : null;
+          if (audit?.status === "uncovered") return null; // leave it flagged rather than assign an unrelated chapter
+          const src = (audit?.matchedSourceId && nextSources.find((x) => x.id === audit.matchedSourceId)) || nextSources[0];
+          if (!src) return null;
+          const chapters = getChaptersList(src);
+          const ch = audit?.matchedChapter || chapters[idx % Math.max(1, chapters.length)] || "Core Section";
+          return (src.title || "OER Resource") + " — " + ch;
+        };
+        const nextModules = modules.map((mod, idx) => {
+          const before = mod.oerReadings || [];
+          let kept = before.filter(fromLiveSource);
+          if (!kept.length) {
+            const r = readingFor(mod, idx);
+            kept = r ? [r] : [];
+          }
+          const removed = before.filter((r) => !kept.includes(r));
+          let activeLearning = mod.activeLearning || "";
+          removed.forEach((r) => {
+            const oldGuard = " (strictly scoped to concepts introduced in " + r + ")";
+            const newGuard = kept[0] ? " (strictly scoped to concepts introduced in " + kept[0] + ")" : "";
+            activeLearning = activeLearning.split(oldGuard).join(newGuard);
+          });
+          return { ...mod, oerReadings: kept, activeLearning };
+        });
+        commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
       };
 
       const handleAddOerSource = async (preset = null) => {
@@ -1801,18 +1876,19 @@
           title: src.title.trim(),
           author: (src.author || "").trim(),
           url: src.url.trim() || "https://openstax.org",
-          license: src.license || "CC BY 4.0",
+          license: src.license || UNSPECIFIED_LICENSE,
           chapters: src.chapters.trim() || "Full OER Textbook / Resource"
         };
         const nextSources = [...safeOerSources, added];
         studio.setOerSources(nextSources);
-        if (!preset) setNewOerForm({ title: "", author: "", url: "", license: "CC BY 4.0", chapters: "" });
+        if (!preset) setNewOerForm({ title: "", author: "", url: "", license: "", chapters: "" });
 
         setIsAuditingOer(true);
         try {
-          const nextAudit = await runMultiSignalOerAudit(nextSources, studio.graph.nodes);
+          const nextAudit = await runAuditWithProgress(nextSources, studio.graph.nodes, "Auditing outcomes against " + added.title);
           studio.setAiAuditMap(nextAudit);
-          rebuildPlan({ sources: nextSources, audit: nextAudit });
+          if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
+          else rebuildPlan({ sources: nextSources, audit: nextAudit });
           studio.setStatusBanner("Added OER source, audited outcomes, and aligned module readings: " + added.title);
         } finally {
           setIsAuditingOer(false);
@@ -1825,9 +1901,23 @@
         studio.setStatusBanner("Updated OER license to " + nextLicense + ".");
       };
 
-      const handleRemoveOerSource = (id) => {
+      const handleRemoveOerSource = async (id) => {
+        const removed = safeOerSources.find((s) => s.id === id);
         const nextSources = safeOerSources.filter((s) => s.id !== id);
         studio.setOerSources(nextSources);
+        // Re-audit against what's left so coverage badges and module readings
+        // stop pointing at the removed source. Faculty edits are kept.
+        setIsAuditingOer(true);
+        try {
+          const nextAudit = nextSources.length
+            ? await runAuditWithProgress(nextSources, studio.graph.nodes, "Re-checking outcomes without " + (removed?.title || "that source"))
+            : {};
+          studio.setAiAuditMap(nextAudit);
+          syncModuleReadings(nextSources, nextAudit);
+          studio.setStatusBanner("Removed " + (removed?.title || "OER source") + " and updated module readings.");
+        } finally {
+          setIsAuditingOer(false);
+        }
       };
 
       const handleRunOerCoverageAudit = async () => {
@@ -1836,18 +1926,17 @@
           return;
         }
         setIsAuditingOer(true);
-        setAiProgress({
-          title: studio.apiKey ? "AI Running Multi-Signal OER Coverage Audit" : "Running Multi-Signal OER Coverage Audit",
-          step: "Evaluating concept alignment, chapter granularity & Bloom's rigor across " + studio.graph.nodes.length + " outcomes...",
-          percent: 65
-        });
         try {
-          const nextAudit = await runMultiSignalOerAudit(safeOerSources, studio.graph.nodes);
+          const nextAudit = await runAuditWithProgress(
+            safeOerSources,
+            studio.graph.nodes,
+            studio.apiKey ? "AI Outcomes Audit" : "Outcomes Audit"
+          );
           studio.setAiAuditMap(nextAudit);
+          syncModuleReadings(safeOerSources, nextAudit);
           studio.setStatusBanner("Completed multi-signal OER coverage audit across all " + studio.graph.nodes.length + " outcomes.");
         } finally {
           setIsAuditingOer(false);
-          setAiProgress(null);
         }
       };
 
@@ -1938,10 +2027,13 @@
         if (assess?.scenario?.studentPrompt) {
           lines.push("<h2>Applied Case Scenario</h2><p><strong>Context:</strong> " + escapeXml(assess.scenario.context || "") + "</p><p>" + escapeXml(assess.scenario.studentPrompt) + "</p>");
         }
-        if (assess?.virtualLab?.objective) {
-          lines.push("<h2>Virtual Lab (" + escapeXml(assess.virtualLab.toolName || "OER Simulation") + ")</h2><p>" + escapeXml(assess.virtualLab.objective) + "</p>");
+        if (assess?.virtualLab?.objective && assess.virtualLab.enabled !== false) {
+          const lab = assess.virtualLab;
+          lines.push("<h2>Simulation Lab" + (lab.toolName ? ": " + escapeXml(lab.toolName) : "") + "</h2><p>" + escapeXml(lab.objective) + "</p>");
+          if (lab.simUrl) lines.push("<p><a href='" + escapeXml(lab.simUrl) + "' target='_blank' rel='noopener'>Open the simulation</a></p>");
+          if ((lab.procedureSteps || []).filter(Boolean).length) lines.push("<ol>" + lab.procedureSteps.filter(Boolean).map((st) => "<li>" + escapeXml(st) + "</li>").join("") + "</ol>");
         }
-        if (assess?.renewableAssignment?.enabled) {
+        if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
           lines.push("<div class='op-box'><h2>Renewable Open Pedagogy Assignment: " + escapeXml(assess.renewableAssignment.artifactType) + "</h2>");
           lines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
           lines.push("<p><em>" + escapeXml(assess.renewableAssignment.studentAgencyClause) + "</em></p></div>");
@@ -1962,7 +2054,7 @@
           safeOerSources.forEach((src) => {
             lines.push("<div class='src'>");
             lines.push("<h2><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.title) + " ↗</a></h2>");
-            lines.push("<p><strong>License:</strong> " + escapeXml(src.license || "CC BY 4.0") + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "https://openstax.org") + "</a></p>");
+            lines.push("<p><strong>License:</strong> " + escapeXml(src.license || UNSPECIFIED_LICENSE) + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "https://openstax.org") + "</a></p>");
             lines.push("<p><strong>Covered Chapters / Units:</strong> " + escapeXml(getChaptersDisplayString(src)) + "</p>");
             lines.push("</div>");
           });
@@ -2016,7 +2108,7 @@
             const webLinkXml = [
               '<?xml version="1.0" encoding="UTF-8"?>',
               '<webLink xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imswl_v1p1">',
-              '  <title>' + escapeXml((src.title || "OER Resource") + " (" + (src.license || "CC BY 4.0") + ")") + '</title>',
+              '  <title>' + escapeXml((src.title || "OER Resource") + " (" + (src.license || UNSPECIFIED_LICENSE) + ")") + '</title>',
               '  <url href="' + escapeXml(src.url || "https://openstax.org") + '" target="_blank"/>',
               '</webLink>'
             ].join(NL);
@@ -2101,7 +2193,7 @@
           safeOerSources.forEach((src) => {
             htmlLines.push(
               "<li><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" +
-              escapeXml(src.title || "OER Resource") + "</a> (" + escapeXml(src.license || "CC BY 4.0") + ") — " + escapeXml(getChaptersDisplayString(src)) + "</li>"
+              escapeXml(src.title || "OER Resource") + "</a> (" + escapeXml(src.license || UNSPECIFIED_LICENSE) + ") — " + escapeXml(getChaptersDisplayString(src)) + "</li>"
             );
           });
           htmlLines.push("</ul></div>");
@@ -2136,7 +2228,7 @@
 
           htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) + "</p>");
           htmlLines.push("<p><strong>Formative Check:</strong> " + escapeXml(m.formativeCheck || "") + "</p>");
-          if (assess?.renewableAssignment?.enabled) {
+          if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
             htmlLines.push("<div class='op-box'>");
             htmlLines.push("<strong>Renewable Open Pedagogy Assignment (" + escapeXml(assess.renewableAssignment.artifactType) + "):</strong> ");
             htmlLines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
@@ -2163,7 +2255,7 @@
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Links",
           ...(safeOerSources.length
-            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** (" + (s.license || "CC BY 4.0") + ") — " + getChaptersDisplayString(s))
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** (" + (s.license || UNSPECIFIED_LICENSE) + ") — " + getChaptersDisplayString(s))
             : ["- No OER sources attached yet"]),
           "",
           "## Course Schedule & Module Plan",
@@ -2189,7 +2281,7 @@
           }
           lines.push("- **Activity:** " + activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources));
           lines.push("- **Formative Check:** " + (m.formativeCheck || ""));
-          if (assess?.renewableAssignment?.enabled) {
+          if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
             lines.push("- **Renewable Open Pedagogy Artifact (" + assess.renewableAssignment.artifactType + "):** " + assess.renewableAssignment.prompt);
           }
           lines.push("");
@@ -2231,17 +2323,17 @@
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Hyperlinks",
           ...(safeOerSources.length
-            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** — License: `" + (s.license || "CC BY 4.0") + "`")
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** — License: `" + (s.license || UNSPECIFIED_LICENSE) + "`")
             : ["- No OER sources attached yet."]),
           "",
           "## Outcome-by-Outcome Transfer Alignment Matrix",
-          "| Outcome / Topic | Type | Bloom’s Rigor | OER Coverage & Evidence | Mapped Module(s) |",
+          "| Outcome / Topic | Type | Bloom’s Level | OER Coverage & Evidence | Mapped Module(s) |",
           "| :--- | :--- | :--- | :--- | :--- |"
         ];
         studio.graph.nodes.forEach((n) => {
           const audit = studio.nodeOerAuditMap[n.id];
           const modNums = modules.filter((m) => (m.conceptIds || []).includes(n.id)).map((m) => "Mod " + m.moduleNumber);
-          const kind = n.origin === "subconcept" ? "Lesson Topic" : "IAI / Core Outcome";
+          const kind = n.origin === "subconcept" ? "Lesson Topic" : "Course Outcome";
           const evidence = audit?.matchedChapter ? audit.label + " (" + audit.matchedChapter + ")" : (audit?.label || "Aligned OER");
           lines.push("| " + n.label.replace(/\|/g, "/") + " | " + kind + " | " + n.bloom + " | " + evidence.replace(/\|/g, "/") + " | " + (modNums.join(", ") || "Integrated") + " |");
         });
@@ -2312,7 +2404,7 @@
                       }}
                       className="w-full py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold text-center"
                     >
-                      Edit in Mapped Module (Tab 1) →
+                      Edit in Its Module →
                     </button>
                   </div>
 
@@ -2323,12 +2415,12 @@
                         Align OER →
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-700 leading-relaxed">{selectedNodeAudit?.rationale || "Attach an OER textbook in Tab 3 to verify coverage."}</p>
+                    <p className="text-[11px] text-slate-700 leading-relaxed">{selectedNodeAudit?.rationale || "Attach an OER textbook in the OER Library to verify coverage."}</p>
                   </div>
 
                   <div>
                     <div className="text-[11px] font-bold uppercase text-slate-500 mb-1.5">
-                      Foundational Building Blocks ({selectedNodeFoundations.length})
+                      Builds On ({selectedNodeFoundations.length})
                     </div>
                     {selectedNodeFoundations.length ? (
                       <div className="space-y-1">
@@ -2339,7 +2431,7 @@
                           </div>
                         ))}
                       </div>
-                    ) : <p className="text-xs text-slate-500 italic">Entry-level course concept (no prior concepts in sequence).</p>}
+                    ) : <p className="text-xs text-slate-500 italic">A starting point: nothing earlier in this course leads into it.</p>}
 
                     <div className="mt-2 flex gap-1.5">
                       <select value={newFoundationId} onChange={(e) => setNewFoundationId(e.target.value)} className="flex-1 text-xs border border-slate-300 rounded px-2 py-1 bg-white">
@@ -2353,7 +2445,7 @@
                   {selectedNodeUnlocks.length > 0 && (
                     <div>
                       <div className="text-[11px] font-bold uppercase text-slate-500 mb-1.5">
-                        Builds Into / Unlocks ({selectedNodeUnlocks.length})
+                        Leads To ({selectedNodeUnlocks.length})
                       </div>
                       <div className="space-y-1">
                         {selectedNodeUnlocks.map((u) => (
@@ -2385,7 +2477,7 @@
                       <input value={editDraft.module} onChange={(e) => setEditDraft({ ...editDraft, module: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded" />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Cognitive Level</label>
+                      <label className="block text-xs font-semibold mb-1">Thinking Level (Bloom’s)</label>
                       <select value={editDraft.bloom} onChange={(e) => setEditDraft({ ...editDraft, bloom: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white">
                         {Object.keys(bloomColors).map((b) => <option key={b} value={b}>{b}</option>)}
                       </select>
@@ -2432,11 +2524,14 @@
                     </div>
                   </div>
 
-                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                    <div
-                      className="h-full bg-indigo-600 transition-all duration-500 rounded-full"
-                      style={{ width: (aiProgress.percent || 50) + "%" }}
-                    />
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={aiProgress.percent || 0}>
+                      <div
+                        className="h-full bg-indigo-600 transition-all duration-300 ease-out rounded-full"
+                        style={{ width: (aiProgress.percent || 50) + "%" }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-bold text-indigo-700 tabular-nums w-9 text-right">{Math.round(aiProgress.percent || 0)}%</span>
                   </div>
 
                   <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
@@ -2457,7 +2552,7 @@
                   onClick={() => { setImportAsNewProject(false); openImportModal("iai"); }}
                   className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold flex items-center gap-1.5"
                 >
-                  🏛️ Start from IAI Descriptor
+                  📝 Start from a Course Description
                 </button>
                 <button
                   onClick={() => { setConfirmDeleteProjectId(""); setShowProjectManager(true); }}
@@ -2474,11 +2569,11 @@
                 <span className="text-slate-500 hidden lg:inline">
                   Stage: <strong className="text-slate-800">
                     {activeTab === "modules" ? "1. Syllabus & Modules"
-                      : activeTab === "graph" ? "2. Concept & Rigor Map"
-                      : activeTab === "oer" ? "3. OER Library"
-                      : activeTab === "assessments" ? "4. Course Assessment Bank"
-                      : activeTab === "alignment" ? "5. IAI Transfer Alignment"
-                      : "6. Export & LMS Packages"}
+                      : activeTab === "graph" ? "Advanced: Concept Map"
+                      : activeTab === "oer" ? "2. OER Library"
+                      : activeTab === "assessments" ? "Advanced: Assessment Bank"
+                      : activeTab === "alignment" ? "Advanced: Transfer Alignment (IAI)"
+                      : "3. Export & LMS Packages"}
                   </strong>
                 </span>
               </div>
@@ -2548,7 +2643,7 @@
                           Sample Demo Course
                         </span>
                         <span>
-                          This workspace is pre-populated with a sample <strong>Calculus I</strong> course so you can explore the studio right away. Click <strong>📄 Import Syllabus</strong> or <strong>🏛️ Start from IAI Descriptor</strong> above to replace it with your own course.
+                          This workspace is pre-populated with a sample <strong>Calculus I</strong> course so you can explore the studio right away. Click <strong>📄 Import Syllabus</strong> or <strong>📝 Start from a Course Description</strong> above to replace it with your own course.
                         </span>
                       </div>
                       <button
@@ -2567,9 +2662,9 @@
                       <div className="flex items-center gap-2.5 text-indigo-950">
                         <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold text-[10px] uppercase shrink-0">Quick Start</span>
                         <span>
-                          <strong>1.</strong> Import your syllabus or an IAI descriptor above (each course saves as its own project in the top switcher) →{" "}
-                          <strong>2.</strong> Attach your OER text in Tab 3 →{" "}
-                          <strong>3.</strong> Export a full Canvas <code>.imscc</code> cartridge with live OER hyperlinks in Tab 6.
+                          <strong>1.</strong> Import your syllabus or a course description above (each course saves as its own project in the top switcher) →{" "}
+                          <strong>2.</strong> Attach your OER text in the OER Library →{" "}
+                          <strong>3.</strong> Export a full Canvas <code>.imscc</code> cartridge with live OER hyperlinks from Export &amp; LMS.
                         </span>
                       </div>
                       <button
@@ -2801,7 +2896,7 @@
                               <div className="min-w-0">
                                 <div className="text-sm font-bold text-slate-900 truncate">{mod.title}</div>
                                 <div className="text-[11px] text-slate-500 truncate">
-                                  {mod.pacing} • {oerLinks[0] ? oerLinks[0].chapter : "Attach OER in Tab 3"}
+                                  {mod.pacing} • {oerLinks[0] ? oerLinks[0].chapter : "Attach OER in the OER Library"}
                                 </div>
                               </div>
                             </div>
@@ -2916,7 +3011,7 @@
                                     })}
                                   </ul>
                                 ) : (
-                                  <p className="text-slate-500 italic">No outcomes mapped yet—view Tab 2 (Concept & Rigor Map) to review outcomes.</p>
+                                  <p className="text-slate-500 italic">No outcomes mapped yet—open Advanced › Concept Map to review outcomes.</p>
                                 )}
                               </div>
 
@@ -3015,15 +3110,15 @@
                                           onClick={() => setInlineAssessTab("scenario")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "scenario" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          🧪 Scenario &amp; Virtual Lab
+                                          🧪 Scenario &amp; Simulation Lab
                                         </button>
-                                        <button
+                                        {openPedagogyMode && (<button
                                           type="button"
                                           onClick={() => setInlineAssessTab("open_pedagogy")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "open_pedagogy" ? "bg-white text-teal-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
                                           🌱 Renewable Open Pedagogy
-                                        </button>
+                                        </button>)}
                                       </div>
 
                                       <button
@@ -3146,22 +3241,65 @@
                                         </div>
 
                                         <div className="p-3 rounded-lg border border-purple-200 bg-purple-50/40 space-y-2">
-                                          <div className="text-[10px] font-bold uppercase text-purple-800">Virtual Lab / Simulation</div>
-                                          <div>
-                                            <label className="block text-[10px] font-bold text-slate-600 mb-1">Open Simulation Tool</label>
-                                            <input
-                                              value={activeAssessData.virtualLab?.toolName || ""}
-                                              onChange={(e) =>
-                                                updateInlineModuleAssessment(mod.moduleNumber, {
-                                                  ...activeAssessData,
-                                                  virtualLab: { ...activeAssessData.virtualLab, toolName: e.target.value }
-                                                })
-                                              }
-                                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                                            />
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="text-[10px] font-bold uppercase text-purple-800">Simulation Lab (optional)</div>
+                                            <label className="flex items-center gap-1 text-[10px] font-bold text-purple-900 cursor-pointer">
+                                              <input
+                                                type="checkbox"
+                                                checked={activeAssessData.virtualLab?.enabled !== false}
+                                                onChange={(e) =>
+                                                  updateInlineModuleAssessment(mod.moduleNumber, {
+                                                    ...activeAssessData,
+                                                    virtualLab: { ...activeAssessData.virtualLab, enabled: e.target.checked }
+                                                  })
+                                                }
+                                              />
+                                              Include in exports
+                                            </label>
+                                          </div>
+                                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                                            A short lab handout for students to work through with an <strong>existing free online simulation</strong>. Nothing to build: find a simulation on one of the sites below, paste its name and link here, and adjust the steps. The handout and link go into this module&rsquo;s Canvas page when you export.
+                                          </p>
+                                          <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                            <span className="text-slate-500 font-semibold">Find one:</span>
+                                            <a className="text-indigo-700 font-semibold hover:underline" href="https://phet.colorado.edu/en/simulations/browse" target="_blank" rel="noopener">PhET ↗</a>
+                                            <a className="text-indigo-700 font-semibold hover:underline" href={"https://www.geogebra.org/search/" + encodeURIComponent((mappedNodes[0]?.label || mod.title || "").slice(0, 60))} target="_blank" rel="noopener">GeoGebra ↗</a>
+                                            <a className="text-indigo-700 font-semibold hover:underline" href="https://teacher.desmos.com/" target="_blank" rel="noopener">Desmos Classroom ↗</a>
+                                            <a className="text-indigo-700 font-semibold hover:underline" href={"https://oercommons.org/search?f.material_types=simulation&q=" + encodeURIComponent((mappedNodes[0]?.label || mod.title || "").slice(0, 60))} target="_blank" rel="noopener">OER Commons ↗</a>
+                                          </div>
+                                          <div className="grid grid-cols-2 gap-2">
+                                            <div>
+                                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Simulation name</label>
+                                              <input
+                                                value={activeAssessData.virtualLab?.toolName || ""}
+                                                placeholder="e.g., PhET: Calculus Grapher"
+                                                onChange={(e) =>
+                                                  updateInlineModuleAssessment(mod.moduleNumber, {
+                                                    ...activeAssessData,
+                                                    virtualLab: { ...activeAssessData.virtualLab, toolName: e.target.value }
+                                                  })
+                                                }
+                                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                                              />
+                                            </div>
+                                            <div>
+                                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Simulation link</label>
+                                              <input
+                                                type="url"
+                                                value={activeAssessData.virtualLab?.simUrl || ""}
+                                                placeholder="https://…"
+                                                onChange={(e) =>
+                                                  updateInlineModuleAssessment(mod.moduleNumber, {
+                                                    ...activeAssessData,
+                                                    virtualLab: { ...activeAssessData.virtualLab, simUrl: e.target.value.trim() }
+                                                  })
+                                                }
+                                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                                              />
+                                            </div>
                                           </div>
                                           <div>
-                                            <label className="block text-[10px] font-bold text-slate-600 mb-1">Lab Procedure Steps</label>
+                                            <label className="block text-[10px] font-bold text-slate-600 mb-1">Student steps</label>
                                             <textarea
                                               rows={3}
                                               value={(activeAssessData.virtualLab?.procedureSteps || []).join(NL)}
@@ -3178,7 +3316,7 @@
                                       </div>
                                     )}
 
-                                    {inlineAssessTab === "open_pedagogy" && (
+                                    {openPedagogyMode && inlineAssessTab === "open_pedagogy" && (
                                       <div className="p-3.5 rounded-lg border border-teal-200 bg-teal-50/50 space-y-2.5">
                                         <div className="flex items-center justify-between flex-wrap gap-2">
                                           <span className="text-[11px] font-bold text-teal-900">
@@ -3275,7 +3413,7 @@
             )}
 
             {/* ===================================================================== */}
-            {/* TAB 2: CONCEPT PROGRESSION & RIGOR MAP (Landscape Screen-Filling)     */}
+            {/* ADVANCED: CONCEPT MAP (serpentine layout, fits one screen)          */}
             {/* ===================================================================== */}
             {activeTab === "graph" && (
               <>
@@ -3293,12 +3431,13 @@
                         </button>
                       ))}
                     </div>
-                    <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 text-xs">
-                      <button onClick={() => setColorMode("module")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "module" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>By Unit</button>
-                      <button onClick={() => setColorMode("bloom")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "bloom" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>By Rigor</button>
+                    <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 text-xs" title="Box color shows either the course unit or the Bloom's thinking level (Remember → Create) each outcome asks of students">
+                      <span className="px-1.5 text-[10px] font-bold uppercase text-slate-500">Color by</span>
+                      <button onClick={() => setColorMode("module")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "module" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>Unit</button>
+                      <button onClick={() => setColorMode("bloom")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "bloom" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>Thinking level (Bloom's)</button>
                     </div>
                     <span className="hidden xl:inline-block text-[11px] text-slate-500 font-medium pl-1">
-                      Flows left → right from foundational concepts to target outcomes
+                      Read it like a path: left → right, then down and back. Arrows point from a concept to what it leads to.
                     </span>
                   </div>
 
@@ -3337,7 +3476,7 @@
                             ✨ What Does “Auto-Scaffold Topics” Do?
                           </div>
                           <p className="text-[11px] text-slate-200 leading-relaxed">
-                            Your map is initially populated with high-level <strong>Course Outcomes</strong> (solid border)—the broad competencies from your syllabus or IAI descriptor.
+                            Your map is initially populated with high-level <strong>Course Outcomes</strong> (solid border)—the broad competencies from your syllabus or course description.
                           </p>
                           <div className="pt-1.5 border-t border-slate-700 text-[11px] text-slate-300 leading-relaxed space-y-1">
                             <div>
@@ -3358,6 +3497,23 @@
                   </div>
                 </div>
 
+                <div className="bg-slate-50 border-b border-slate-200 px-3 py-1.5 flex items-center gap-x-4 gap-y-1 flex-wrap text-[11px] text-slate-600">
+                  <span>
+                    <strong className="text-slate-800">Optional view.</strong> How this course's outcomes and lesson topics build on one another, in the order students meet them. (Not course prerequisites.)
+                  </span>
+                  {colorMode === "bloom" && (
+                    <span className="flex items-center gap-1.5 flex-wrap">
+                      {Object.keys(bloomColors).map((b) => (
+                        <span key={b} className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-sm border" style={{ background: bloomColors[b].bg, borderColor: bloomColors[b].border }} />
+                          {b}
+                        </span>
+                      ))}
+                      <span className="text-slate-400">(simpler → more demanding)</span>
+                    </span>
+                  )}
+                </div>
+
                 <div
                   ref={canvasContainerRef}
                   className="flex-1 overflow-auto cursor-grab active:cursor-grabbing relative"
@@ -3366,7 +3522,8 @@
                   onMouseUp={() => setIsDragging(false)}
                   onMouseLeave={() => setIsDragging(false)}
                 >
-                  <div style={{ transform: "translate(" + pan.x + "px, " + pan.y + "px) scale(" + zoom + ")", transformOrigin: "0 0", width: svgDimensions.width, height: svgDimensions.height }}>
+                  <div style={{ position: "relative", width: Math.ceil(svgDimensions.width * zoom), height: Math.ceil(svgDimensions.height * zoom) }}>
+                  <div style={{ position: "absolute", left: 0, top: 0, transform: "translate(" + pan.x + "px, " + pan.y + "px) scale(" + zoom + ")", transformOrigin: "0 0", width: svgDimensions.width, height: svgDimensions.height }}>
                     <svg width={svgDimensions.width} height={svgDimensions.height} className="select-none">
                       <defs>
                         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" /></marker>
@@ -3380,27 +3537,30 @@
                         const srcH = src.height || 92, tgtH = tgt.height || 92;
                         const isHighlighted = lineageSet.has(src.id) && lineageSet.has(tgt.id);
 
+                        // Routes for the serpentine layout: neighbours in a row connect side to side,
+                        // farther concepts in the same row arc above it, and links between rows run
+                        // from the bottom of one box to the top of the other.
                         let pathD = "";
-                        if (tgt.x >= src.x + nodeW * 0.65) {
-                          const x1 = src.x + nodeW;
-                          const y1 = src.y + srcH / 2;
-                          const x2 = tgt.x;
-                          const y2 = tgt.y + tgtH / 2;
-                          const cx = (x1 + x2) / 2;
-                          pathD = "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
-                        } else if (Math.abs(src.x - tgt.x) < 30) {
-                          const goingDown = tgt.y >= src.y;
+                        const sameRow = Math.abs(src.y - tgt.y) < 10;
+                        if (sameRow) {
+                          const goingRight = tgt.x > src.x;
+                          const adjacent = Math.abs(tgt.x - src.x) <= nodeW + 80;
+                          if (adjacent) {
+                            const x1 = goingRight ? src.x + nodeW : src.x;
+                            const x2 = goingRight ? tgt.x : tgt.x + nodeW;
+                            const y = src.y + srcH / 2;
+                            pathD = "M " + x1 + " " + y + " L " + x2 + " " + y;
+                          } else {
+                            const x1 = src.x + nodeW / 2, x2 = tgt.x + nodeW / 2, y = src.y;
+                            const lift = Math.min(40, 14 + Math.abs(x2 - x1) / 20);
+                            pathD = "M " + x1 + " " + y + " C " + x1 + " " + (y - lift) + ", " + x2 + " " + (y - lift) + ", " + x2 + " " + y;
+                          }
+                        } else {
+                          const goingDown = tgt.y > src.y;
                           const x1 = src.x + nodeW / 2;
                           const y1 = goingDown ? src.y + srcH : src.y;
                           const x2 = tgt.x + nodeW / 2;
                           const y2 = goingDown ? tgt.y : tgt.y + tgtH;
-                          const cy = (y1 + y2) / 2;
-                          pathD = "M " + x1 + " " + y1 + " C " + x1 + " " + cy + ", " + x2 + " " + cy + ", " + x2 + " " + y2;
-                        } else {
-                          const x1 = src.x + nodeW / 2;
-                          const y1 = src.y + srcH;
-                          const x2 = tgt.x + nodeW / 2;
-                          const y2 = tgt.y;
                           const cy = (y1 + y2) / 2;
                           pathD = "M " + x1 + " " + y1 + " C " + x1 + " " + cy + ", " + x2 + " " + cy + ", " + x2 + " " + y2;
                         }
@@ -3450,6 +3610,7 @@
                         );
                       })}
                     </svg>
+                  </div>
                   </div>
                 </div>
               </>
@@ -3527,7 +3688,7 @@
                           </p>
                         </div>
                         <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-3 space-y-1">
-                          <div className="font-bold text-amber-300">3. Bloom’s Cognitive Rigor Check</div>
+                          <div className="font-bold text-amber-300">3. Thinking-Level (Bloom’s) Check</div>
                           <p className="text-[11px] text-slate-300 leading-relaxed">
                             Distinguishes foundational coverage (<em>Remember/Understand</em>) from higher-order outcomes (<em>Analyze/Evaluate/Create</em>), flagging when an applied lab or case scenario is needed.
                           </p>
@@ -3557,7 +3718,10 @@
                   </div>
 
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
-                    <div className="text-xs font-bold text-slate-800">Quick-Add OpenStax Peer-Reviewed Textbooks (CC BY 4.0)</div>
+                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                      <div className="text-xs font-bold text-slate-800">Quick-Add OpenStax Peer-Reviewed Textbooks</div>
+                      <div className="text-[11px] text-slate-500">Licenses differ by book (e.g., Calculus is CC BY-NC-SA). Confirm on the book page.</div>
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {QUICK_OER_CATALOG.map((book) => (
                         <button
@@ -3567,6 +3731,7 @@
                           className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 text-xs font-semibold text-slate-800 transition"
                         >
                           + {book.title}
+                          <span className={"ml-1.5 text-[10px] font-bold " + (book.license === "CC BY 4.0" ? "text-emerald-700" : "text-amber-700")}>{book.license}</span>
                         </button>
                       ))}
                     </div>
@@ -3610,6 +3775,7 @@
                             onChange={(e) => setNewOerForm({ ...newOerForm, license: e.target.value })}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
                           >
+                            <option value="">Select the license shown on the source…</option>
                             {OER_LICENSE_OPTIONS.map((lic) => (
                               <option key={lic} value={lic}>{lic}</option>
                             ))}
@@ -3649,7 +3815,7 @@
                                     <span className="text-xs font-bold text-slate-900">{src.title || "OER Resource"}</span>
                                     <select
                                       aria-label={"License for " + (src.title || "OER")}
-                                      value={src.license || "CC BY 4.0"}
+                                      value={src.license || UNSPECIFIED_LICENSE}
                                       onChange={(e) => handleUpdateOerLicense(src.id, e.target.value)}
                                       className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-pointer"
                                     >
@@ -3834,7 +4000,7 @@
                         IAI Curriculum &amp; Outcome Alignment Verification ({studio.courseCode})
                       </h2>
                       <p className="text-xs text-slate-500 mt-1">
-                        Verify that every statewide IAI descriptor outcome is mapped to active modules, Bloom’s cognitive rigor, and zero-cost OER materials for panel submission.
+                        Verify that every statewide IAI descriptor outcome is mapped to active modules, Bloom’s thinking levels, and zero-cost OER materials for panel submission.
                       </p>
                     </div>
                     <button
@@ -3879,7 +4045,7 @@
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <h3 className="text-sm font-bold text-slate-900">Outcome-to-Module Transfer Matrix</h3>
-                      <span className="text-[11px] text-slate-500">Click any module pill to inspect or edit in Tab 1</span>
+                      <span className="text-[11px] text-slate-500">Click any module pill to inspect or edit it in Syllabus &amp; Modules</span>
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
@@ -3887,7 +4053,7 @@
                           <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
                             <th className="p-2.5">Outcome / Supporting Topic</th>
                             <th className="p-2.5">Category</th>
-                            <th className="p-2.5">Bloom’s Rigor</th>
+                            <th className="p-2.5">Bloom’s Level</th>
                             <th className="p-2.5">OER Chapter Alignment</th>
                             <th className="p-2.5">Mapped Module(s)</th>
                           </tr>
@@ -3904,7 +4070,7 @@
                                 </td>
                                 <td className="p-2.5">
                                   <span className={"text-[10px] font-bold uppercase px-2 py-0.5 rounded " + (n.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
-                                    {n.origin === "subconcept" ? "Lesson Topic" : "IAI Outcome"}
+                                    {n.origin === "subconcept" ? "Lesson Topic" : "Course Outcome"}
                                   </span>
                                 </td>
                                 <td className="p-2.5 text-indigo-700 font-bold">{n.bloom}</td>
@@ -3956,7 +4122,7 @@
                       rows={3}
                       value={iaiJustificationNotes}
                       onChange={(e) => setIaiJustificationNotes(e.target.value)}
-                      placeholder="e.g., MTH 107 satisfies all IAI M1 902 descriptor outcomes using OpenStax Introductory Statistics (2e, CC BY 4.0) with weekly data analysis labs..."
+                      placeholder="e.g., MTH 107 satisfies all IAI M1 902 descriptor outcomes using OpenStax Introductory Statistics (2e) with weekly data analysis labs..."
                       className="w-full p-2.5 text-xs border border-slate-300 rounded-lg bg-slate-50/50"
                     />
                   </div>
@@ -4122,7 +4288,7 @@
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">IAI Articulation</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">IAI Panel Packet (.md)</h4>
                           <p className="text-xs text-slate-600 mt-1">
-                            Transfer alignment matrix, live OER links, multi-signal audit evidence, and your panel notes from Tab 5.
+                            Transfer alignment matrix, live OER links, multi-signal audit evidence, and your panel notes from Transfer Alignment.
                           </p>
                         </div>
                         <button
@@ -4251,7 +4417,7 @@
                       onClick={() => { setShowProjectManager(false); setConfirmDeleteProjectId(""); handleStartNewCourseProject(); }}
                       className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
                     >
-                      + Import New Course Syllabus / IAI
+                      + Import New Course Syllabus or Description
                     </button>
                     <button
                       type="button"
@@ -4307,7 +4473,7 @@
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">
-                        {importAsNewProject ? "Create New Course Project from Syllabus or IAI" : "Build Course from Syllabus or IAI Description"}
+                        {importAsNewProject ? "Create New Course Project from a Syllabus or Description" : "Build Course from a Syllabus or Course Description"}
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Extracts course code, title, learning outcomes, and schedule—ignoring prerequisite course numbers. You will confirm the course number and title before building.
@@ -4341,7 +4507,7 @@
                         (importSourceType === "iai" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900")
                       }
                     >
-                      🏛️ Option B: IAI Course Description
+                      📝 Option B: Paste a Course Description
                     </button>
                   </div>
 
@@ -4440,7 +4606,7 @@
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       {importSourceType === "iai"
-                        ? "Step 2 • Paste IAI Course Description / Descriptor Text"
+                        ? "Step 2 • Paste a Course Description (catalog entry or IAI descriptor)"
                         : "Step 2 • Paste Syllabus Text (or review extracted file text below)"}
                     </label>
                     <textarea

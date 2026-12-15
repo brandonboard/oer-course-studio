@@ -6,16 +6,16 @@
   const NODE_WIDTH = 212;
 
   const GENERATION_STEPS = [
-    { title: "Reading IAI Course Descriptor", detail: "Tokenizing statewide articulation outcomes..." },
-    { title: "Extracting IAI Core Nodes & Granular Subconcepts", detail: "Tagging official IAI outcomes vs. supporting subconcepts..." },
-    { title: "Inferring Prerequisite Dependencies", detail: "Linking foundational subconcepts into parent IAI competencies..." },
+    { title: "Reading Course Description", detail: "Finding the outcomes the course is expected to cover..." },
+    { title: "Extracting Course Outcomes & Lesson Topics", detail: "Separating course outcomes from supporting lesson topics..." },
+    { title: "Ordering Concepts", detail: "Working out which concepts build on which..." },
     { title: "Syncing Module Plan, OER Audits & Assessments", detail: "Updating all downstream course-building stages..." }
   ];
 
   const MODULE_PLAN_STEPS = [
-    { title: "Ordering Topological Prerequisite Sequence", detail: "Ensuring foundational subconcepts precede capstone outcomes..." },
-    { title: "Partitioning Into Instructional Modules", detail: "Balancing cognitive load and Bloom rigor across modules..." },
-    { title: "Drafting Measurable Module Learning Outcomes", detail: "Aligning Bloom action verbs to statewide IAI competencies..." },
+    { title: "Ordering Concepts", detail: "Making sure foundational topics come before the outcomes that build on them..." },
+    { title: "Partitioning Into Instructional Modules", detail: "Balancing workload and Bloom\u2019s thinking levels across modules..." },
+    { title: "Drafting Measurable Module Learning Outcomes", detail: "Aligning Bloom action verbs to your course outcomes..." },
     { title: "Syncing Syllabus Schedule & Active Learning Prompts", detail: "Preparing Stage 2 & Stage 3 OER alignment..." }
   ];
 
@@ -116,10 +116,11 @@
 
   const IAI_PRESETS = {
     "M1 900-1": {
-      code: "IAI M1 900-1",
+      code: "MTH 131",
+      iaiCode: "M1 900-1",
       title: "Calculus I",
       nextCourse: {
-        code: "IAI M1 900-2",
+        code: "MTH 132",
         title: "Calculus II",
         description: "Topics include applications of integration, techniques of integration (integration by parts, trigonometric substitution, partial fractions), improper integrals, indeterminate forms and L'Hopital's rule, infinite sequences and series, Taylor and Maclaurin series, parametric equations, and polar coordinates."
       },
@@ -472,7 +473,7 @@
     const bookUrl = getTagText(channel, "link") || "";
     const bookAuthor = getTagText(channel, "dc:creator") || getTagText(channel, "wp:author_display_name") || "Pressbooks OER Author";
 
-    let detectedLicense = "CC BY 4.0";
+    let detectedLicense = "License not specified (check source)";
     const allMetas = Array.from(xmlDoc.getElementsByTagNameNS("*", "postmeta"));
     for (const pm of allMetas) {
       const k = getTagText(pm, "wp:meta_key");
@@ -1008,7 +1009,7 @@
   function generatePressbooksWxrXml(meta, graph, oerSources, aiAuditMap = {}) {
     const nowIso = new Date().toISOString().replace("T", " ").slice(0, 19);
     const modules = Array.from(new Set(graph.nodes.map((n) => n.module)));
-    const primaryLicense = oerSources?.[0]?.license || "CC BY 4.0";
+    const primaryLicense = oerSources?.[0]?.license || "License not specified (check source)";
     const licenseSlug = primaryLicense.toLowerCase().includes("nc-sa") ? "cc-by-nc-sa" :
       primaryLicense.toLowerCase().includes("sa") ? "cc-by-sa" :
       primaryLicense.toLowerCase().includes("nc") ? "cc-by-nc" : "cc-by";
