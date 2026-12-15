@@ -11,18 +11,18 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-28"></script>
-  <script src="assets/ai-providers.js?v=2026-12-28"></script>
-  <script src="assets/studio-store.js?v=2026-12-28"></script>
-  <script src="assets/studio-shell.js?v=2026-12-28"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-28"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-28"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-28"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-28"></script>
-  <script src="assets/openstax-content.js?v=2026-12-28"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-28"></script>
-  <script src="assets/slide-design.js?v=2026-12-28"></script>
-  <script src="assets/course-extras.js?v=2026-12-28"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-29"></script>
+  <script src="assets/ai-providers.js?v=2026-12-29"></script>
+  <script src="assets/studio-store.js?v=2026-12-29"></script>
+  <script src="assets/studio-shell.js?v=2026-12-29"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-29"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-29"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-29"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-29"></script>
+  <script src="assets/openstax-content.js?v=2026-12-29"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-29"></script>
+  <script src="assets/slide-design.js?v=2026-12-29"></script>
+  <script src="assets/course-extras.js?v=2026-12-29"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -353,6 +353,49 @@
       return readingForConcept(audit, sources, part);
     }
 
+    // Every reasonable reading for an outcome, best first: the AI review's best resource (this week's
+    // section first), its other matching resources, then the keyword check's strong and partial matches.
+    function readingCandidates(audit, sources, part = 0) {
+      const out = [];
+      const add = (sourceId, label) => {
+        const src = (sources || []).find((x) => x.id === sourceId);
+        if (!src || !label) return;
+        const r = (src.title || "OER Resource") + " — " + label;
+        if (!out.includes(r)) out.push(r);
+      };
+      const r = audit && audit.aiReview;
+      if (r && r.bestSourceId) {
+        const best = (r.perSource || []).find((x) => x.sourceId === r.bestSourceId);
+        const secs = (best && best.sections) || [];
+        [secs[part], ...secs].forEach((sec) => sec && add(r.bestSourceId, sec.label));
+        (r.perSource || []).filter((x) => x.sourceId !== r.bestSourceId && (x.coverage === "covered" || x.coverage === "partial"))
+          .forEach((x) => (x.sections || []).forEach((sec) => add(x.sourceId, sec.label)));
+      }
+      const primary = readingForConcept(audit, sources, part);
+      if (primary && !out.includes(primary)) out.push(primary);
+      if (audit && audit.version === 2 && audit.status !== "uncovered") {
+        (audit.matches || []).filter((m) => m.strength === "strong").forEach((m) => add(m.sourceId, m.sectionLabel));
+        (audit.matches || []).filter((m) => m.strength === "partial").forEach((m) => add(m.sourceId, m.sectionLabel));
+      }
+      return out;
+    }
+    // A module's readings, skipping any reading an earlier module already assigns. `usedBy` maps a
+    // reading to the module that has it. Returns { readings, repeats: [{ reading, moduleNumber }] } where
+    // repeats are outcomes whose every candidate is taken (left without a reading here).
+    function distinctModuleReadings(mod, sources, audit, usedBy) {
+      const part = mod.partOf ? mod.partOf.part - 1 : 0;
+      const readings = [];
+      const repeats = [];
+      (mod.conceptIds || []).forEach((cid) => {
+        const cands = readingCandidates(audit[cid], sources, part);
+        if (!cands.length) return;
+        const free = cands.find((c) => !usedBy.has(c) || usedBy.get(c) === mod.moduleNumber);
+        if (free) { if (!readings.includes(free)) readings.push(free); }
+        else if (!repeats.some((x) => x.reading === cands[0])) repeats.push({ reading: cands[0], moduleNumber: usedBy.get(cands[0]) });
+      });
+      return { readings, repeats };
+    }
+
     // App-written activity text; kept in auto* fields so it can be regenerated when
     // outcomes move, but only while faculty haven't edited it.
     function moduleActivityText(modality, nodes, reading) {
@@ -471,12 +514,18 @@
       }
 
       const modules = [];
+      const usedBy = new Map(); // reading → module that assigns it
+      const auditById = {};
+      ordered.forEach((n) => { if (auditOf(n)) auditById[n.id] = auditOf(n); });
       units.forEach((u) => {
         for (let part = 0; part < u.parts; part++) {
           const num = modules.length + 1;
           const baseTitle = u.nodes.length ? shortTitle(u.nodes) : "Module " + num;
           const title = u.parts > 1 ? baseTitle + " (Part " + (part + 1) + " of " + u.parts + ")" : baseTitle;
-          const readings = Array.from(new Set(u.nodes.map((n) => readingFor(n, part)).filter(Boolean)));
+          // Each module gets readings no earlier module already assigns.
+          const picked = distinctModuleReadings({ moduleNumber: num, conceptIds: u.nodes.map((n) => n.id), partOf: u.parts > 1 ? { part: part + 1, of: u.parts } : null }, sources, auditById, usedBy);
+          picked.readings.forEach((r) => usedBy.set(r, num));
+          const readings = picked.readings;
           modules.push({
             moduleNumber: num,
             title,
@@ -3235,26 +3284,36 @@
       // Suggested readings for each module from the latest check (the AI review's best match when
       // there is one). Readings only change when faculty apply them; the one exception is filling a
       // module that has no real reading yet and no assessments (nothing to overwrite).
-      const recommendedReadings = (mod, sources, audit) => Array.from(new Set((mod.conceptIds || [])
-        .map((cid) => suggestedReadingForConcept(audit[cid], sources, mod.partOf ? mod.partOf.part - 1 : 0))
-        .filter(Boolean)));
+      // Readings assigned by modules before `mod`, as they stand now.
+      const usedBefore = (mod, list = modules) => {
+        const usedBy = new Map();
+        list.filter((m) => m.moduleNumber < mod.moduleNumber).forEach((m) => (m.oerReadings || []).forEach((r) => { if (!usedBy.has(r)) usedBy.set(r, m.moduleNumber); }));
+        return usedBy;
+      };
+      const recommendedReadings = (mod, sources, audit, list = modules) => distinctModuleReadings(mod, sources, audit, usedBefore(mod, list)).readings;
       const readingProposals = useMemo(() => {
         const audit = studio.aiAuditMap || {};
         const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
         const live = (r) => titles.some((t) => String(r || "").startsWith(t));
         return modules.map((mod) => {
           const before = (mod.oerReadings || []).filter((r) => !isGenericReading(r));
-          const after = recommendedReadings(mod, safeOerSources, audit);
-          if (!after.length) return null;
+          const usedBy = usedBefore(mod);
+          const picked = distinctModuleReadings(mod, safeOerSources, audit, usedBy);
+          const after = picked.readings;
+          // Readings this module repeats from an earlier one.
+          const repeated = before.filter((r) => usedBy.has(r)).map((r) => ({ reading: r, moduleNumber: usedBy.get(r) }));
+          if (!after.length && !repeated.length) return null;
           const same = before.length === after.length && before.every((r) => after.includes(r));
           if (same) return null;
-          const key = after.join("|");
+          const key = after.join("|") || "none:" + before.join("|");
           if (mod.readingSuggestionDismissed === key) return null;
           return {
             moduleNumber: mod.moduleNumber,
             title: OerRemixCore.stripModulePrefix(mod.title),
             before,
             after,
+            repeated,
+            noAlternative: picked.repeats,
             key,
             removedSource: before.some((r) => !live(r)),
             fromAi: (mod.conceptIds || []).some((cid) => audit[cid]?.aiReview?.bestSourceId),
@@ -3265,14 +3324,15 @@
 
       // Fills only modules with no real reading yet and no assessments built.
       const syncModuleReadings = (nextSources, nextAudit) => {
-        const nextModules = modules.map((mod) => {
+        const nextModules = [];
+        modules.forEach((mod) => nextModules.push((() => {
           const real = (mod.oerReadings || []).filter((r) => !isGenericReading(r, safeOerSources.concat(nextSources)));
           const built = moduleAssessments[mod.moduleNumber];
           if (real.length || built) return mod;
-          const fill = recommendedReadings(mod, nextSources, nextAudit);
+          const fill = recommendedReadings(mod, nextSources, nextAudit, [...nextModules, ...modules.slice(nextModules.length)]);
           const pending = nextSources.length > 0 && (mod.conceptIds || []).some((cid) => nextAudit[cid]?.version !== 2);
           return fill.length ? { ...mod, oerReadings: fill, readingsPending: pending } : { ...mod, readingsPending: pending };
-        });
+        })()));
         if (JSON.stringify(nextModules) === JSON.stringify(modules)) return;
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
       };
@@ -3361,9 +3421,13 @@
                       Module {p.moduleNumber}: {p.title}
                       {p.hasAssessments && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Assessments built</span>}
                       {p.removedSource && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Current source removed</span>}
+                      {p.repeated.length > 0 && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800" data-repeat-badge>Repeats Module {Array.from(new Set(p.repeated.map((x) => x.moduleNumber))).join(", ")}</span>}
                     </div>
-                    <div className="text-slate-600"><span className="font-semibold">Now:</span> {p.before.length ? p.before.join("; ") : <em>no reading</em>}</div>
-                    <div className="text-emerald-800"><span className="font-semibold">Suggested:</span> {p.after.join("; ")}</div>
+                    <div className="text-slate-600"><span className="font-semibold">Now:</span> {p.before.length ? p.before.map((r, i) => {
+                      const rep = p.repeated.find((x) => x.reading === r);
+                      return <span key={r}>{i ? "; " : ""}{r}{rep ? <strong className="text-rose-700"> (already in Module {rep.moduleNumber})</strong> : null}</span>;
+                    }) : <em>no reading</em>}</div>
+                    <div className="text-emerald-800"><span className="font-semibold">Suggested:</span> {p.after.length ? p.after.join("; ") : <em className="text-slate-700">no reading here; no other matching section was found, so add one by hand if this module needs it</em>}</div>
                   </div>
                 </li>
               ))}
