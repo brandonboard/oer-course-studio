@@ -43,3 +43,7 @@ For each course outcome, the check looks for the outcome's distinctive words in 
 
 Time-on-task estimates use reading and writing rates from the Rice University / Wake Forest Course Workload Estimator (cat.wfu.edu/resources/workload/estimationdetails); quiz, discussion, equation and lab times are this app's assumptions and are labeled in the interface.
 
+
+## Releasing changes
+
+Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD` in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
