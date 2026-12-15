@@ -11,15 +11,16 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
-  <script src="assets/ai-providers.js?v=2026-12-22"></script>
-  <script src="assets/studio-store.js?v=2026-12-22"></script>
-  <script src="assets/studio-shell.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-22"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-22"></script>
-  <script src="assets/course-extras.js?v=2026-12-22"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-23"></script>
+  <script src="assets/ai-providers.js?v=2026-12-23"></script>
+  <script src="assets/studio-store.js?v=2026-12-23"></script>
+  <script src="assets/studio-shell.js?v=2026-12-23"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-23"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-23"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-23"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-23"></script>
+  <script src="assets/slide-design.js?v=2026-12-23"></script>
+  <script src="assets/course-extras.js?v=2026-12-23"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -727,6 +728,8 @@
       quizCount: 5,
       types: { multiple_choice: true, true_false: false, short_answer: false },
       include: { quiz: true, scenario: true, discussion: false, assignment: false, lab: false },
+      // Course materials to generate together with the assessments.
+      materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       scenarioPages: 1,
       assignmentPages: 2,
       notes: "",
@@ -739,7 +742,8 @@
         ...DEFAULT_ASSESSMENT_PLAN,
         ...p,
         types: { ...DEFAULT_ASSESSMENT_PLAN.types, ...(p.types || {}) },
-        include: { ...DEFAULT_ASSESSMENT_PLAN.include, ...(p.include || {}) }
+        include: { ...DEFAULT_ASSESSMENT_PLAN.include, ...(p.include || {}) },
+        materials: { ...DEFAULT_ASSESSMENT_PLAN.materials, ...(p.materials || {}) }
       };
     }
     // Splits the question count across the chosen types (e.g. 5 over MC + T/F -> 3 + 2).
@@ -1296,8 +1300,119 @@
       );
     }
 
+    // ---- Slide style: presets, colors, fonts, a description, or a PowerPoint to match ----
+    const SAMPLE_SLIDES = [
+      { layout: "title", title: "Rates of Change", subtitle: "Module 3 · Week 3" },
+      { layout: "process", title: "Finding a derivative", steps: [{ title: "Set up", text: "Write the difference quotient" }, { title: "Simplify", text: "Cancel the h" }, { title: "Take the limit", text: "Let h go to 0" }] },
+      { layout: "key_term", term: "Derivative", definition: "The instantaneous rate of change of a function at a point.", example: "Speed is the derivative of position." }
+    ];
+    function SlideStyleEditor({ style, onChange, onClose, hasAi }) {
+      const SD = window.SlideDesign;
+      const [err, setErr] = useState("");
+      const theme = SD.normalizeTheme(style);
+      const set = (patch) => onChange({ ...style, ...patch });
+      const fonts = Array.from(new Set([...SD.FONTS, theme.headingFont, theme.bodyFont]));
+      const colorField = (key, label) => (
+        <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+          <input type="color" aria-label={label} value={"#" + (style[key] ? String(style[key]).replace("#", "") : theme[key])} onChange={(e) => set({ [key]: e.target.value.replace("#", "").toUpperCase(), preset: "custom" })} className="w-8 h-7 border border-slate-300 rounded" />
+          {label}
+        </label>
+      );
+      return (
+        <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="slide-style-title" className="bg-white rounded-xl max-w-3xl w-full p-5 shadow-xl space-y-4 text-xs max-h-[92vh] overflow-y-auto" data-slide-style-editor>
+            <div className="flex items-center justify-between">
+              <h3 id="slide-style-title" className="text-sm font-bold text-slate-900">Slide style for this course</h3>
+              <button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-slate-700 font-bold">×</button>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Start from a preset</div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Object.entries(SD.PRESETS).map(([id, pr]) => (
+                  <button key={id} type="button" data-style-preset={id} onClick={() => onChange({ preset: id, describe: style.describe || "", aiColors: false, footer: style.footer })}
+                    className={"rounded-lg border-2 p-1 text-left " + (style.preset === id ? "border-indigo-600" : "border-slate-200 hover:border-slate-400")}>
+                    <div dangerouslySetInnerHTML={{ __html: SD.previewHtml(SAMPLE_SLIDES[0], { preset: id }, 0, 0) }} style={{ "--slide-font": "3px" }} />
+                    <div className="text-[11px] font-semibold mt-1 text-slate-800">{pr.label}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Adjust</div>
+                <div className="flex flex-wrap gap-3">
+                  {colorField("primary", "Main color")}
+                  {colorField("accent", "Accent")}
+                  {colorField("bg", "Background")}
+                  {colorField("text", "Text")}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-[11px] text-slate-700">Heading font
+                    <select value={theme.headingFont} onChange={(e) => set({ headingFont: e.target.value, preset: "custom" })} className="w-full mt-0.5 px-1.5 py-1 border border-slate-300 rounded bg-white">
+                      {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-[11px] text-slate-700">Body font
+                    <select value={theme.bodyFont} onChange={(e) => set({ bodyFont: e.target.value, preset: "custom" })} className="w-full mt-0.5 px-1.5 py-1 border border-slate-300 rounded bg-white">
+                      {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-[11px] text-slate-700">Look
+                    <select value={theme.look} onChange={(e) => set({ look: e.target.value, preset: "custom" })} className="w-full mt-0.5 px-1.5 py-1 border border-slate-300 rounded bg-white">
+                      {Object.entries(SD.LOOKS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-end gap-1.5 text-[11px] text-slate-700 pb-1">
+                    <input type="checkbox" checked={style.footer !== false} onChange={(e) => set({ footer: e.target.checked })} />
+                    Course name and slide numbers
+                  </label>
+                </div>
+                <label className="block text-[11px] text-slate-700">
+                  Match a PowerPoint you already use (.pptx)
+                  <input type="file" accept=".pptx" data-style-pptx className="block w-full mt-0.5 text-[11px]"
+                    onChange={async (e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      setErr("");
+                      try { const th = await SD.themeFromPptx(f); onChange({ ...style, ...th, aiColors: false }); }
+                      catch (x) { setErr("Couldn't read that file's theme: " + (x.message || x)); }
+                    }} />
+                  {style.importedFrom && <span className="text-emerald-700">Colors and fonts taken from {style.importedFrom}.</span>}
+                  {err && <span className="text-rose-700">{err}</span>}
+                </label>
+              </div>
+              <div className="space-y-2">
+                <label className="block text-[11px] text-slate-700">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Describe the style you want (optional)</span>
+                  <textarea rows={4} data-style-describe value={style.describe || ""} onChange={(e) => set({ describe: e.target.value })}
+                    placeholder="e.g., Like a TED talk: one idea per slide, very little text, big type. Or: our college colors, navy and gold, friendly for first-year students."
+                    className="w-full mt-0.5 p-2 border border-slate-300 rounded" />
+                </label>
+                <label className={"flex items-start gap-1.5 text-[11px] " + (hasAi ? "text-slate-700" : "text-slate-400")}>
+                  <input type="checkbox" disabled={!hasAi || !(style.describe || "").trim()} checked={Boolean(style.aiColors)} onChange={(e) => set({ aiColors: e.target.checked })} className="mt-0.5" />
+                  <span>Let the AI choose colors and fonts from my description{hasAi ? "" : " (needs an AI key)"}. Text is always checked for readable contrast.</span>
+                </label>
+                <p className="text-[10px] text-slate-500">The description also guides the AI&rsquo;s tone and how much goes on each slide. Without an AI key, decks use these colors and fonts with layouts chosen from the book&rsquo;s section data.</p>
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Preview</div>
+              <div className="grid grid-cols-3 gap-2" style={{ "--slide-font": "5px" }}>
+                {SAMPLE_SLIDES.map((sl, i) => <div key={i} dangerouslySetInnerHTML={{ __html: SD.previewHtml(sl, style, i, 3) }} />)}
+              </div>
+              {style.aiColors && <p className="text-[10px] text-slate-500 mt-1">The AI picks the final colors when it writes each deck.</p>}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Done</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     // ---- Course materials (ancillaries) for one module ----
-    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile }) {
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta }) {
       const CE = window.CourseExtras;
       const [form, setForm] = useState({ type: "video", title: "", url: "", minutes: "" });
       const [viewId, setViewId] = useState(null);
@@ -1311,7 +1426,7 @@
       const download = async (m) => {
         const name = (m.title || "material").replace(/[^A-Za-z0-9 _.-]+/g, "").replace(/\s+/g, "_");
         if (m.slides) {
-          const blob = await CE.slidesToPptxBlob(m);
+          const blob = await CE.slidesToPptxBlob(m, m.theme || slideStyle, deckMeta);
           downloadFile(name + ".pptx", blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
         } else if (m.cards) {
           downloadFile(name + ".csv", CE.flashcardsCsv(m.cards), "text/csv;charset=utf-8");
@@ -1356,13 +1471,15 @@
 
           {viewing && (
             <div className="border border-indigo-200 rounded-lg p-3 bg-indigo-50/30 max-h-96 overflow-y-auto text-[12px] space-y-2" data-material-view>
-              {viewing.slides ? viewing.slides.map((sl, i) => (
-                <div key={i} className="bg-white border border-slate-200 rounded p-2">
-                  <div className="font-bold">{i + 1}. {sl.title}</div>
-                  <ul className="list-disc pl-5">{(sl.bullets || []).map((b, j) => <li key={j}>{b}</li>)}</ul>
-                  {sl.notes && <div className="text-[10px] text-slate-500 mt-1">Notes: {sl.notes}</div>}
+              {viewing.slides ? (
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2" style={{ "--slide-font": "5px" }} data-slide-previews>
+                  {viewing.slides.map((sl, i) => (
+                    <div key={i} title={sl.notes ? "Speaker notes: " + sl.notes : ""}>
+                      <div dangerouslySetInnerHTML={{ __html: window.SlideDesign.previewHtml(sl, viewing.theme || slideStyle, i, viewing.slides.length) }} />
+                    </div>
+                  ))}
                 </div>
-              )) : viewing.cards ? (
+              ) : viewing.cards ? (
                 <table className="w-full text-left"><tbody>{viewing.cards.map(([t, d], i) => <tr key={i} className="border-t border-slate-200"><th className="pr-2 align-top">{t}</th><td>{d}</td></tr>)}</tbody></table>
               ) : viewing.problems ? (
                 <ol className="list-decimal pl-5 space-y-1">{viewing.problems.map((pr, i) => <li key={i}>{pr.problem}{viewing.type === "answer_key" && <div className="text-slate-600"><strong>Solution:</strong> {pr.solution}</div>}</li>)}</ol>
@@ -1373,7 +1490,14 @@
           )}
 
           <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase text-slate-500">Generate a draft</div>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Generate a draft</div>
+              {onEditStyle && (
+                <button type="button" onClick={onEditStyle} data-edit-slide-style className="text-[11px] font-semibold text-indigo-700 hover:underline">
+                  🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {CE.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
                 <button
@@ -1388,6 +1512,7 @@
                 </button>
               ))}
             </div>
+            {notice && <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" role="status" data-material-notice>{notice}</p>}
             <p className="text-[10px] text-slate-500">
               {hasAi
                 ? "AI writes fuller drafts from the reading's titles, objectives, headings and key terms (not the book's text)."
@@ -1983,7 +2108,8 @@
 
         setGeneratingModNum(mod.moduleNumber);
         setOpenAssessModNum(mod.moduleNumber);
-        setAiProgress({ title: "Building Module " + mod.moduleNumber + " assessments", step: "Reading the module's book sections…", percent: 25 });
+        const wantMaterials = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
+        setAiProgress({ title: "Building Module " + mod.moduleNumber + " assessments", step: "Reading the module's book sections…", percent: 10 });
 
         try {
           const sections = await moduleSections(mod);
@@ -2018,7 +2144,7 @@
           let built = null;
           let note = "";
           if (studio.apiKey) {
-            setAiProgress({ title: "Building Module " + mod.moduleNumber + " assessments", step: "Asking AI to write the assessments from your plan…", percent: 55 });
+            aiWait("Building Module " + mod.moduleNumber + " assessments", "Writing the assessments from your plan…", 20, wantMaterials.length ? 55 : 92, 25);
             try {
               const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
               const prompt =
@@ -2110,7 +2236,28 @@
           setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: built });
           studio.setGeneratedAssessment(built);
           setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
-          studio.setStatusBanner("Built Module " + mod.moduleNumber + " assessments from your plan.");
+
+          // Course materials chosen in the plan, generated one after another.
+          const made = [];
+          const skipped = [];
+          const CEx = window.CourseExtras;
+          for (let k = 0; k < wantMaterials.length; k++) {
+            const kind = wantMaterials[k];
+            const lo = 55 + Math.round((40 * k) / wantMaterials.length);
+            const hi = 55 + Math.round((40 * (k + 1)) / wantMaterials.length);
+            const label = CEx.typeInfo(kind).label.toLowerCase();
+            if (studio.apiKey) aiWait("Building Module " + mod.moduleNumber + " assessments & materials", "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", lo, hi - 1, kind === "slides" ? 35 : 20);
+            else setAiProgress({ title: "Building Module " + mod.moduleNumber + " materials", step: "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", percent: lo });
+            const { items, note } = await buildMaterialItems(mod, kind, sections, getModuleOerCoverageStatus(mod).mappedNodes);
+            if (items.length) made.push(...items); else skipped.push(label + (note ? " (" + note.replace(/\.$/, "") + ")" : ""));
+          }
+          handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: plan, ...(made.length ? { materials: mergeMaterials(mod.materials, made) } : {}) });
+          if (skipped.length) setMaterialNotice({ modNum: mod.moduleNumber, text: "Not built: " + skipped.join("; ") + "." });
+          studio.setStatusBanner(
+            "Built Module " + mod.moduleNumber + " assessments" +
+            (made.length ? " and " + Array.from(new Set(made.map((i) => CEx.typeInfo(i.type).label.toLowerCase()))).join(", ") : "") +
+            " from your plan." + (skipped.length ? " Some materials couldn't be built; see the materials panel." : "")
+          );
         } finally {
           setGeneratingModNum(null);
           setAiProgress(null);
@@ -2163,6 +2310,7 @@
           return { ...p, startModule: clamp(p.startModule), dueModule: clamp(p.dueModule), milestones: (p.milestones || []).map((ms) => ({ ...ms, module: clamp(ms.module) })) };
         });
         if (!ctx.fresh && studio.generatedModulePlan?.lmsSchedule) plan.lmsSchedule = studio.generatedModulePlan.lmsSchedule;
+        if (studio.generatedModulePlan?.slideStyle) plan.slideStyle = studio.generatedModulePlan.slideStyle;
         if (ctx.moduleTitles.length) {
           // Syllabus week lists often read "Module 3: Topic"; the app adds "Module 3:" itself.
           plan.modules = plan.modules.map((m, idx) => {
@@ -2571,11 +2719,7 @@
           (p.description ? "Instructor's notes: " + p.description + "\n" : "") +
           'Return JSON {"description":"for students, 120-200 words","milestones":[{"title":"...","module":N,"deliverable":"...","minutes":N}],"rubric":[{"criterion":"...","description":"...","points":N}]}. ' +
           "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
-        setAiProgress({
-          title: "AI drafting your project",
-          step: "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “" + p.title + "”…",
-          percent: 45
-        });
+        aiWait("AI drafting your project", "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “" + p.title + "”…", 10, 88, 20);
         try {
           const res = await studio.callGeminiJson(prompt);
           const d = res?.data;
@@ -2598,47 +2742,107 @@
 
       // ---- Course materials (per module) ----
       const [generatingMaterial, setGeneratingMaterial] = useState(null); // "modNum:kind"
+      const [progressTick, setProgressTick] = useState(0);
+      useEffect(() => {
+        if (!aiProgress || !aiProgress.wait) return undefined;
+        const id = setInterval(() => setProgressTick((t) => t + 1), 500);
+        return () => clearInterval(id);
+      }, [aiProgress && aiProgress.wait && aiProgress.wait.since]);
+      const [materialNotice, setMaterialNotice] = useState(null); // { modNum, text }
+
+      // Slide style for every deck in this course (stored with the plan).
+      const slideStyle = studio.generatedModulePlan?.slideStyle || { preset: "clean" };
+      const setSlideStyle = (next) => commitPlan({ ...(studio.generatedModulePlan || {}), slideStyle: next });
+      const [showSlideStyle, setShowSlideStyle] = useState(false);
+      const deckMetaFor = (mod) => ({ title: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), footer: (studio.courseCode ? studio.courseCode + " · " : "") + "Module " + mod.moduleNumber });
+
+      // Builds one kind of material for a module. Returns { items, note } without saving.
+      // Only titles, objectives, headings and key terms go to the AI.
+      const buildMaterialItems = async (mod, kind, sections, outs) => {
+        const CE = window.CourseExtras;
+        const SD = window.SlideDesign;
+        const course = studio.courseCode + " - " + studio.courseTitle;
+        const cleanTitle = OerRemixCore.stripModulePrefix(mod.title);
+        const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "" };
+        const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from the section titles, objectives and key terms of: " + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
+        if (studio.apiKey) {
+          try {
+            if (kind === "slides" && SD) {
+              const res = await studio.callAiJson(SD.aiPrompt(mod, sections, outs, course, slideStyle, cleanTitle));
+              const d = res?.data;
+              if (Array.isArray(d?.slides) && d.slides.length >= 3) {
+                const item = { ...base, aiWritten: true, title: "Slides: Module " + mod.moduleNumber, slides: d.slides.map(SD.normalizeSlide) };
+                if (slideStyle.aiColors && d.theme) item.theme = { ...slideStyle, ...d.theme, preset: "custom", aiColors: false };
+                return { items: [item] };
+              }
+            } else if (kind === "flashcards") {
+              const local = CE.generateMaterial("flashcards", { ...mod, cleanTitle }, sections, outs);
+              if (local && local.cards.length >= 8) return { items: [local] };
+              const res = await studio.callAiJson(CE.aiPrompt("flashcards", mod, sections, outs, course));
+              const cards = (Array.isArray(res?.data?.cards) ? res.data.cards : []).map((c) => [String(c.front || c.term || "").trim(), String(c.back || c.definition || "").trim()]).filter(([f, b]) => f && b);
+              const have = new Set((local?.cards || []).map(([t]) => t.toLowerCase()));
+              const merged = [...(local?.cards || []), ...cards.filter(([f]) => !have.has(f.toLowerCase()))];
+              if (merged.length) return { items: [{ ...base, aiWritten: cards.length > 0, title: "Flashcards: Module " + mod.moduleNumber + " (" + merged.length + " cards)", cards: merged }] };
+            } else {
+              const prompt = CE.aiPrompt(kind, mod, sections, outs, course);
+              const res = prompt ? await studio.callAiJson(prompt) : null;
+              const d = res?.data;
+              if ((kind === "notes" || kind === "study_guide") && d?.html) {
+                return { items: [{ ...base, aiWritten: true, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit }] };
+              }
+              if (kind === "practice" && Array.isArray(d?.problems) && d.problems.length) {
+                const problems = d.problems.map((x) => ({ problem: String(x.problem || ""), solution: String(x.solution || "") }));
+                return {
+                  items: [
+                    { ...base, aiWritten: true, title: "Practice problems: Module " + mod.moduleNumber, problems },
+                    { ...base, id: CE.uid("mat"), type: "answer_key", aiWritten: true, title: "Answer key: Module " + mod.moduleNumber, problems, instructorOnly: true }
+                  ]
+                };
+              }
+            }
+          } catch (err) {
+            console.warn("AI material generation failed; building from the book instead:", err);
+          }
+        }
+        const item = CE.generateMaterial(kind, { ...mod, cleanTitle }, sections, outs);
+        if (item) return { items: [item] };
+        return {
+          items: [],
+          note: kind === "practice"
+            ? "Practice problems need an AI key. The study guide links the book's end-of-section exercises."
+            : kind === "flashcards"
+              ? "No flashcards: this module's reading has no glossary definitions for its key terms" + (studio.apiKey ? ", and the AI request didn't succeed." : ". Set an AI key to have cards written from the key terms.")
+              : "This module's reading has nothing to build that from (no section data). Add a reading from a book the app can read."
+        };
+      };
+
+      // Replaces earlier generated drafts of the same kinds; keeps links and anything added by hand.
+      const mergeMaterials = (existing, newItems) => {
+        const kinds = new Set(newItems.map((i) => i.type));
+        return [...(existing || []).filter((m) => !(m.source === "generated" && kinds.has(m.type))), ...newItems];
+      };
+
+      // While waiting on one AI reply, the bar moves with elapsed time toward a ceiling it never
+      // passes: a single request can't report real progress.
+      const aiWait = (title, step, from, to, expectSec) =>
+        setAiProgress({ title, step, percent: from, wait: { since: Date.now(), from, to, expect: expectSec, who: studio.aiProviderLabel || "the AI" } });
       const handleGenerateMaterial = async (mod, kind) => {
         const CE = window.CourseExtras;
         setGeneratingMaterial(mod.moduleNumber + ":" + kind);
+        setMaterialNotice(null);
         try {
           const sections = await moduleSections(mod);
           const outs = getModuleOerCoverageStatus(mod).mappedNodes;
-          let item = null;
-          if (studio.apiKey) {
-            const prompt = CE.aiPrompt(kind, mod, sections, outs, studio.courseCode + " - " + studio.courseTitle);
-            try {
-              const res = prompt ? await studio.callGeminiJson(prompt) : null;
-              const d = res?.data;
-              const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, aiWritten: true, createdAt: new Date().toISOString(), minutes: "" };
-              const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from the section titles, objectives and key terms of: " + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
-              if (kind === "slides" && Array.isArray(d?.slides) && d.slides.length) item = { ...base, title: "Slides: Module " + mod.moduleNumber, slides: d.slides.map((x) => ({ title: x.title || "", bullets: Array.isArray(x.bullets) ? x.bullets : [], notes: x.notes || "" })) };
-              if ((kind === "notes" || kind === "study_guide") && d?.html) item = { ...base, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit };
-              if (kind === "practice" && Array.isArray(d?.problems) && d.problems.length) {
-                const problems = d.problems.map((x) => ({ problem: String(x.problem || ""), solution: String(x.solution || "") }));
-                item = { ...base, title: "Practice problems: Module " + mod.moduleNumber, problems };
-                const key = { ...base, id: CE.uid("mat"), type: "answer_key", title: "Answer key: Module " + mod.moduleNumber, problems, instructorOnly: true };
-                handleUpdateSingleModule(mod.moduleNumber, { materials: [...(mod.materials || []), item, key] });
-                studio.setStatusBanner("Drafted practice problems and an instructor-only answer key for Module " + mod.moduleNumber + ".");
-                return;
-              }
-            } catch (err) {
-              console.warn("AI material generation failed; building from the book instead:", err);
-            }
-          }
-          if (!item) item = CE.generateMaterial(kind, mod, sections, outs);
-          if (!item) {
-            studio.setStatusBanner(
-              kind === "practice"
-                ? "Practice problems need an AI key. The study guide links the book's end-of-section exercises."
-                : "This module's reading has nothing to build that from (no section data or glossary). Add a reading from a book the app can read."
-            );
+          if (studio.apiKey) aiWait("Drafting " + CE.typeInfo(kind).label.toLowerCase(), "Writing Module " + mod.moduleNumber + "'s " + CE.typeInfo(kind).label.toLowerCase() + "…", 10, 92, kind === "slides" ? 35 : 20);
+          const { items, note } = await buildMaterialItems(mod, kind, sections, outs);
+          if (!items.length) {
+            setMaterialNotice({ modNum: mod.moduleNumber, text: note });
             return;
           }
-          if (kind === "flashcards" || kind === "study_guide") item.minutes = item.minutes || "";
-          handleUpdateSingleModule(mod.moduleNumber, { materials: [...(mod.materials || []), item] });
-          studio.setStatusBanner("Drafted " + window.CourseExtras.typeInfo(kind).label.toLowerCase() + " for Module " + mod.moduleNumber + ".");
+          handleUpdateSingleModule(mod.moduleNumber, { materials: mergeMaterials(mod.materials, items) });
+          studio.setStatusBanner("Drafted " + items.map((i) => CE.typeInfo(i.type).label.toLowerCase()).join(" and ") + " for Module " + mod.moduleNumber + ".");
         } finally {
+          setAiProgress(null);
           setGeneratingMaterial(null);
         }
       };
@@ -3048,7 +3252,7 @@
         try {
           const { outline, sectionIndex } = await window.OerCoverage.buildReviewOutline(safeOerSources);
           const outs = studio.graph.nodes;
-          setAiProgress({ title: "AI coverage review", step: "Asking " + (studio.aiProviderLabel || "the AI") + " to judge " + outs.length + " outcomes against " + safeOerSources.length + " resource" + (safeOerSources.length === 1 ? "" : "s") + "…", percent: 50 });
+          aiWait("AI coverage review", "Judging " + outs.length + " outcomes against " + safeOerSources.length + " resource" + (safeOerSources.length === 1 ? "" : "s") + "…", 20, 95, 40);
           const prompt =
             "You are reviewing whether open textbooks teach a college course's learning outcomes. Judge by meaning, not shared words: " +
             "an outcome can be taught in a section that words it differently, and a section can share words with an outcome without teaching it.\n" +
@@ -3343,7 +3547,7 @@
           for (const m of modules) {
             for (const item of (m.materials || []).filter((x) => !x.instructorOnly && x.source === "generated")) {
               if (item.slides) {
-                try { zip.file("modules/materials/" + item.id + ".pptx", await CE.slidesToPptxBlob(item)); } catch (err) { slideFailures += 1; console.warn(err); }
+                try { zip.file("modules/materials/" + item.id + ".pptx", await CE.slidesToPptxBlob(item, item.theme || slideStyle, deckMetaFor(m))); } catch (err) { slideFailures += 1; console.warn(err); }
               } else {
                 zip.file("modules/materials/" + item.id + ".html", CE.pageHtml(item.title, CE.materialBodyHtml(item)));
               }
@@ -3795,34 +3999,45 @@
         >
           <main className="flex-1 flex flex-col relative bg-slate-100 overflow-hidden">
             {/* Single Clean Animated AI Progress Overlay */}
-            {aiProgress && (
-              <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4">
-                <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin shrink-0" />
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1.5">
-                        <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
-                        Processing Course Workbench
-                      </div>
-                      <h3 className="text-base font-bold text-slate-900">{aiProgress.title}</h3>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={aiProgress.percent || 0}>
-                      <div
-                        className="h-full bg-indigo-600 transition-all duration-300 ease-out rounded-full"
-                        style={{ width: (aiProgress.percent || 50) + "%" }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-bold text-indigo-700 tabular-nums w-9 text-right">{Math.round(aiProgress.percent || 0)}%</span>
-                  </div>
-
-                  <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
-                </div>
-              </div>
+            {showSlideStyle && (
+              <SlideStyleEditor style={slideStyle} onChange={setSlideStyle} onClose={() => setShowSlideStyle(false)} hasAi={Boolean(studio.apiKey)} />
             )}
+
+            {aiProgress && (() => {
+              const w = aiProgress.wait;
+              const elapsed = w ? Math.max(0, (Date.now() - w.since) / 1000) : 0;
+              const percent = w ? w.from + (w.to - w.from) * (1 - Math.exp(-elapsed / Math.max(5, w.expect))) : (aiProgress.percent || 0);
+              const slow = w && elapsed > w.expect * 2.5;
+              return (
+                <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4" data-progress-tick={progressTick}>
+                  <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-10 h-10 rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin shrink-0" />
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1.5">
+                          <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
+                          Working
+                        </div>
+                        <h3 className="text-base font-bold text-slate-900">{aiProgress.title}</h3>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200" role="progressbar" aria-label={aiProgress.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+                        <div className="h-full bg-indigo-600 transition-all duration-500 ease-out rounded-full" style={{ width: Math.max(2, percent) + "%" }} />
+                      </div>
+                      <span className="text-[11px] font-bold text-indigo-700 tabular-nums w-9 text-right">{Math.round(percent)}%</span>
+                    </div>
+                    <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
+                    {w && (
+                      <p className="text-[11px] text-slate-500" data-progress-wait>
+                        Waiting for {w.who}: {Math.round(elapsed)} s. Replies usually take {Math.max(5, Math.round(w.expect / 10) * 5)}–{Math.round(w.expect * 1.5 / 5) * 5} s; the bar is an estimate.
+                        {slow && <span className="block text-amber-700 font-semibold mt-0.5">This is taking longer than usual. {w.who} may be busy; it will finish or show an error.</span>}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Persistent Top Action Bar with Auto-Save Status */}
             <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap z-10">
@@ -4508,6 +4723,10 @@
                                 generatingKind={generatingMaterial && generatingMaterial.startsWith(mod.moduleNumber + ":") ? generatingMaterial.split(":")[1] : null}
                                 hasAi={Boolean(studio.apiKey)}
                                 downloadFile={downloadFile}
+                                slideStyle={slideStyle}
+                                onEditStyle={() => setShowSlideStyle(true)}
+                                notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
+                                deckMeta={deckMetaFor(mod)}
                                 suggestions={window.CourseExtras.findSuggestions({
                                   topic: mappedNodes[0]?.label || mod.title,
                                   openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
@@ -4685,6 +4904,24 @@
                                         </p>
                                       </div>
                                     </div>
+                                    <div data-plan-materials={mod.moduleNumber}>
+                                      <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+                                        <div className="text-[10px] font-bold uppercase text-slate-500">Course materials to build with these assessments</div>
+                                        <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
+                                          🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
+                                        </button>
+                                      </div>
+                                      <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                        {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
+                                          <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (t.needsAi && !studio.apiKey ? "text-slate-400" : "text-slate-800")}>
+                                            <input type="checkbox" disabled={t.needsAi && !studio.apiKey} checked={Boolean(modPlan.materials[t.id]) && !(t.needsAi && !studio.apiKey)}
+                                              onChange={(e) => updatePlan({ materials: { ...modPlan.materials, [t.id]: e.target.checked } })} />
+                                            {t.label}{t.needsAi && !studio.apiKey ? " (needs AI key)" : ""}
+                                          </label>
+                                        ))}
+                                      </div>
+                                      <p className="text-[10px] text-slate-500 mt-1">Built when you click Build, after the assessments. New drafts replace earlier drafts of the same kind; links and files you added stay.</p>
+                                    </div>
                                     <div>
                                       <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Anything else you want? (optional)</label>
                                       <textarea
@@ -4715,7 +4952,10 @@
                                         onClick={() => handleGenerateModuleAssessment(mod, modPlan)}
                                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
                                       >
-                                        Build Module {mod.moduleNumber} Assessments
+                                        {(() => {
+                                          const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
+                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "");
+                                        })()}
                                       </button>
                                     </div>
                                   </div>

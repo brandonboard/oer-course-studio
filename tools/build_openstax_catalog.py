@@ -52,6 +52,54 @@ def slugify(title):
     t = re.sub(r"['’]", "", title.lower())
     return re.sub(r"[^a-z0-9]+", "-", t).strip("-")
 
+MML = "{http://www.w3.org/1998/Math/MathML}"
+
+def math_text(el):
+    """Linear text for simple MathML: f(x), x^2, (a)/(b), √(x), lim(x→a)."""
+    tag = el.tag.replace(MML, "")
+    kids = [c for c in el]
+    t = lambda c: math_text(c)
+    wrap = lambda s: s if len(s) <= 1 else "(" + s + ")"
+    if tag in ("mi", "mn", "mtext", "ms"):
+        return (el.text or "").strip()
+    if tag == "mo":
+        op = (el.text or "").strip()
+        return " " + op + " " if op in ("=", "+", "−", "-", "<", ">", "≤", "≥", "≠", "≈", "→", "±", "×", "·") else op
+    if tag == "mspace":
+        return " "
+    if tag == "msup" and len(kids) == 2:
+        return t(kids[0]) + "^" + wrap(t(kids[1]).strip())
+    if tag == "msub" and len(kids) == 2:
+        return t(kids[0]) + "_" + wrap(t(kids[1]).strip())
+    if tag == "msubsup" and len(kids) == 3:
+        return t(kids[0]) + "_" + wrap(t(kids[1]).strip()) + "^" + wrap(t(kids[2]).strip())
+    if tag == "mfrac" and len(kids) == 2:
+        return wrap(t(kids[0]).strip()) + "/" + wrap(t(kids[1]).strip())
+    if tag == "msqrt":
+        return "√" + wrap("".join(t(c) for c in kids).strip())
+    if tag == "mroot" and len(kids) == 2:
+        return t(kids[1]) + "√" + wrap(t(kids[0]).strip())
+    if tag in ("munder", "mover", "munderover") and kids:
+        base = t(kids[0]).strip()
+        extra = [t(c).strip() for c in kids[1:] if t(c).strip() not in ("¯", "‾", "^", "→", "˙")]
+        return base + ("(" + ", ".join(extra) + ")" if extra else "")
+    if tag == "mfenced":
+        return "(" + ", ".join(t(c).strip() for c in kids) + ")"
+    if tag in ("mtable", "mtr", "mtd"):
+        return "; ".join(t(c).strip() for c in kids)
+    return "".join(t(c) for c in kids)
+
+def text_with_math(el):
+    """Like text_of, but math becomes linear text instead of disappearing."""
+    out = [el.text or ""]
+    for c in el:
+        if c.tag.startswith(MML):
+            out.append(math_text(c))
+        else:
+            out.append(text_with_math(c))
+        out.append(c.tail or "")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
 def text_of(el):
     return re.sub(r"\s+", " ", "".join(el.itertext())).strip()
 
@@ -110,9 +158,10 @@ def module_data(path):
         m = d.find("c:meaning", NS)
         if t is None or m is None:
             continue
-        if any(x.tag.startswith("{http://www.w3.org/1998/Math/MathML}") for x in m.iter()):
-            continue  # definitions written in math don't survive as plain text
-        term, meaning = text_of(t), text_of(m)
+        # Math becomes linear text (f(x), x^2, lim(x → a)); very complex math is skipped.
+        if sum(1 for x in m.iter() if x.tag.startswith(MML)) > 60:
+            continue
+        term, meaning = text_with_math(t), text_with_math(m)
         if 2 < len(term) < 60 and 20 < len(meaning) < 320:
             glossary.append([term, meaning])
     body = " ".join(paras)
