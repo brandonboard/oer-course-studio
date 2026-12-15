@@ -88,13 +88,13 @@
     // The everyday workflow is three steps. Tools most faculty won't need sit
     // behind an "Advanced" toggle (remembered per browser).
     const navTabs = [
-      { id: "modules", step: "1", label: "Syllabus & Modules", badge: tabCounts.modules },
-      { id: "oer", step: "2", label: "OER Library", badge: tabCounts.oer },
+      { id: "modules", step: "1", label: "Syllabus & Modules", badge: tabCounts.modules, unit: ["module", "modules"] },
+      { id: "oer", step: "2", label: "OER Library", badge: tabCounts.oer, unit: ["book", "books"] },
       { id: "export", step: "3", label: "Export & LMS" }
     ];
     const advancedTabs = [
-      { id: "graph", label: "Concept Map", badge: tabCounts.nodes },
-      { id: "assessments", label: "Assessment Bank" },
+      { id: "graph", label: "Concept Map", badge: tabCounts.nodes, unit: ["concept", "concepts"] },
+      { id: "assessments", label: "Course overview" },
       { id: "alignment", label: "Transfer Alignment (IAI)" }
     ];
     const ADV_KEY = "oer_studio_show_advanced_v1";
@@ -144,7 +144,7 @@
                   "text-[10px] px-1.5 py-0.2 rounded-full font-bold " +
                   (isActive ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600")
               },
-              tab.badge
+              tab.unit ? tab.badge + " " + tab.unit[tab.badge === 1 ? 0 : 1] : tab.badge
             )
           : null
       );
@@ -226,21 +226,23 @@
                   "button",
                   {
                     type: "button",
-                    title: "Start a new course project",
+                    title: "Start a new course: import a syllabus, describe the course, or copy this one",
+                    "data-new-course": "",
                     onClick: () => onCreateProject && onCreateProject(),
-                    className: "px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold"
+                    className: "px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap"
                   },
-                  "+ New"
+                  "+ New course"
                 ),
                 h(
                   "button",
                   {
                     type: "button",
-                    title: "Manage, duplicate, or delete course projects",
+                    title: "Open, copy or delete your courses",
+                    "data-manage-courses": "",
                     onClick: () => onOpenProjectManager && onOpenProjectManager(),
-                    className: "px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold"
+                    className: "px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold whitespace-nowrap"
                   },
-                  "All (" + projects.length + ")"
+                  "Manage courses (" + projects.length + ")"
                 )
               )
             : null
@@ -266,16 +268,8 @@
             }),
             h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
           ),
-          activePage !== "export" && onSelectTab
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => onSelectTab("export"),
-                  className: "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs transition"
-                },
-                "Export & LMS →"
-              )
+          studio?.lastSavedTime
+            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "" }, "✓ Saved " + studio.lastSavedTime)
             : null
         )
       ),

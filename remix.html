@@ -12,10 +12,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-02"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-03"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2027-01-02"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-02"></script>
+  <script src="assets/openstax-content.js?v=2027-01-03"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-03"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -274,6 +274,11 @@
         };
         const onStorage = (e) => {
           if (!e.key || e.key === C.PROJECT_DATA_PREFIX + courseId || e.key === C.PROJECTS_INDEX_KEY) refresh();
+          // The Studio records what it last synced; keep that record so this page's next save doesn't roll it back.
+          if (courseId && e.key === C.REMIX_PREFIX + courseId) {
+            const saved = C.loadRemix(courseId).synced || {};
+            setRemix((r) => (JSON.stringify(r.synced || {}) === JSON.stringify(saved) ? r : { ...r, synced: saved }));
+          }
         };
         window.addEventListener("storage", onStorage);
         window.addEventListener("focus", refresh);
@@ -298,6 +303,16 @@
       // Text brought in on this page (e.g. OpenStax sections) is attached to sources that don't carry their own.
       const sourcesFor = (r) => P.readerSources(courseSources, r);
       const allSources = useMemo(() => sourcesFor(remix), [courseSources, remix.sources, remix.contentAttachments]);
+      // Readings changed in the Course Studio since the last sync come over here (the Studio picks up
+      // changes made here the next time it's opened).
+      const studioSig = modules.map((m) => m.moduleNumber + ":" + (m.oerReadings || []).join("|")).join("~");
+      useEffect(() => {
+        if (!courseId || !modules.length) return;
+        setRemix((r) => {
+          const res = C.reconcileReadings(modules, r, allSources, { side: "reader" });
+          return res.remix ? { ...r, remixPlan: res.remix.remixPlan } : r;
+        });
+      }, [studioSig, courseId]);
       const nodeAudit = useMemo(() => {
         const map = {};
         if (window.IAIEngine?.auditOerCoverageForNode) {
@@ -870,11 +885,7 @@
             {/* ---------- 2. Build ---------- */}
             <section id="build" className="space-y-4 scroll-mt-20">
               <div className="flex flex-wrap items-end justify-between gap-3">
-                {sectionHead(2, "Build the Reader", "Choose readings for each module, in your order, with notes in between. Imported chapters are included in full; other readings are linked.")}
-                <button type="button" onClick={autoFill} disabled={!allSources.length}
-                  className="px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold disabled:opacity-50">
-                  ✨ Fill Empty Modules from Audit
-                </button>
+                {sectionHead(2, "Build the Reader", "The same readings as each module's Readings in the Course Studio: change them in either place. Imported chapters are included in full; other readings are linked.")}
               </div>
               {modules.length === 0 && <p className="text-xs text-slate-500 italic">This course has no modules yet. Build the course plan in the Course Studio first.</p>}
               {modules.map((mod) => {
@@ -900,7 +911,7 @@
                           <strong>Coverage gap:</strong> no source covers {gaps.map((g) => g.label).join(", ")}. Import another textbook above, or add an instructor note to bridge it.
                         </div>
                       )}
-                      {items.length === 0 && <p className="text-xs text-slate-500 italic">No readings yet. The Course Studio's exports will use its auto-matched readings for this module.</p>}
+                      {items.length === 0 && <p className="text-xs text-slate-500 italic">No readings yet. Add one here or in the module's Readings in the Course Studio.</p>}
                       {items.map((item, idx) => {
                         const src = item.type === "oer" ? findSource(item.sourceId) : null;
                         const lic = item.type === "oer" ? C.parseOerLicense(item.license) : null;
