@@ -80,7 +80,7 @@
         }
         case "para": {
           const t = titleOf(el);
-          return (t ? "<p><strong>" + t + "</strong></p>" : "") + "<p>" + withoutTitle(el, level) + "</p>";
+          return (t ? "<h" + Math.min(6, level + 1) + ">" + t + "</h" + Math.min(6, level + 1) + ">" : "") + "<p>" + withoutTitle(el, level) + "</p>";
         }
         case "emphasis": {
           const effect = el.getAttribute("effect") || "bold";
@@ -94,7 +94,7 @@
           const style = el.getAttribute("number-style") || "";
           const type = /lower-alpha/.test(style) ? ' type="a"' : /upper-alpha/.test(style) ? ' type="A"' : /lower-roman/.test(style) ? ' type="i"' : "";
           const t = titleOf(el);
-          return (t ? "<p><strong>" + t + "</strong></p>" : "") + (ordered ? "<ol" + type + ">" : "<ul>") + withoutTitle(el, level) + (ordered ? "</ol>" : "</ul>");
+          return (t ? "<h" + Math.min(6, level + 1) + ">" + t + "</h" + Math.min(6, level + 1) + ">" : "") + (ordered ? "<ol" + type + ">" : "<ul>") + withoutTitle(el, level) + (ordered ? "</ol>" : "</ul>");
         }
         case "item":
           return "<li>" + kids(el, level) + "</li>";
@@ -147,23 +147,23 @@
         case "note": {
           if (SKIP_NOTE.test(c)) return "";
           const t = titleOf(el);
-          return '<aside class="note">' + (t ? "<p><strong>" + t + "</strong></p>" : "") + withoutTitle(el, level) + "</aside>";
+          return '<aside class="note">' + (t ? "<h" + Math.min(6, level + 1) + ">" + t + "</h" + Math.min(6, level + 1) + ">" : "") + withoutTitle(el, level) + "</aside>";
         }
         case "example": {
           const t = titleOf(el);
           // Worked examples keep their solutions.
           const inner = Array.from(el.childNodes).filter((x) => !(x.nodeType === 1 && ["title", "label"].includes(name(x)))).map((x) => {
             if (x.nodeType === 1 && name(x) === "exercise") {
-              return Array.from(x.children).map((p) => (["problem", "solution"].includes(name(p)) ? "<div class=\"" + name(p) + "\">" + (name(p) === "solution" ? "<p><strong>Solution</strong></p>" : "") + kids(p, level) + "</div>" : "")).join("");
+              return Array.from(x.children).map((p) => (["problem", "solution"].includes(name(p)) ? "<div class=\"" + name(p) + "\">" + (name(p) === "solution" ? "<h" + Math.min(6, level + 2) + ">Solution</h" + Math.min(6, level + 2) + ">" : "") + kids(p, level) + "</div>" : "")).join("");
             }
             return conv(x, level);
           }).join("");
-          return '<div class="example"><p><strong>' + (t || "Example") + "</strong></p>" + inner + "</div>";
+          return '<div class="example">' + "<h" + Math.min(6, level + 1) + ">" + (t || "Example") + "</h" + Math.min(6, level + 1) + ">" + inner + "</div>";
         }
         case "exercise": {
           if (SKIP_SECTION.test(c)) return "";
           const t = titleOf(el);
-          return '<div class="exercise">' + (t ? "<p><strong>" + t + "</strong></p>" : "") + withoutTitle(el, level) + "</div>";
+          return '<div class="exercise">' + (t ? "<h" + Math.min(6, level + 1) + ">" + t + "</h" + Math.min(6, level + 1) + ">" : "") + withoutTitle(el, level) + "</div>";
         }
         case "problem":
           return '<div class="problem">' + kids(el, level) + "</div>";
