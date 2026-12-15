@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IAI OER Course-Building Studio — Multi-Course Workbench</title>
+  <title>OER Course Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -14,6 +14,7 @@
   <script src="assets/curriculum-engine.js"></script>
   <script src="assets/studio-store.js"></script>
   <script src="assets/studio-shell.js"></script>
+  <script src="assets/oer-remix-core.js"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -62,11 +63,11 @@
     ];
 
     const QUICK_OER_CATALOG = [
-      { title: "OpenStax Introductory Statistics (2e)", url: "https://openstax.org/details/books/introductory-statistics-2e", license: "CC BY 4.0", chapters: "Ch. 1 Sampling & Data; Ch. 2 Descriptive Statistics; Ch. 3 Probability; Ch. 8 Confidence Intervals; Ch. 9 Hypothesis Testing; Ch. 12 Linear Regression" },
-      { title: "OpenStax Biology (2e)", url: "https://openstax.org/details/books/biology-2e", license: "CC BY 4.0", chapters: "Unit 1 Chemistry of Life; Unit 2 The Cell; Unit 3 Genetics; Unit 4 Evolutionary Processes; Unit 8 Ecology" },
-      { title: "OpenStax Psychology (2e)", url: "https://openstax.org/details/books/psychology-2e", license: "CC BY 4.0", chapters: "Ch. 1 Intro to Psychology; Ch. 2 Psychological Research; Ch. 3 Biopsychology; Ch. 6 Learning; Ch. 8 Memory; Ch. 12 Social Psychology" },
-      { title: "OpenStax College Algebra (2e)", url: "https://openstax.org/details/books/college-algebra-2e", license: "CC BY 4.0", chapters: "Ch. 1 Prerequisites; Ch. 2 Equations & Inequalities; Ch. 3 Functions; Ch. 5 Polynomial & Rational Functions; Ch. 6 Exponential & Logarithmic Functions" },
-      { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" }
+      { title: "OpenStax Introductory Statistics (2e)", url: "https://openstax.org/details/books/introductory-statistics-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Sampling & Data; Ch. 2 Descriptive Statistics; Ch. 3 Probability; Ch. 8 Confidence Intervals; Ch. 9 Hypothesis Testing; Ch. 12 Linear Regression" },
+      { title: "OpenStax Biology (2e)", url: "https://openstax.org/details/books/biology-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Unit 1 Chemistry of Life; Unit 2 The Cell; Unit 3 Genetics; Unit 4 Evolutionary Processes; Unit 8 Ecology" },
+      { title: "OpenStax Psychology (2e)", url: "https://openstax.org/details/books/psychology-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Intro to Psychology; Ch. 2 Psychological Research; Ch. 3 Biopsychology; Ch. 6 Learning; Ch. 8 Memory; Ch. 12 Social Psychology" },
+      { title: "OpenStax College Algebra (2e)", url: "https://openstax.org/details/books/college-algebra-2e", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Prerequisites; Ch. 2 Equations & Inequalities; Ch. 3 Functions; Ch. 5 Polynomial & Rational Functions; Ch. 6 Exponential & Logarithmic Functions" },
+      { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", author: "OpenStax", license: "CC BY 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" }
     ];
 
     const OPEN_PEDAGOGY_AGENCY_DEFAULT =
@@ -378,25 +379,43 @@
       };
     }
 
-    function applyOpenPedagogyToModules(modules, enabled, oerSources = []) {
-      const oerName = oerSources?.[0]?.title || "aligned OER chapter";
-      const marker = "[Open Pedagogy]";
-      return (modules || []).map((m) => {
-        const baseActivity = String(m.activeLearning || "").replace(/\s*\[Open Pedagogy\][\s\S]*$/, "").trim();
-        if (!enabled) {
-          return { ...m, activeLearning: baseActivity };
-        }
-        const readingTarget = (m.oerReadings && m.oerReadings[0]) || oerName;
-        const opSuffix =
-          " " + marker + " Collaborative Social Annotation (Hypothes.is / Perusall) on " +
-          readingTarget +
-          " + Student-Authored Quiz Item: each student drafts 1 multiple-choice question grounded strictly in " +
-          readingTarget + " for the shared cohort bank.";
-        return {
-          ...m,
-          activeLearning: (baseActivity ? baseActivity : "Guided inquiry seminar.") + opSuffix
-        };
-      });
+    // Open Pedagogy is a display-time layer: the stored activeLearning text stays the faculty's own
+    // words, and the co-creation activity is added when rendering or exporting while the mode is on.
+    // baseActivity() also strips the marker text that older saved projects stored inline.
+    function baseActivity(mod) {
+      return String(mod?.activeLearning || "").replace(/\s*\[Open Pedagogy\][\s\S]*$/, "").trim();
+    }
+
+    function openPedagogyActivity(mod, oerSources = []) {
+      const readingTarget = (mod?.oerReadings && mod.oerReadings[0]) || oerSources?.[0]?.title || "aligned OER chapter";
+      return "Collaborative Social Annotation (Hypothes.is / Perusall) on " + readingTarget +
+        " + Student-Authored Quiz Item: each student drafts 1 multiple-choice question grounded strictly in " +
+        readingTarget + " for the shared cohort bank.";
+    }
+
+    function activityWithOpenPedagogy(mod, enabled, oerSources = []) {
+      const base = baseActivity(mod);
+      if (!enabled) return base;
+      return (base || "Guided inquiry seminar.") + " [Open Pedagogy] " + openPedagogyActivity(mod, oerSources);
+    }
+
+    function readActiveProjectSnapshot() {
+      try {
+        const id = localStorage.getItem(ACTIVE_PROJECT_KEY);
+        const raw = id && localStorage.getItem(PROJECT_DATA_PREFIX + id);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+
+    // License + attribution helpers are shared with remix.html (assets/oer-remix-core.js).
+    const { parseOerLicense, buildTaslAttribution } = window.OerRemixCore;
+
+    // Read-only fallback for workspaces saved before per-project snapshots existed.
+    function readLegacyKey(key, parse = (v) => v) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw == null ? undefined : parse(raw);
+      } catch (e) { return undefined; }
     }
 
     function inferBloomFromText(text) {
@@ -631,8 +650,15 @@
       const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState("");
       const [importAsNewProject, setImportAsNewProject] = useState(false);
 
+      // The active project's saved snapshot is the single source of truth for project-level state on load.
+      const [initialSnapshot] = useState(() => {
+        const snap = readActiveProjectSnapshot();
+        if (snap?.id) OerRemixCore.migrateFromSnapshot(snap.id, snap);
+        return snap;
+      });
+
       // Sample Course Indicator & Post-Build Course Identity Edit State
-      const [isSampleCourse, setIsSampleCourse] = useState(false);
+      const [isSampleCourse, setIsSampleCourse] = useState(() => Boolean(initialSnapshot?.isSample));
       const [isEditingCourseHeader, setIsEditingCourseHeader] = useState(false);
       const [courseHeaderDraft, setCourseHeaderDraft] = useState({ code: "", title: "", iaiCode: "" });
 
@@ -649,32 +675,33 @@
       });
 
       // Associated IAI descriptor code
-      const [associatedIaiCode, setAssociatedIaiCode] = useState(() => {
-        try { return localStorage.getItem("iai_associated_code_v1") || ""; } catch (e) { return ""; }
-      });
+      const [associatedIaiCode, setAssociatedIaiCode] = useState(() =>
+        initialSnapshot ? initialSnapshot.associatedIaiCode || "" : readLegacyKey("iai_associated_code_v1") || ""
+      );
 
       // Open Pedagogy Mode & Hover Tooltip state
-      const [openPedagogyMode, setOpenPedagogyMode] = useState(() => {
-        try { return localStorage.getItem("iai_open_pedagogy_mode") === "true"; } catch (e) { return false; }
-      });
+      const [openPedagogyMode, setOpenPedagogyMode] = useState(() =>
+        initialSnapshot ? Boolean(initialSnapshot.openPedagogyMode) : readLegacyKey("iai_open_pedagogy_mode") === "true"
+      );
       const [showOpenPedTooltip, setShowOpenPedTooltip] = useState(false);
       const [showAutoScaffoldTooltip, setShowAutoScaffoldTooltip] = useState(false);
 
       // Per-Module Assessment & Open Pedagogy Map
-      const [moduleAssessments, setModuleAssessments] = useState(() => {
-        try {
-          const raw = localStorage.getItem("iai_module_assessments_v1");
-          return raw ? JSON.parse(raw) : {};
-        } catch (e) { return {}; }
-      });
+      const [moduleAssessments, setModuleAssessments] = useState(() =>
+        initialSnapshot ? initialSnapshot.moduleAssessments || {} : readLegacyKey("iai_module_assessments_v1", JSON.parse) || {}
+      );
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz");
       const [generatingModNum, setGeneratingModNum] = useState(null);
 
       // IAI Alignment Page Notes State
-      const [iaiJustificationNotes, setIaiJustificationNotes] = useState(() => {
-        try { return localStorage.getItem("iai_alignment_notes_v1") || ""; } catch (e) { return ""; }
-      });
+      const [iaiJustificationNotes, setIaiJustificationNotes] = useState(() =>
+        initialSnapshot ? initialSnapshot.iaiJustificationNotes || "" : readLegacyKey("iai_alignment_notes_v1") || ""
+      );
+
+      // Course reader data (curated readings per module) is built and owned by remix.html and stored
+      // separately (assets/oer-remix-core.js). This page only reads it, for its LMS exports.
+      const [remixData, setRemixData] = useState(() => OerRemixCore.emptyRemix());
 
       // Graph state
       const [canvasViewport, setCanvasViewport] = useState({ width: 1080, height: 640 });
@@ -713,7 +740,7 @@
       const [expandedModNum, setExpandedModNum] = useState(1);
 
       // Tab 3: OER Library & Alignment state
-      const [newOerForm, setNewOerForm] = useState({ title: "", url: "", license: "CC BY 4.0", chapters: "" });
+      const [newOerForm, setNewOerForm] = useState({ title: "", author: "", url: "", license: "CC BY 4.0", chapters: "" });
       const [isAuditingOer, setIsAuditingOer] = useState(false);
       const [showAuditMethodology, setShowAuditMethodology] = useState(true);
 
@@ -722,21 +749,6 @@
 
       const modules = studio.generatedModulePlan?.modules || [];
       const safeOerSources = Array.isArray(studio.oerSources) ? studio.oerSources : [];
-
-      const markSavedNow = () => {
-        setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-      };
-
-      const persistModuleAssessments = (nextMap) => {
-        setModuleAssessments(nextMap);
-        try { localStorage.setItem("iai_module_assessments_v1", JSON.stringify(nextMap)); } catch (e) {}
-        markSavedNow();
-      };
-
-      const persistAssociatedIaiCode = (code) => {
-        setAssociatedIaiCode(code);
-        try { localStorage.setItem("iai_associated_code_v1", code); } catch (e) {}
-      };
 
       // Multi-Project Snapshot Helpers
       const buildCurrentProjectSnapshot = (id, overrideSample = isSampleCourse) => ({
@@ -786,11 +798,11 @@
         setIsSampleCourse(Boolean(snap.isSample));
         setIsEditingCourseHeader(false);
         studio.setCourseCode(snap.courseCode || "COURSE 101");
-        persistAssociatedIaiCode(snap.associatedIaiCode || "");
+        setAssociatedIaiCode(snap.associatedIaiCode || "");
         studio.setCourseTitle(snap.courseTitle || "Untitled Course");
         studio.setCourseDescription(snap.courseDescription || "");
-        if (typeof studio.setCourseModality === "function") studio.setCourseModality(snap.courseModality || "In-Person");
-        if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(snap.desiredModuleCount || 16);
+        studio.setCourseModality?.(snap.courseModality || "In-Person");
+        studio.setDesiredModuleCount?.(snap.desiredModuleCount || 16);
         if (snap.graph) {
           studio.setGraph(snap.graph);
           if (snap.graph.nodes?.[0]) {
@@ -808,21 +820,26 @@
         }
         if (snap.aiAuditMap) studio.setAiAuditMap(snap.aiAuditMap);
         if (snap.generatedModulePlan) studio.setGeneratedModulePlan(snap.generatedModulePlan);
-        persistModuleAssessments(snap.moduleAssessments || {});
+        setModuleAssessments(snap.moduleAssessments || {});
         setOpenPedagogyMode(Boolean(snap.openPedagogyMode));
         setIaiJustificationNotes(snap.iaiJustificationNotes || "");
+        if (snap.id) OerRemixCore.migrateFromSnapshot(snap.id, snap);
         setBuildConfirmation(null);
         setUndoSnapshot(null);
         setExpandedModNum(1);
         setOpenAssessModNum(null);
       };
 
+      useEffect(() => {
+        if (!activeProjectId) return;
+        try { localStorage.setItem(ACTIVE_PROJECT_KEY, activeProjectId); } catch (e) {}
+      }, [activeProjectId]);
+
       // Bootstrap initial project on first load — mark default pre-populated Calculus course as Sample Demo
       useEffect(() => {
         if (!activeProjectId) {
           const initialId = projects[0]?.id || ("proj_" + Date.now().toString(36));
           setActiveProjectId(initialId);
-          try { localStorage.setItem(ACTIVE_PROJECT_KEY, initialId); } catch (e) {}
           const existingRaw = localStorage.getItem(PROJECT_DATA_PREFIX + initialId);
           if (existingRaw) {
             try { applyProjectSnapshotToWorkspace(JSON.parse(existingRaw)); } catch (e) {}
@@ -836,16 +853,20 @@
       }, []);
 
       // Auto-save active project whenever workspace state changes
+      // Single save path: every change to project state lands here, so handlers never save manually.
       useEffect(() => {
         if (!activeProjectId) return;
         saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
+        setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       }, [
         activeProjectId,
         isSampleCourse,
         studio.courseCode,
         associatedIaiCode,
         studio.courseTitle,
+        studio.courseDescription,
         studio.courseModality,
+        studio.desiredModuleCount,
         studio.graph,
         studio.oerSources,
         studio.aiAuditMap,
@@ -855,29 +876,38 @@
         iaiJustificationNotes
       ]);
 
+      // Keep the read-only reader data current when remix.html (often in another tab) saves changes.
+      useEffect(() => {
+        if (!activeProjectId) return undefined;
+        const refresh = () => setRemixData(OerRemixCore.loadRemix(activeProjectId));
+        refresh();
+        const onStorage = (e) => { if (!e.key || e.key === OerRemixCore.REMIX_PREFIX + activeProjectId) refresh(); };
+        window.addEventListener("storage", onStorage);
+        window.addEventListener("focus", refresh);
+        return () => {
+          window.removeEventListener("storage", onStorage);
+          window.removeEventListener("focus", refresh);
+        };
+      }, [activeProjectId]);
+
       const handleSwitchProject = (targetId) => {
         if (!targetId || targetId === activeProjectId) return;
-        saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
         try {
           const raw = localStorage.getItem(PROJECT_DATA_PREFIX + targetId);
           if (raw) {
             applyProjectSnapshotToWorkspace(JSON.parse(raw));
             setActiveProjectId(targetId);
-            localStorage.setItem(ACTIVE_PROJECT_KEY, targetId);
-            markSavedNow();
             studio.setStatusBanner("Switched active course project.");
           }
         } catch (e) {}
       };
 
       const handleStartNewCourseProject = () => {
-        saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
         setImportAsNewProject(true);
         openImportModal("syllabus");
       };
 
       const handleDuplicateProject = (sourceId) => {
-        saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
         try {
           const raw = localStorage.getItem(PROJECT_DATA_PREFIX + sourceId);
           if (!raw) return;
@@ -891,11 +921,10 @@
             updatedAt: new Date().toISOString()
           };
           saveProjectToStorage(copyId, copySnap);
+          OerRemixCore.copyRemix(sourceId, copyId);
           applyProjectSnapshotToWorkspace(copySnap);
           setActiveProjectId(copyId);
-          localStorage.setItem(ACTIVE_PROJECT_KEY, copyId);
           setShowProjectManager(false);
-          markSavedNow();
           studio.setStatusBanner("Duplicated course into a new independent project.");
         } catch (e) {}
       };
@@ -904,6 +933,7 @@
         const remaining = projects.filter((p) => p.id !== targetId);
         try {
           localStorage.removeItem(PROJECT_DATA_PREFIX + targetId);
+          OerRemixCore.deleteRemix(targetId);
           localStorage.setItem(PROJECTS_INDEX_KEY, JSON.stringify(remaining));
         } catch (e) {}
         setProjects(remaining);
@@ -947,7 +977,6 @@
           saveProjectToStorage(freshId, freshSnap);
           applyProjectSnapshotToWorkspace(freshSnap);
           setActiveProjectId(freshId);
-          localStorage.setItem(ACTIVE_PROJECT_KEY, freshId);
           setShowProjectManager(false);
           studio.setStatusBanner("Deleted course project and created a clean workspace.");
         } else if (targetId === activeProjectId && remaining[0]) {
@@ -963,10 +992,9 @@
         const nextIai = courseHeaderDraft.iaiCode.trim();
         studio.setCourseCode(nextCode);
         studio.setCourseTitle(nextTitle);
-        persistAssociatedIaiCode(nextIai);
+        setAssociatedIaiCode(nextIai);
         setIsSampleCourse(false);
         setIsEditingCourseHeader(false);
-        markSavedNow();
         studio.setStatusBanner("Updated course abbreviation and title to " + nextCode + ": " + nextTitle + ".");
       };
 
@@ -1155,7 +1183,7 @@
                     studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT
                   }
                 };
-                persistModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: updated });
+                setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: updated });
                 studio.setGeneratedAssessment(updated);
                 studio.setStatusBanner("Generated OER-grounded quiz, lab & open pedagogy assignment inside Module " + mod.moduleNumber + ".");
                 return;
@@ -1170,7 +1198,7 @@
             moduleNumber: mod.moduleNumber,
             targetNodeId: mappedNode.id
           };
-          persistModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: built });
+          setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: built });
           studio.setGeneratedAssessment(built);
           studio.setStatusBanner("Generated OER-grounded quiz, scenario, lab & open pedagogy prompt inside Module " + mod.moduleNumber + ".");
         } finally {
@@ -1180,9 +1208,52 @@
       };
 
       const updateInlineModuleAssessment = (modNum, nextAssessmentObj) => {
-        persistModuleAssessments({ ...moduleAssessments, [modNum]: nextAssessmentObj });
+        setModuleAssessments({ ...moduleAssessments, [modNum]: nextAssessmentObj });
         studio.setGeneratedAssessment(nextAssessmentObj);
       };
+
+      // --- Module Plan: one path for every rebuild/edit ---
+      // commitPlan stores a plan. rebuildPlan regenerates it from the current course (any field can be
+      // overridden, e.g. right after an import). Deliberately does NOT call studio.syncDownstreamStages:
+      // that store function rebuilds the plan with the engine's builder (a different module shape) and
+      // overwrote every edit made here; nothing else it produces is read by this workbench.
+      const commitPlan = (plan) => {
+        studio.setGeneratedModulePlan(plan);
+        return plan;
+      };
+
+      const rebuildPlan = (overrides = {}) => {
+        const ctx = {
+          code: studio.courseCode,
+          title: studio.courseTitle,
+          graph: studio.graph,
+          sources: safeOerSources,
+          count: modules.length || studio.desiredModuleCount || 16,
+          modality: studio.courseModality || "In-Person",
+          audit: studio.aiAuditMap,
+          moduleTitles: [],
+          ...overrides
+        };
+        const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
+        if (ctx.moduleTitles.length) {
+          plan.modules = plan.modules.map((m, idx) => ({ ...m, title: ctx.moduleTitles[idx] || m.title }));
+        }
+        return commitPlan(plan);
+      };
+
+      // The store seeds first-time visitors with a plan from the engine's builder, which has a different
+      // module shape (no conceptIds/activities). Convert it to this workbench's shape once.
+      useEffect(() => {
+        if (modules.length && modules.every((m) => !Array.isArray(m.conceptIds))) rebuildPlan();
+      }, [studio.generatedModulePlan]);
+
+      // --- Course reader (built in remix.html): read-only lookups for LMS exports ---
+      const remixSources = [...safeOerSources, ...(remixData.sources || [])];
+      const getResolvedRemixItems = (modNum) =>
+        (remixData.remixPlan[modNum] || []).map((i) => OerRemixCore.resolveRemixItem(i, remixSources));
+      const allRemixItems = modules.flatMap((m) => getResolvedRemixItems(m.moduleNumber));
+      const remixOerItems = allRemixItems.filter((i) => i.type === "oer");
+      const remixPageUrl = "remix.html" + (activeProjectId ? "?course=" + encodeURIComponent(activeProjectId) : "");
 
       // --- Undo Snapshot Restore ---
       const captureUndoSnapshot = (label) => {
@@ -1203,14 +1274,14 @@
       const handleRestoreUndo = () => {
         if (!undoSnapshot) return;
         studio.setCourseCode(undoSnapshot.courseCode);
-        persistAssociatedIaiCode(undoSnapshot.associatedIaiCode || "");
+        setAssociatedIaiCode(undoSnapshot.associatedIaiCode || "");
         studio.setCourseTitle(undoSnapshot.courseTitle);
         studio.setCourseDescription(undoSnapshot.courseDescription);
-        if (typeof studio.setCourseModality === "function") studio.setCourseModality(undoSnapshot.courseModality);
-        if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(undoSnapshot.desiredModuleCount);
+        studio.setCourseModality?.(undoSnapshot.courseModality);
+        studio.setDesiredModuleCount?.(undoSnapshot.desiredModuleCount);
         studio.setGraph(undoSnapshot.graph);
         studio.setGeneratedModulePlan(undoSnapshot.generatedModulePlan);
-        persistModuleAssessments(undoSnapshot.moduleAssessments);
+        setModuleAssessments(undoSnapshot.moduleAssessments);
         studio.setStatusBanner("Restored previous course state (" + undoSnapshot.label + ").");
         setUndoSnapshot(null);
         setBuildConfirmation(null);
@@ -1220,26 +1291,6 @@
       const handleToggleOpenPedagogy = () => {
         const nextVal = !openPedagogyMode;
         setOpenPedagogyMode(nextVal);
-        try { localStorage.setItem("iai_open_pedagogy_mode", String(nextVal)); } catch (e) {}
-
-        if (studio.generatedModulePlan?.modules) {
-          const updatedModules = applyOpenPedagogyToModules(studio.generatedModulePlan.modules, nextVal, safeOerSources);
-          const nextPlan = { ...studio.generatedModulePlan, modules: updatedModules };
-          studio.setGeneratedModulePlan(nextPlan);
-          if (typeof studio.syncDownstreamStages === "function") {
-            studio.syncDownstreamStages(
-              studio.courseCode,
-              studio.courseTitle,
-              studio.graph,
-              safeOerSources,
-              nextPlan,
-              updatedModules.length,
-              studio.courseModality,
-              studio.aiAuditMap
-            );
-          }
-        }
-        markSavedNow();
         studio.setStatusBanner(
           nextVal
             ? "Open Pedagogy Mode ON: Added OER-grounded social annotation & peer-authored question prompts across modules."
@@ -1307,7 +1358,6 @@
         const lockedTitle = (confirmedIdentity?.title || importCourseTitle).trim();
         const lockedIai = (confirmedIdentity?.iaiCode || "").trim();
 
-        saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
         captureUndoSnapshot("before importing " + (uploadedFileName || "syllabus"));
         setIsImporting(true);
         setImportError("");
@@ -1424,7 +1474,6 @@
           if (importAsNewProject || isDifferentCourse || isSampleCourse) {
             targetProjId = "proj_" + Date.now().toString(36);
             setActiveProjectId(targetProjId);
-            try { localStorage.setItem(ACTIVE_PROJECT_KEY, targetProjId); } catch (e) {}
             activeOerForNewCourse = [];
             studio.setOerSources([]);
             studio.setAiAuditMap({});
@@ -1441,12 +1490,12 @@
           });
 
           studio.setCourseCode(finalCode);
-          persistAssociatedIaiCode(finalIaiCode && finalIaiCode !== finalCode ? finalIaiCode : "");
+          setAssociatedIaiCode(finalIaiCode && finalIaiCode !== finalCode ? finalIaiCode : "");
           studio.setCourseTitle(finalTitle);
           studio.setCourseDescription(createdNodes.map((n, i) => (i + 1) + ". " + n.description).join(NL));
-          if (typeof studio.setCourseModality === "function") studio.setCourseModality(importModality);
-          if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(targetCount);
-          if (typeof studio.setSyllabusText === "function") studio.setSyllabusText(syllabusPasteText);
+          studio.setCourseModality?.(importModality);
+          studio.setDesiredModuleCount?.(targetCount);
+          studio.setSyllabusText?.(syllabusPasteText);
 
           const relaid = safeLayoutGraph(createdNodes, createdEdges, canvasViewport);
           studio.setGraph(relaid);
@@ -1459,38 +1508,20 @@
             percent: 92
           });
 
-          const builtPlan = safeBuildModulePlan(
-            finalCode,
-            finalTitle,
-            relaid,
-            activeOerForNewCourse,
-            targetCount,
-            importModality,
-            {}
-          );
+          rebuildPlan({
+            code: finalCode,
+            title: finalTitle,
+            graph: relaid,
+            sources: activeOerForNewCourse,
+            count: targetCount,
+            modality: importModality,
+            audit: {},
+            moduleTitles: scheduleHints
+          });
+          setModuleAssessments({});
+          OerRemixCore.deleteRemix(targetProjId);
+          setRemixData(OerRemixCore.emptyRemix());
 
-          if (scheduleHints.length && builtPlan?.modules?.length) {
-            builtPlan.modules = builtPlan.modules.map((m, idx) => ({
-              ...m,
-              title: scheduleHints[idx] || m.title
-            }));
-          }
-
-          if (openPedagogyMode && builtPlan?.modules) {
-            builtPlan.modules = applyOpenPedagogyToModules(builtPlan.modules, true, activeOerForNewCourse);
-          }
-
-          studio.setGeneratedModulePlan(builtPlan);
-          persistModuleAssessments({});
-          if (typeof studio.syncDownstreamStages === "function") {
-            try {
-              studio.syncDownstreamStages(finalCode, finalTitle, relaid, activeOerForNewCourse, builtPlan, targetCount, importModality, {});
-            } catch (syncErr) {
-              console.warn("syncDownstreamStages warning:", syncErr);
-            }
-          }
-
-          markSavedNow();
           setBuildConfirmation({
             code: finalCode,
             iaiCode: finalIaiCode && finalIaiCode !== finalCode ? finalIaiCode : "",
@@ -1518,25 +1549,9 @@
       const handleUpdateModalityOrCount = (nextModality, nextCount) => {
         const count = Math.max(4, Math.min(20, parseInt(nextCount, 10) || studio.desiredModuleCount || 16));
         captureUndoSnapshot("before changing schedule to " + count + " modules (" + nextModality + ")");
-        if (typeof studio.setCourseModality === "function") studio.setCourseModality(nextModality);
-        if (typeof studio.setDesiredModuleCount === "function") studio.setDesiredModuleCount(count);
-        const rebuilt = safeBuildModulePlan(
-          studio.courseCode,
-          studio.courseTitle,
-          studio.graph,
-          safeOerSources,
-          count,
-          nextModality,
-          studio.aiAuditMap
-        );
-        if (openPedagogyMode && rebuilt?.modules) {
-          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, safeOerSources);
-        }
-        studio.setGeneratedModulePlan(rebuilt);
-        if (typeof studio.syncDownstreamStages === "function") {
-          studio.syncDownstreamStages(studio.courseCode, studio.courseTitle, studio.graph, safeOerSources, rebuilt, count, nextModality, studio.aiAuditMap);
-        }
-        markSavedNow();
+        studio.setCourseModality?.(nextModality);
+        studio.setDesiredModuleCount?.(count);
+        rebuildPlan({ count, modality: nextModality });
         studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + ") aligned to OER topics.");
       };
 
@@ -1545,21 +1560,7 @@
         const nextModules = studio.generatedModulePlan.modules.map((m) =>
           m.moduleNumber === modNum ? { ...m, ...patch } : m
         );
-        const nextPlan = { ...studio.generatedModulePlan, modules: nextModules };
-        studio.setGeneratedModulePlan(nextPlan);
-        markSavedNow();
-        if (typeof studio.syncDownstreamStages === "function") {
-          studio.syncDownstreamStages(
-            studio.courseCode,
-            studio.courseTitle,
-            studio.graph,
-            safeOerSources,
-            nextPlan,
-            nextModules.length,
-            studio.courseModality,
-            studio.aiAuditMap
-          );
-        }
+        commitPlan({ ...studio.generatedModulePlan, modules: nextModules });
       };
 
       const handleRealignModulesToOerOnly = () => {
@@ -1568,21 +1569,8 @@
           return;
         }
         captureUndoSnapshot("before restricting modules to OER-verified topics");
-        const rebuilt = safeBuildModulePlan(
-          studio.courseCode,
-          studio.courseTitle,
-          studio.graph,
-          safeOerSources,
-          modules.length || studio.desiredModuleCount || 16,
-          studio.courseModality || "In-Person",
-          studio.aiAuditMap
-        );
-        if (openPedagogyMode && rebuilt?.modules) {
-          rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, safeOerSources);
-        }
-        studio.setGeneratedModulePlan(rebuilt);
-        persistModuleAssessments({});
-        markSavedNow();
+        rebuildPlan();
+        setModuleAssessments({});
         studio.setStatusBanner("All modules & activities realigned strictly to verified OER chapters.");
       };
 
@@ -1620,7 +1608,6 @@
               const relaid = safeLayoutGraph([...studio.graph.nodes, ...sanitizedNew], [...studio.graph.edges, ...sanitizedEdges], canvasViewport);
               studio.setGraph(relaid);
               fitGraphToViewport(relaid, canvasViewport);
-              markSavedNow();
               studio.setStatusBanner("Scaffolded " + sanitizedNew.length + " foundational lesson topics.");
               return;
             }
@@ -1630,7 +1617,6 @@
             const relaid = safeLayoutGraph([...studio.graph.nodes, ...newNodes], nextEdges, canvasViewport);
             studio.setGraph(relaid);
             fitGraphToViewport(relaid, canvasViewport);
-            markSavedNow();
             studio.setStatusBanner('Broke "' + target.label + '" down into 2 foundational lesson topics.');
           }
         } finally {
@@ -1644,7 +1630,6 @@
         const updatedNodes = studio.graph.nodes.map((n) => (n.id === editDraft.id ? editDraft : n));
         const relaid = safeLayoutGraph(updatedNodes, studio.graph.edges, canvasViewport);
         studio.setGraph(relaid);
-        markSavedNow();
         setIsEditingNode(false);
       };
 
@@ -1653,14 +1638,12 @@
         if (studio.graph.edges.some((e) => e.source === newFoundationId && e.target === selectedNode.id)) return;
         const nextEdges = [...studio.graph.edges, { source: newFoundationId, target: selectedNode.id, label: "builds_into" }];
         studio.setGraph(safeLayoutGraph(studio.graph.nodes, nextEdges, canvasViewport));
-        markSavedNow();
         setNewFoundationId("");
       };
 
       const handleRemoveEdge = (src, tgt) => {
         const nextEdges = studio.graph.edges.filter((e) => !(e.source === src && e.target === tgt));
         studio.setGraph(safeLayoutGraph(studio.graph.nodes, nextEdges, canvasViewport));
-        markSavedNow();
       };
 
       const handleAddNewNode = () => {
@@ -1683,7 +1666,6 @@
         const relaid = safeLayoutGraph(nextNodes, nextEdges, canvasViewport);
         studio.setGraph(relaid);
         studio.setSelectedNodeId(newId);
-        markSavedNow();
         setShowAddNodeModal(false);
         setNewNodeForm({ label: "", origin: "subconcept", module: "Foundations", bloom: "Apply", description: "", foundationId: "" });
       };
@@ -1695,7 +1677,6 @@
         const laidOut = safeLayoutGraph(nextNodes, nextEdges, canvasViewport);
         studio.setGraph(laidOut);
         studio.setSelectedNodeId(laidOut.nodes[0]?.id || "");
-        markSavedNow();
       };
 
       // --- Tab 3: OER Library & Multi-Signal Coverage Audit Handlers ---
@@ -1818,32 +1799,20 @@
         const added = {
           id: "oer_" + Date.now().toString(36),
           title: src.title.trim(),
+          author: (src.author || "").trim(),
           url: src.url.trim() || "https://openstax.org",
           license: src.license || "CC BY 4.0",
           chapters: src.chapters.trim() || "Full OER Textbook / Resource"
         };
         const nextSources = [...safeOerSources, added];
         studio.setOerSources(nextSources);
-        if (!preset) setNewOerForm({ title: "", url: "", license: "CC BY 4.0", chapters: "" });
+        if (!preset) setNewOerForm({ title: "", author: "", url: "", license: "CC BY 4.0", chapters: "" });
 
         setIsAuditingOer(true);
         try {
           const nextAudit = await runMultiSignalOerAudit(nextSources, studio.graph.nodes);
           studio.setAiAuditMap(nextAudit);
-          const rebuilt = safeBuildModulePlan(
-            studio.courseCode,
-            studio.courseTitle,
-            studio.graph,
-            nextSources,
-            modules.length || studio.desiredModuleCount || 16,
-            studio.courseModality || "In-Person",
-            nextAudit
-          );
-          if (openPedagogyMode && rebuilt?.modules) {
-            rebuilt.modules = applyOpenPedagogyToModules(rebuilt.modules, true, nextSources);
-          }
-          studio.setGeneratedModulePlan(rebuilt);
-          markSavedNow();
+          rebuildPlan({ sources: nextSources, audit: nextAudit });
           studio.setStatusBanner("Added OER source, audited outcomes, and aligned module readings: " + added.title);
         } finally {
           setIsAuditingOer(false);
@@ -1853,14 +1822,12 @@
       const handleUpdateOerLicense = (id, nextLicense) => {
         const nextSources = safeOerSources.map((s) => (s.id === id ? { ...s, license: nextLicense } : s));
         studio.setOerSources(nextSources);
-        markSavedNow();
         studio.setStatusBanner("Updated OER license to " + nextLicense + ".");
       };
 
       const handleRemoveOerSource = (id) => {
         const nextSources = safeOerSources.filter((s) => s.id !== id);
         studio.setOerSources(nextSources);
-        markSavedNow();
       };
 
       const handleRunOerCoverageAudit = async () => {
@@ -1877,7 +1844,6 @@
         try {
           const nextAudit = await runMultiSignalOerAudit(safeOerSources, studio.graph.nodes);
           studio.setAiAuditMap(nextAudit);
-          markSavedNow();
           studio.setStatusBanner("Completed multi-signal OER coverage audit across all " + studio.graph.nodes.length + " outcomes.");
         } finally {
           setIsAuditingOer(false);
@@ -1912,6 +1878,26 @@
         return allQuestions;
       };
 
+      // Curated readings for a module (from the course reader), or "" when the module has none —
+      // callers then fall back to the audit-matched OER links.
+      const remixReadingsHtml = (mod, headingTag = "h2") =>
+        OerRemixCore.curatedReadingsHtml(getResolvedRemixItems(mod.moduleNumber), headingTag);
+
+      const buildRemixAttributionHtml = () => {
+        const lines = [
+          "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - OER Attributions") + "</title>",
+          "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{color:#1e1b4b;border-bottom:2px solid #4f46e5;padding-bottom:.4rem}a{color:#2563eb}li{margin:6px 0}</style></head><body>",
+          "<h1>OER Attributions — " + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
+          "<p>This course assigns the following openly licensed materials. Each item is linked from its original source and keeps its own license.</p>"
+        ];
+        lines.push(OerRemixCore.attributionListHtml(modules.map((m) => ({ moduleNumber: m.moduleNumber, title: m.title, items: getResolvedRemixItems(m.moduleNumber) }))));
+        if (allRemixItems.some((i) => i.type === "note" && (i.text || "").trim())) {
+          lines.push("<p><em>Instructor notes between readings are original work by the course instructor.</em></p>");
+        }
+        lines.push("</body></html>");
+        return lines.join(NL);
+      };
+
       const buildModuleHtmlPage = (mod) => {
         const mappedNodes = (mod.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
         const assess = moduleAssessments[mod.moduleNumber];
@@ -1929,6 +1915,9 @@
         });
         lines.push("</ul>");
 
+        const curated = remixReadingsHtml(mod, "h2");
+        if (curated) lines.push(curated);
+        else {
         lines.push("<div class='oer-card'><h2>Required Zero-Cost OER Readings (Direct Links)</h2><ul>");
         if (oerLinks.length) {
           oerLinks.forEach((lk) => {
@@ -1941,8 +1930,9 @@
           lines.push("<li>" + escapeXml((mod.oerReadings || []).join("; ") || "See Course OER Library") + "</li>");
         }
         lines.push("</ul></div>");
+        }
 
-        lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(mod.activeLearning || "") + "</p>");
+        lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         lines.push("<h2>Formative Check</h2><p>" + escapeXml(mod.formativeCheck || "") + "</p>");
 
         if (assess?.scenario?.studentPrompt) {
@@ -1995,6 +1985,8 @@
 
           zip.file("syllabus.html", buildLmsCourseReaderHtmlString());
           zip.file("oer_library.html", buildOerLibraryHtmlPage());
+          const hasRemix = remixOerItems.length > 0;
+          if (hasRemix) zip.file("oer_attributions.html", buildRemixAttributionHtml());
 
           modules.forEach((m) => {
             zip.file("modules/module_" + m.moduleNumber + ".html", buildModuleHtmlPage(m));
@@ -2012,6 +2004,10 @@
             '    <resource identifier="res_oer_lib" type="webcontent" href="oer_library.html"><file href="oer_library.html"/></resource>',
             '    <resource identifier="res_qti_bank" type="imsqti_xmlv1p2" href="assessments/quiz_bank.xml"><file href="assessments/quiz_bank.xml"/></resource>'
           ];
+          if (hasRemix) {
+            orgItems.push('        <item identifier="item_oer_attrib" identifierref="res_oer_attrib"><title>OER Attributions &amp; Licenses</title></item>');
+            resources.push('    <resource identifier="res_oer_attrib" type="webcontent" href="oer_attributions.html"><file href="oer_attributions.html"/></resource>');
+          }
 
           safeOerSources.forEach((src, sIdx) => {
             const resId = "res_oer_link_" + (sIdx + 1);
@@ -2095,7 +2091,7 @@
       const buildLmsCourseReaderHtmlString = () => {
         const htmlLines = [
           "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</title>",
-          "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{border-bottom:2px solid #4f46e5;padding-bottom:.5rem}h2{color:#1e1b4b;margin-top:2rem}a{color:#2563eb;font-weight:600;text-decoration:underline}.oer-banner{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:10px}@media print{body{max-width:100%;margin:0}}</style></head><body>",
+          "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{border-bottom:2px solid #4f46e5;padding-bottom:.5rem}h2{color:#1e1b4b;margin-top:2rem}a{color:#2563eb;font-weight:600;text-decoration:underline}.oer-banner{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:10px}.oer-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}@media print{body{max-width:100%;margin:0}}</style></head><body>",
           "<h1>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
           "<p>" + (associatedIaiCode ? "<strong>IAI Descriptor:</strong> " + escapeXml(associatedIaiCode) + " | " : "") + "<strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + (openPedagogyMode ? " | <strong>Open Pedagogy Enabled</strong>" : "") + "</p>"
         ];
@@ -2122,6 +2118,9 @@
           mappedNodes.forEach((n) => htmlLines.push("<li><strong>[" + escapeXml(n.bloom) + "]</strong> " + escapeXml(n.description || n.label) + "</li>"));
           htmlLines.push("</ul>");
 
+          const curated = remixReadingsHtml(m, "h3");
+          if (curated) htmlLines.push(curated);
+          else {
           htmlLines.push("<p><strong>Aligned OER Readings:</strong> ");
           if (oerLinks.length) {
             htmlLines.push(
@@ -2133,8 +2132,9 @@
             htmlLines.push(escapeXml((m.oerReadings || []).join("; ") || "See aligned OER links"));
           }
           htmlLines.push("</p>");
+          }
 
-          htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(m.activeLearning || "") + "</p>");
+          htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) + "</p>");
           htmlLines.push("<p><strong>Formative Check:</strong> " + escapeXml(m.formativeCheck || "") + "</p>");
           if (assess?.renewableAssignment?.enabled) {
             htmlLines.push("<div class='op-box'>");
@@ -2175,12 +2175,19 @@
           const assess = moduleAssessments[m.moduleNumber];
 
           lines.push("### Module " + m.moduleNumber + ": " + m.title + " (" + (m.pacing || "") + ")");
-          if (oerLinks.length) {
+          const curatedItems = getResolvedRemixItems(m.moduleNumber);
+          if (curatedItems.some((i) => i.type === "oer")) {
+            lines.push("- **Required Readings (Curated OER):**");
+            curatedItems.forEach((i) => {
+              if (i.type === "note") { if ((i.text || "").trim()) lines.push("  - _Instructor note:_ " + i.text.trim()); return; }
+              lines.push("  - " + (i.url ? "[" + (i.section || i.title) + "](" + i.url + ")" : (i.section || i.title) + (i.hasContent ? " (in the course reader)" : "")) + (i.section ? " — " + i.title : "") + (i.instructions ? " — " + i.instructions : "") + " (" + (parseOerLicense(i.license).label) + ")");
+            });
+          } else if (oerLinks.length) {
             lines.push("- **OER Readings:** " + oerLinks.map((lk) => "[" + lk.chapter + "](" + lk.url + ") (" + lk.license + ")").join("; "));
           } else {
             lines.push("- **OER Readings:** " + ((m.oerReadings || []).join("; ") || "Aligned OER chapters"));
           }
-          lines.push("- **Activity:** " + (m.activeLearning || ""));
+          lines.push("- **Activity:** " + activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources));
           lines.push("- **Formative Check:** " + (m.formativeCheck || ""));
           if (assess?.renewableAssignment?.enabled) {
             lines.push("- **Renewable Open Pedagogy Artifact (" + assess.renewableAssignment.artifactType + "):** " + assess.renewableAssignment.prompt);
@@ -2206,7 +2213,8 @@
           oerSources: safeOerSources,
           oerAuditMap: studio.nodeOerAuditMap,
           modulePlan: studio.generatedModulePlan,
-          moduleAssessments
+          moduleAssessments,
+          courseReader: remixData
         };
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Course_Workbench_Backup.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
       };
@@ -2919,10 +2927,15 @@
                                   </label>
                                   <textarea
                                     rows={3}
-                                    value={mod.activeLearning || ""}
+                                    value={baseActivity(mod)}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: e.target.value })}
                                     className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed"
                                   />
+                                  {openPedagogyMode && (
+                                    <p className="mt-1 p-2 rounded-md bg-teal-50 border border-teal-200 text-[11px] text-teal-900 leading-relaxed">
+                                      <strong>🌱 Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
+                                    </p>
+                                  )}
                                 </div>
                                 <div>
                                   <label className="block text-[10px] font-bold uppercase text-amber-800 mb-1">
@@ -2971,7 +2984,7 @@
                                           setOpenAssessModNum(null);
                                         } else {
                                           if (!modAssess) {
-                                            persistModuleAssessments({
+                                            setModuleAssessments({
                                               ...moduleAssessments,
                                               [mod.moduleNumber]: getOrCreateModuleAssessment(mod)
                                             });
@@ -3529,6 +3542,20 @@
                     </div>
                   )}
 
+                  <div className="bg-gradient-to-r from-indigo-50 to-white border border-indigo-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                    <div className="max-w-2xl">
+                      <div className="text-xs font-bold text-indigo-900">📚 Build a Course Reader from These Sources</div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Pick exact sections per module, import EPUB or Word textbooks with their images, check license compatibility,
+                        and publish an EPUB (for Pressbooks or e-readers) or a free website on GitHub Pages.
+                        {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} curated so far.</strong>}
+                      </p>
+                    </div>
+                    <a href={remixPageUrl} target="_blank" rel="noopener" className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs whitespace-nowrap">
+                      Open Remix &amp; Publish ↗
+                    </a>
+                  </div>
+
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
                     <div className="text-xs font-bold text-slate-800">Quick-Add OpenStax Peer-Reviewed Textbooks (CC BY 4.0)</div>
                     <div className="flex flex-wrap gap-2">
@@ -3554,6 +3581,15 @@
                           value={newOerForm.title}
                           onChange={(e) => setNewOerForm({ ...newOerForm, title: e.target.value })}
                           placeholder="e.g., LibreTexts General Chemistry"
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Author / Creator (for attribution)</label>
+                        <input
+                          value={newOerForm.author}
+                          onChange={(e) => setNewOerForm({ ...newOerForm, author: e.target.value })}
+                          placeholder="e.g., Paul Flowers et al. (OpenStax)"
                           className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
                         />
                       </div>
@@ -3919,11 +3955,7 @@
                     <textarea
                       rows={3}
                       value={iaiJustificationNotes}
-                      onChange={(e) => {
-                        setIaiJustificationNotes(e.target.value);
-                        try { localStorage.setItem("iai_alignment_notes_v1", e.target.value); } catch (err) {}
-                        markSavedNow();
-                      }}
+                      onChange={(e) => setIaiJustificationNotes(e.target.value)}
                       placeholder="e.g., MTH 107 satisfies all IAI M1 902 descriptor outcomes using OpenStax Introductory Statistics (2e, CC BY 4.0) with weekly data analysis labs..."
                       className="w-full p-2.5 text-xs border border-slate-300 rounded-lg bg-slate-50/50"
                     />
@@ -3949,6 +3981,20 @@
                     <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                       ✓ {safeOerSources.length} Live OER Link{safeOerSources.length === 1 ? "" : "s"} Ready
                     </span>
+                  </div>
+
+                  <div className="bg-gradient-to-r from-indigo-50 to-white border border-indigo-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                    <div className="max-w-2xl">
+                      <div className="text-xs font-bold text-indigo-900">📚 Build a Course Reader from These Sources</div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Pick exact sections per module, import EPUB or Word textbooks with their images, check license compatibility,
+                        and publish an EPUB (for Pressbooks or e-readers) or a free website on GitHub Pages.
+                        {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} curated so far.</strong>}
+                      </p>
+                    </div>
+                    <a href={remixPageUrl} target="_blank" rel="noopener" className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs whitespace-nowrap">
+                      Open Remix &amp; Publish ↗
+                    </a>
                   </div>
 
                   <div className="space-y-3">
