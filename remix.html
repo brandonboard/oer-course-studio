@@ -12,9 +12,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-22"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-27"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2026-12-22"></script>
+  <script src="assets/openstax-content.js?v=2026-12-27"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-27"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -251,6 +252,7 @@
       const [linkForm, setLinkForm] = useState({ title: "", author: "", url: "", license: "CC BY 4.0" });
       const [building, setBuilding] = useState("");
       const [warnings, setWarnings] = useState([]);
+      const [a11yReport, setA11yReport] = useState(null);
       const [editorState, setEditorState] = useState(null);
       const [changesState, setChangesState] = useState(null);
 
@@ -689,6 +691,7 @@
           const setBanner2 = (msg) => setBannerBase(msg + extra);
           const book = await assemble(pulled.current);
           setWarnings(book.warnings);
+          setA11yReport(book.a11y || null);
           if (kind === "pressbooks") {
             const wxr = await P.buildPressbooksWxr(book);
             downloadBlob(fileSlug(courseCode) + "_Course_Reader_Pressbooks.xml", wxr.blob);
@@ -1131,6 +1134,19 @@
                     onChange={(e) => { restoreBackup(e.target.files[0]); e.target.value = ""; }} />
                 </label>
               </div>
+              {a11yReport && (a11yReport.summary || a11yReport.warnings.length > 0) && (
+                <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-950 space-y-1" data-a11y-report>
+                  <p className="font-bold">Accessibility check in the last export</p>
+                  <p>{a11yReport.summary ? "Fixed automatically: " + a11yReport.summary + ". The original text in this browser isn't changed; only the exported files are." : "Nothing needed fixing automatically."}</p>
+                  {a11yReport.warnings.length > 0 && (
+                    <>
+                      <p>Needs a person to check{a11yReport.warnings.length > 12 ? " (first 12 of " + a11yReport.warnings.length + ")" : ""}:</p>
+                      <ul className="list-disc ml-4">{a11yReport.warnings.slice(0, 12).map((w) => <li key={w}>{w.replace(/^Accessibility, /, "")}</li>)}</ul>
+                    </>
+                  )}
+                  <p className="text-sky-800">Pressbooks' own checker may still flag a few things it can't judge, such as color contrast in images or whether alt text is meaningful.</p>
+                </div>
+              )}
               {warnings.length > 0 && (
                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
                   <strong>Notes from the last export:</strong>

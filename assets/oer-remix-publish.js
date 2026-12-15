@@ -293,6 +293,8 @@
   // sources: every source an item may point at (course library + reader-only imports)
   async function assembleCourseReader({ courseCode, courseTitle, modules, sources, settings }) {
     const warnings = [];
+    const a11yFixes = {};
+    const a11yIssues = [];
     const title = (settings.bookTitle || "").trim() || defaultBookTitle(courseCode, courseTitle);
     const notesLicense = OerRemixCore.parseOerLicense(settings.notesLicense || "CC BY 4.0");
     const records = new Map();
@@ -355,7 +357,7 @@
         if (item.type === "note") {
           if (!String(item.text || "").trim()) continue;
           const noteHtml = "<p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p>";
-          parts.push("<aside class='instructor-note'><p class='note-label'><strong>Instructor note</strong></p>" + noteHtml + "</aside>");
+          parts.push("<aside class='instructor-note'><h2 class='note-label'>Instructor note</h2>" + noteHtml + "</aside>");
           pbItems.push({ kind: "note", title: "Instructor note", html: noteHtml });
           continue;
         }
@@ -370,9 +372,18 @@
           chapter = record && (record.chapters || []).find((c) => c.id === item.contentChapterId);
           if (chapter) {
             const sourceHtml = typeof item.editedHtml === "string" ? item.editedHtml : chapter.html;
-            rawHtml = demoteHeadings(stripRepeatedTitle(sourceHtml, [label, chapter.title]), 2);
-            const text = stripRepeatedTitle(await packageImages(sourceHtml, record, label), [label, chapter.title]);
-            body = "<div class='reading-text'>" + demoteHeadings(text, 2) + "</div>";
+            const stripped = stripRepeatedTitle(sourceHtml, [label, chapter.title]);
+            // Accessibility cleanup: in a Pressbooks chapter the text starts at h2 (the chapter title is h1);
+            // in the EPUB and website it sits under the module (h1) and reading (h2) headings.
+            const A = global.OerA11y;
+            const forPb = A ? A.clean(stripped, { base: 2 }) : { html: demoteHeadings(stripped, 2), fixes: {}, issues: [] };
+            const forBook = A ? A.clean(stripped, { base: 3 }) : { html: demoteHeadings(stripped, 2) };
+            rawHtml = forPb.html;
+            if (A) {
+              A.addFixes(a11yFixes, forPb.fixes);
+              forPb.issues.forEach((iss) => a11yIssues.push({ ...iss, where: "Module " + m.moduleNumber + ", “" + label + "”" }));
+            }
+            body = "<div class='reading-text'>" + (await packageImages(forBook.html, record, label)) + "</div>";
           } else {
             warnings.push("The text of “" + label + "” isn't available in this browser (it was imported on another device or the browser data was cleared). It's linked instead. Re-import the file to include it.");
           }
@@ -392,9 +403,10 @@
             : "<p class='read-online'><em>See the original source for this reading.</em></p>";
         }
         const glossary = (chapter && Array.isArray(chapter.glossary) ? chapter.glossary : []).filter((g) => g && g[0] && g[1]);
-        const glossaryHtml = glossary.length
-          ? "<section class='key-terms'><h3>Key terms</h3><dl>" + glossary.map(([t, d]) => "<dt>" + esc(t) + "</dt><dd>" + esc(d) + "</dd>").join("") + "</dl></section>"
-          : "";
+        const glossaryList = "<dl>" + glossary.map(([t, d]) => "<dt>" + esc(t) + "</dt><dd>" + esc(d) + "</dd>").join("") + "</dl>";
+        const glossaryHtml = glossary.length ? "<section class='key-terms'><h3>Key terms</h3>" + glossaryList + "</section>" : "";
+        // In a Pressbooks chapter, Key terms sits one level under the chapter title.
+        const glossaryHtmlPb = glossary.length ? "<section class='key-terms'><h2>Key terms</h2>" + glossaryList + "</section>" : "";
         const rule = OerRemixCore.adaptationRule(tasl.license);
         const adaptedNote = item.adapted && typeof item.editedHtml === "string" && rule.resultLicense
           ? " This adapted version is licensed under " + esc(rule.resultLicense) + "."
@@ -414,7 +426,7 @@
           linkHtml: rawHtml ? "" : body,
           lead: sourceLine + instructions,
           glossary,
-          glossaryHtml,
+          glossaryHtml: glossaryHtmlPb,
           attributionHtml
         });
       }
@@ -440,7 +452,14 @@
       "\n<p>" + notesStatement + "</p>";
     pages.push({ slug: "attributions", kind: "back", title: "Attributions", bodyHtml: attributionHtml });
 
-    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], compiler: settings.compiler || "", notesStatement, notesLicense, pbModules, courseCode, courseTitle };
+    // Accessibility problems a person needs to fix, grouped by reading.
+    const grouped = new Map();
+    a11yIssues.forEach((iss) => {
+      const k = iss.where + "|" + iss.text;
+      grouped.set(k, { ...iss, n: (grouped.get(k)?.n || 0) + 1 });
+    });
+    const a11yWarnings = [...grouped.values()].map((g) => "Accessibility, " + g.where + ": " + (g.n > 1 ? g.n + "× " : "") + g.text + ".");
+    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], a11y: { fixes: a11yFixes, warnings: a11yWarnings, summary: global.OerA11y ? global.OerA11y.summarize(a11yFixes) : "" }, compiler: settings.compiler || "", notesStatement, notesLicense, pbModules, courseCode, courseTitle };
   }
 
   // ---------- Pressbooks export (WordPress WXR, the format Pressbooks imports) ----------
