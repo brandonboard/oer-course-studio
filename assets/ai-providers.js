@@ -1,0 +1,255 @@
+// AI providers for OER Course Studio. Each user brings their own key, which is
+// stored only in their browser and sent only to the provider they choose.
+// Every provider is asked for JSON and returns { data, modelUsed }.
+(function (global) {
+  const PROVIDER_KEY = "iai_ai_provider";
+  const keyStorage = (id) => (id === "gemini" ? "iai_gemini_api_key" : "iai_ai_key_" + id);
+  const modelStorage = (id) => "iai_ai_model_" + id;
+
+  const get = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+  const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+
+  const cleanKey = (k) => String(k || "").trim().replace(/[^A-Za-z0-9_.:\-]/g, "");
+
+  // Pull the JSON object out of a reply that may be wrapped in a code fence or prose.
+  function parseJsonReply(text) {
+    const t = String(text || "").trim();
+    try { return JSON.parse(t); } catch (e) {}
+    const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced) { try { return JSON.parse(fenced[1]); } catch (e) {} }
+    const first = t.search(/[\[{]/);
+    const last = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
+    if (first >= 0 && last > first) return JSON.parse(t.slice(first, last + 1));
+    throw new Error("The AI reply wasn't valid JSON.");
+  }
+
+  async function errorText(res) {
+    const raw = await res.text().catch(() => "");
+    let msg = "HTTP " + res.status;
+    try {
+      const j = JSON.parse(raw);
+      const m = j?.error?.message || j?.message || (typeof j?.error === "string" ? j.error : "");
+      if (m) msg += " (" + m + ")";
+    } catch (e) {}
+    return msg;
+  }
+
+  // fetch that turns a browser block (CORS / network) into a plain-language error.
+  async function reach(providerLabel, url, opts) {
+    try {
+      return await fetch(url, opts);
+    } catch (e) {
+      const err = new Error(
+        "Your browser couldn't reach " + providerLabel + ". This usually means the provider doesn't accept requests from web pages, or you're offline."
+      );
+      err.blocked = true;
+      throw err;
+    }
+  }
+
+  const JSON_SYSTEM = "You are a curriculum assistant. Reply with only valid JSON that matches the requested shape. No prose, no code fences.";
+
+  // ---- Gemini ----
+  const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+  async function callGemini(key, prompt, model) {
+    let discovered = [];
+    if (!model) {
+      try {
+        const r = await reach("Google Gemini", GEMINI_BASE, { headers: { "x-goog-api-key": key } });
+        if (r.ok) {
+          const d = await r.json();
+          discovered = (d.models || [])
+            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent") && /gemini/i.test(m.name) && !/embedding|imagen|veo|tts|audio|robotics|live|image|2\.0|2\.5/i.test(m.name))
+            .map((m) => m.name.replace(/^models\//, ""));
+        }
+      } catch (e) { if (e.blocked) throw e; }
+    }
+    const candidates = model
+      ? [model]
+      : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...discovered.filter((n) => /flash/i.test(n)), ...discovered])).slice(0, 6);
+    const errors = [];
+    for (const m of candidates) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await reach("Google Gemini", GEMINI_BASE + "/" + encodeURIComponent(m) + ":generateContent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } })
+        });
+        if (res.ok) {
+          const d = await res.json();
+          const text = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error(m + ": empty response");
+          return { data: parseJsonReply(text), modelUsed: m };
+        }
+        if (res.status === 503 && attempt === 0) { await new Promise((r) => setTimeout(r, 900)); continue; }
+        errors.push(m + ": " + (await errorText(res)));
+        if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(errors.join(" | "));
+        break;
+      }
+    }
+    throw new Error(errors.join(" | ") || "No Gemini model answered.");
+  }
+
+  // ---- Claude (Anthropic). Browser calls need the direct-access header. ----
+  const ANTHROPIC = "https://api.anthropic.com/v1";
+  const anthropicHeaders = (key) => ({
+    "content-type": "application/json",
+    "x-api-key": key,
+    "anthropic-version": "2023-06-01",
+    "anthropic-dangerous-direct-browser-access": "true"
+  });
+  async function pickAnthropicModel(key) {
+    try {
+      const r = await reach("Claude", ANTHROPIC + "/models?limit=50", { headers: anthropicHeaders(key) });
+      if (r.ok) {
+        const ids = ((await r.json()).data || []).map((m) => m.id); // newest first
+        return ids.find((id) => /sonnet/i.test(id)) || ids.find((id) => /haiku/i.test(id)) || ids[0] || "";
+      }
+      if (r.status === 401 || r.status === 403) throw new Error("Claude: " + (await errorText(r)));
+    } catch (e) { if (e.blocked || /^Claude:/.test(e.message)) throw e; }
+    return "";
+  }
+  async function callAnthropic(key, prompt, model) {
+    const chosen = model || (await pickAnthropicModel(key));
+    const candidates = Array.from(new Set([chosen, "claude-sonnet-5-5", "claude-haiku-5-5"].filter(Boolean)));
+    const errors = [];
+    for (const m of candidates) {
+      const res = await reach("Claude", ANTHROPIC + "/messages", {
+        method: "POST",
+        headers: anthropicHeaders(key),
+        body: JSON.stringify({ model: m, max_tokens: 8000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
+      });
+      if (res.ok) {
+        const d = await res.json();
+        const text = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+        if (!text) throw new Error(m + ": empty response");
+        return { data: parseJsonReply(text), modelUsed: m };
+      }
+      errors.push(m + ": " + (await errorText(res)));
+      if (res.status !== 404 && res.status !== 400) break; // only fall through for a missing/unknown model
+    }
+    throw new Error(errors.join(" | "));
+  }
+
+  // ---- OpenAI-compatible chat (OpenAI, OpenRouter) ----
+  async function callChat({ label, base, key, prompt, model, extraHeaders = {}, jsonMode = true }) {
+    const res = await reach(label, base + "/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key, ...extraHeaders },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: JSON_SYSTEM }, { role: "user", content: prompt }],
+        ...(jsonMode ? { response_format: { type: "json_object" } } : {})
+      })
+    });
+    if (!res.ok) throw new Error(model + ": " + (await errorText(res)));
+    const d = await res.json();
+    const text = d?.choices?.[0]?.message?.content;
+    if (!text) throw new Error(model + ": empty response");
+    return { data: parseJsonReply(text), modelUsed: d.model || model };
+  }
+
+  const OPENAI = "https://api.openai.com/v1";
+  async function pickOpenAiModel(key) {
+    const r = await reach("OpenAI", OPENAI + "/models", { headers: { Authorization: "Bearer " + key } });
+    if (!r.ok) throw new Error("OpenAI: " + (await errorText(r)));
+    const models = ((await r.json()).data || [])
+      .filter((m) => /^gpt-\d/i.test(m.id) && !/audio|realtime|image|transcribe|tts|search|instruct|codex|preview|\d{4}-\d{2}-\d{2}/i.test(m.id))
+      .sort((a, b) => (b.created || 0) - (a.created || 0));
+    const pick = models.find((m) => /mini/i.test(m.id)) || models[0];
+    if (!pick) throw new Error("OpenAI: no chat model found for this key. Enter a model name in the settings.");
+    return pick.id;
+  }
+  async function callOpenAi(key, prompt, model) {
+    return callChat({ label: "OpenAI", base: OPENAI, key, prompt, model: model || (await pickOpenAiModel(key)) });
+  }
+
+  const OPENROUTER = "https://openrouter.ai/api/v1";
+  async function callOpenRouter(key, prompt, model) {
+    return callChat({
+      label: "OpenRouter",
+      base: OPENROUTER,
+      key,
+      prompt,
+      model: model || "openrouter/auto",
+      jsonMode: false,
+      extraHeaders: { "HTTP-Referer": location.origin, "X-Title": "OER Course Studio" }
+    });
+  }
+
+  const PROVIDERS = {
+    gemini: {
+      id: "gemini",
+      label: "Google Gemini",
+      short: "Gemini",
+      keyUrl: "https://aistudio.google.com/apikey",
+      keyPlaceholder: "AIza...",
+      modelHint: "Leave blank to pick a current Flash model automatically.",
+      note: "Has a free tier (no card needed). On the free tier, Google may use your prompts to improve its products.",
+      call: callGemini
+    },
+    anthropic: {
+      id: "anthropic",
+      label: "Claude (Anthropic)",
+      short: "Claude",
+      keyUrl: "https://console.anthropic.com/settings/keys",
+      keyPlaceholder: "sk-ant-...",
+      modelHint: "Leave blank to use the newest Sonnet model your key can access.",
+      note: "Pay as you go, billed separately from a Claude.ai subscription.",
+      call: callAnthropic
+    },
+    openai: {
+      id: "openai",
+      label: "OpenAI (ChatGPT models)",
+      short: "OpenAI",
+      keyUrl: "https://platform.openai.com/api-keys",
+      keyPlaceholder: "sk-...",
+      modelHint: "Leave blank to use the newest \"mini\" GPT model your key can access.",
+      note: "Pay as you go, billed separately from a ChatGPT subscription. OpenAI may block requests from web pages; use Test key to check, and use OpenRouter if it's blocked.",
+      call: callOpenAi
+    },
+    openrouter: {
+      id: "openrouter",
+      label: "OpenRouter (many models, one key)",
+      short: "OpenRouter",
+      keyUrl: "https://openrouter.ai/keys",
+      keyPlaceholder: "sk-or-...",
+      modelHint: "Leave blank for OpenRouter's automatic choice, or enter a model such as an OpenAI, Claude or Gemini model ID from openrouter.ai/models.",
+      note: "One key reaches models from OpenAI, Anthropic, Google and others. Pay as you go; some models are free.",
+      call: callOpenRouter
+    }
+  };
+  const ORDER = ["gemini", "anthropic", "openai", "openrouter"];
+
+  function getProvider() {
+    const p = get(PROVIDER_KEY);
+    return PROVIDERS[p] ? p : "gemini";
+  }
+  function getKey(id = getProvider()) { return get(keyStorage(id)); }
+  function getModel(id = getProvider()) { return get(modelStorage(id)); }
+  function save({ provider, key, model }) {
+    if (!PROVIDERS[provider]) return;
+    set(PROVIDER_KEY, provider);
+    set(keyStorage(provider), cleanKey(key));
+    set(modelStorage(provider), String(model || "").trim());
+  }
+
+  async function callJson(prompt, { provider = getProvider(), key, model } = {}) {
+    const p = PROVIDERS[provider] || PROVIDERS.gemini;
+    const k = cleanKey(key !== undefined ? key : getKey(p.id));
+    if (!k) return null;
+    const m = model !== undefined ? String(model || "").trim() : getModel(p.id);
+    return p.call(k, prompt, m);
+  }
+
+  // Small round trip to check a key (and that the browser can reach the provider).
+  async function testKey(provider, key, model) {
+    const res = await callJson('Return {"ok": true} as JSON.', { provider, key, model });
+    if (!res) throw new Error("Enter a key first.");
+    return res.modelUsed;
+  }
+
+  const isStorageKey = (k) => k === PROVIDER_KEY || /^iai_ai_(key|model)_|^iai_gemini_api_key$/.test(k || "");
+
+  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey };
+})(window);

@@ -62,9 +62,10 @@
     const [targetCourseTitle, setTargetCourseTitle] = useState(saved?.targetCourseTitle || initialPreset.nextCourse.title);
     const [targetCourseDesc, setTargetCourseDesc] = useState(saved?.targetCourseDesc || initialPreset.nextCourse.description);
 
-    const [apiKey, setApiKey] = useState(() => {
-      try { return localStorage.getItem("iai_gemini_api_key") || ""; } catch (e) { return ""; }
-    });
+    const AI = global.AiProviders;
+    const [aiProvider, setAiProvider] = useState(() => AI.getProvider());
+    const [aiModel, setAiModel] = useState(() => AI.getModel());
+    const [apiKey, setApiKey] = useState(() => AI.getKey());
     const [lastSavedTime, setLastSavedTime] = useState(() => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
     const [statusBanner, setStatusBanner] = useState("");
     const [isGenerating, setIsGenerating] = useState(false);
@@ -124,64 +125,30 @@
             if (p.generatedAssessment) setGeneratedAssessment(p.generatedAssessment);
           } catch (e) {}
         }
-        if (ev.key === "iai_gemini_api_key") {
-          setApiKey(ev.newValue || "");
+        if (AI.isStorageKey(ev.key)) {
+          setAiProvider(AI.getProvider());
+          setApiKey(AI.getKey());
+          setAiModel(AI.getModel());
         }
       };
       window.addEventListener("storage", onStorage);
       return () => window.removeEventListener("storage", onStorage);
     }, [viewportWidth]);
 
-    const callGeminiJson = useCallback(async (prompt, overrideKey) => {
-      const rawKey = overrideKey !== undefined ? overrideKey : apiKey;
-      const cleanKey = (rawKey || "").replace(/[^A-Za-z0-9_.\-]/g, "");
-      if (!cleanKey) return null;
+    // Every AI feature goes through here, whichever provider the user picked.
+    const callAiJson = useCallback(
+      (prompt, overrideKey) => AI.callJson(prompt, { provider: aiProvider, key: overrideKey !== undefined ? overrideKey : apiKey, model: aiModel }),
+      [aiProvider, apiKey, aiModel]
+    );
+    const callGeminiJson = callAiJson; // older name, kept for existing call sites
 
-      let discoveredModels = [];
-      try {
-        const listRes = await fetch(E.GEMINI_BASE_URL, { headers: { "x-goog-api-key": cleanKey } });
-        if (listRes.ok) {
-          const listData = await listRes.json();
-          discoveredModels = (listData.models || [])
-            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent") && /gemini/i.test(m.name) && !/embedding|imagen|veo|tts|audio|robotics|2\.0|2\.5/i.test(m.name))
-            .map((m) => m.name.replace(/^models\//, ""));
-        }
-      } catch (e) {}
-
-      const modelsToTry = Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...discoveredModels.filter((n) => /3\./i.test(n)), ...discoveredModels])).slice(0, 6);
-      const errors = [];
-
-      for (const model of modelsToTry) {
-        const url = E.GEMINI_BASE_URL + "/" + encodeURIComponent(model) + ":generateContent";
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!rawText) throw new Error(model + ": Empty response payload");
-            return { data: JSON.parse(rawText), modelUsed: model };
-          }
-          if (res.status === 503 && attempt === 0) {
-            await new Promise((r) => setTimeout(r, 900));
-            continue;
-          }
-          const rawErr = await res.text();
-          let msg = "HTTP " + res.status;
-          try {
-            const parsedErr = JSON.parse(rawErr);
-            if (parsedErr?.error?.message) msg += " (" + parsedErr.error.message + ")";
-          } catch (e) {}
-          errors.push(model + ": " + msg);
-          if (res.status === 400 || res.status === 403) return Promise.reject(new Error(errors.join(" | ")));
-          break;
-        }
-      }
-      throw new Error(errors.join(" | "));
-    }, [apiKey]);
+    const saveApiConfig = useCallback((provider, key, model) => {
+      AI.save({ provider, key, model });
+      setAiProvider(AI.getProvider());
+      setApiKey(AI.getKey());
+      setAiModel(AI.getModel());
+    }, []);
+    const aiProviderLabel = (AI.PROVIDERS[aiProvider] || AI.PROVIDERS.gemini).short;
 
     const syncDownstreamStages = useCallback((nextCode, nextTitle, nextGraph, nextOerSources, explicitNextCourse = null, modCountOverride = desiredModuleCount, modalityOverride = courseModality, auditMapOverride = aiAuditMap) => {
       const freshPlan = E.buildModularCoursePlan({ code: nextCode, title: nextTitle }, nextGraph, nextOerSources, modCountOverride, modalityOverride, auditMapOverride);
@@ -249,7 +216,7 @@
             setGraph(laidOut);
             setSelectedNodeId(laidOut.nodes[0]?.id || "");
             syncDownstreamStages(courseCode, courseTitle, laidOut, activeOerForNewCourse, null, desiredModuleCount, courseModality, {});
-            setStatusBanner("Generated knowledge graph via Gemini AI (" + result.modelUsed + ") and synced all stages.");
+            setStatusBanner("Generated knowledge graph via " + aiProviderLabel + " (" + result.modelUsed + ") and synced all stages.");
             setIsGenerating(false);
             return;
           }
@@ -303,7 +270,8 @@
       targetCourseCode, setTargetCourseCode, targetCourseTitle, setTargetCourseTitle,
       targetCourseDesc, setTargetCourseDesc,
       apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner,
-      isGenerating, callGeminiJson, syncDownstreamStages,
+      isGenerating, callGeminiJson, callAiJson, syncDownstreamStages,
+      aiProvider, aiModel, aiProviderLabel, saveApiConfig,
       handleSelectPreset, handleGenerateGraph,
       nodeOerAuditMap, coverageSummary, iaiCoreCount, subconceptCount
     };
