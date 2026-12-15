@@ -51,9 +51,43 @@
 
   // ---- Gemini ----
   const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-  async function callGemini(key, prompt, model) {
-    let discovered = [];
-    if (!model) {
+  const geminiModelCache = new Map(); // key -> discovered model names (one lookup per session)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // How long the provider asks us to wait after "too many requests" (Gemini puts it in the error details).
+  function retryDelaySec(res, body) {
+    const header = parseFloat(res.headers && res.headers.get && res.headers.get("retry-after"));
+    if (header > 0) return header;
+    try {
+      const det = (JSON.parse(body).error || {}).details || [];
+      const info = det.find((d) => /RetryInfo/.test(d["@type"] || ""));
+      const sec = info && parseFloat(String(info.retryDelay || "").replace("s", ""));
+      if (sec > 0) return sec;
+    } catch (e) {}
+    return 0;
+  }
+  function errorFromBody(prefix, status, body) {
+    let msg = "HTTP " + status;
+    try {
+      const j = JSON.parse(body);
+      const m = j?.error?.message || j?.message || (typeof j?.error === "string" ? j.error : "");
+      if (m) msg += " (" + m.split("\n")[0].slice(0, 240) + ")";
+    } catch (e) {}
+    const err = new Error(prefix + msg);
+    err.status = status;
+    if (status === 429) err.rateLimited = true;
+    return err;
+  }
+  function truncatedError(where) {
+    const err = new Error(where + ": the reply was cut off before it finished (too long).");
+    err.truncated = true;
+    return err;
+  }
+
+  async function callGemini(key, prompt, model, opts = {}) {
+    let discovered = geminiModelCache.get(key);
+    if (!model && !discovered) {
+      discovered = [];
       try {
         const r = await reach("Google Gemini", GEMINI_BASE, { headers: { "x-goog-api-key": key } });
         if (r.ok) {
@@ -61,33 +95,47 @@
           discovered = (d.models || [])
             .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent") && /gemini/i.test(m.name) && !/embedding|imagen|veo|tts|audio|robotics|live|image|2\.0|2\.5/i.test(m.name))
             .map((m) => m.name.replace(/^models\//, ""));
+          geminiModelCache.set(key, discovered);
         }
       } catch (e) { if (e.blocked) throw e; }
     }
     const candidates = model
       ? [model]
-      : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...discovered.filter((n) => /flash/i.test(n)), ...discovered])).slice(0, 6);
+      : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...(discovered || []).filter((n) => /flash/i.test(n)), ...(discovered || [])])).slice(0, 4);
     const errors = [];
+    let lastErr = null;
     for (const m of candidates) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         const res = await reach("Google Gemini", GEMINI_BASE + "/" + encodeURIComponent(m) + ":generateContent", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } })
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32768 } })
         });
         if (res.ok) {
           const d = await res.json();
-          const text = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!text) throw new Error(m + ": empty response");
-          return { data: parseJsonReply(text), modelUsed: m };
+          const cand = d?.candidates?.[0];
+          const text = (cand?.content?.parts || []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+          if (cand && cand.finishReason === "MAX_TOKENS") throw truncatedError(m);
+          if (!text) throw new Error(m + ": empty response" + (cand && cand.finishReason ? " (" + cand.finishReason + ")" : ""));
+          try { return { data: parseJsonReply(text), modelUsed: m }; }
+          catch (e) { throw new Error(m + ": the reply wasn't valid JSON."); }
         }
-        if (res.status === 503 && attempt === 0) { await new Promise((r) => setTimeout(r, 900)); continue; }
-        errors.push(m + ": " + (await errorText(res)));
-        if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(errors.join(" | "));
+        const body = await res.text().catch(() => "");
+        lastErr = errorFromBody(m + ": ", res.status, body);
+        if (res.status === 400 || res.status === 401 || res.status === 403) throw lastErr;
+        if ((res.status === 429 || res.status === 503) && attempt < 2) {
+          const wait = Math.min(60, retryDelaySec(res, body) || (res.status === 503 ? 2 : 8 * (attempt + 1)));
+          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: res.status === 429 ? "rate limit" : "busy", model: m });
+          await sleep(wait * 1000);
+          continue;
+        }
+        errors.push(lastErr.message);
         break;
       }
     }
-    throw new Error(errors.join(" | ") || "No Gemini model answered.");
+    const err = new Error(errors.join(" | ") || "No Gemini model answered.");
+    if (lastErr && lastErr.rateLimited) err.rateLimited = true;
+    throw err;
   }
 
   // ---- Claude (Anthropic). Browser calls need the direct-access header. ----
@@ -109,18 +157,29 @@
     } catch (e) { if (e.blocked || /^Claude:/.test(e.message)) throw e; }
     return "";
   }
-  async function callAnthropic(key, prompt, model) {
+  async function callAnthropic(key, prompt, model, opts = {}) {
     const chosen = model || (await pickAnthropicModel(key));
     const candidates = Array.from(new Set([chosen, "claude-sonnet-5-5", "claude-haiku-5-5"].filter(Boolean)));
     const errors = [];
     for (const m of candidates) {
-      const res = await reach("Claude", ANTHROPIC + "/messages", {
-        method: "POST",
-        headers: anthropicHeaders(key),
-        body: JSON.stringify({ model: m, max_tokens: 8000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
-      });
+      let res;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await reach("Claude", ANTHROPIC + "/messages", {
+          method: "POST",
+          headers: anthropicHeaders(key),
+          body: JSON.stringify({ model: m, max_tokens: 16000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
+        });
+        if ((res.status === 429 || res.status === 529) && attempt < 2) {
+          const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
+          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model: m });
+          await sleep(wait * 1000);
+          continue;
+        }
+        break;
+      }
       if (res.ok) {
         const d = await res.json();
+        if (d.stop_reason === "max_tokens") throw truncatedError(m);
         const text = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
         if (!text) throw new Error(m + ": empty response");
         return { data: parseJsonReply(text), modelUsed: m };
@@ -132,8 +191,10 @@
   }
 
   // ---- OpenAI-compatible chat (OpenAI, OpenRouter) ----
-  async function callChat({ label, base, key, prompt, model, extraHeaders = {}, jsonMode = true }) {
-    const res = await reach(label, base + "/chat/completions", {
+  async function callChat({ label, base, key, prompt, model, extraHeaders = {}, jsonMode = true, opts = {} }) {
+    let res;
+    for (let attempt = 0; attempt < 3; attempt++) {
+    res = await reach(label, base + "/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + key, ...extraHeaders },
       body: JSON.stringify({
@@ -142,8 +203,17 @@
         ...(jsonMode ? { response_format: { type: "json_object" } } : {})
       })
     });
-    if (!res.ok) throw new Error(model + ": " + (await errorText(res)));
+      if (res.status === 429 && attempt < 2) {
+        const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
+        if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model });
+        await sleep(wait * 1000);
+        continue;
+      }
+      break;
+    }
+    if (!res.ok) throw errorFromBody(model + ": ", res.status, await res.text().catch(() => ""));
     const d = await res.json();
+    if (d?.choices?.[0]?.finish_reason === "length") throw truncatedError(model);
     const text = d?.choices?.[0]?.message?.content;
     if (!text) throw new Error(model + ": empty response");
     return { data: parseJsonReply(text), modelUsed: d.model || model };
@@ -160,13 +230,14 @@
     if (!pick) throw new Error("OpenAI: no chat model found for this key. Enter a model name in the settings.");
     return pick.id;
   }
-  async function callOpenAi(key, prompt, model) {
-    return callChat({ label: "OpenAI", base: OPENAI, key, prompt, model: model || (await pickOpenAiModel(key)) });
+  async function callOpenAi(key, prompt, model, opts = {}) {
+    return callChat({ label: "OpenAI", base: OPENAI, key, prompt, model: model || (await pickOpenAiModel(key)), opts });
   }
 
   const OPENROUTER = "https://openrouter.ai/api/v1";
-  async function callOpenRouter(key, prompt, model) {
+  async function callOpenRouter(key, prompt, model, opts = {}) {
     return callChat({
+      opts,
       label: "OpenRouter",
       base: OPENROUTER,
       key,
@@ -234,12 +305,12 @@
     set(modelStorage(provider), String(model || "").trim());
   }
 
-  async function callJson(prompt, { provider = getProvider(), key, model } = {}) {
+  async function callJson(prompt, { provider = getProvider(), key, model, onRetry } = {}) {
     const p = PROVIDERS[provider] || PROVIDERS.gemini;
     const k = cleanKey(key !== undefined ? key : getKey(p.id));
     if (!k) return null;
     const m = model !== undefined ? String(model || "").trim() : getModel(p.id);
-    return p.call(k, prompt, m);
+    return p.call(k, prompt, m, { onRetry });
   }
 
   // Small round trip to check a key (and that the browser can reach the provider).

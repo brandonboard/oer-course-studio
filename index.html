@@ -11,16 +11,16 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-24"></script>
-  <script src="assets/ai-providers.js?v=2026-12-24"></script>
-  <script src="assets/studio-store.js?v=2026-12-24"></script>
-  <script src="assets/studio-shell.js?v=2026-12-24"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-24"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-24"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-24"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-24"></script>
-  <script src="assets/slide-design.js?v=2026-12-24"></script>
-  <script src="assets/course-extras.js?v=2026-12-24"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-25"></script>
+  <script src="assets/ai-providers.js?v=2026-12-25"></script>
+  <script src="assets/studio-store.js?v=2026-12-25"></script>
+  <script src="assets/studio-shell.js?v=2026-12-25"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-25"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-25"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-25"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-25"></script>
+  <script src="assets/slide-design.js?v=2026-12-25"></script>
+  <script src="assets/course-extras.js?v=2026-12-25"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -337,6 +337,18 @@
       const m = part === 0 ? first : later[part - 1] || first;
       const src = m && (sources || []).find((x) => x.id === m.sourceId);
       return src && m.sectionLabel ? (src.title || "OER Resource") + " — " + m.sectionLabel : null;
+    }
+
+    // The reading for an outcome: the AI review's best match when one exists, else the keyword check's.
+    function suggestedReadingForConcept(audit, sources, part = 0) {
+      const r = audit && audit.aiReview;
+      if (r && r.bestSourceId) {
+        const best = (r.perSource || []).find((x) => x.sourceId === r.bestSourceId);
+        const src = (sources || []).find((x) => x.id === r.bestSourceId);
+        const sec = best && (best.sections[part] || best.sections[0]);
+        if (src && sec) return (src.title || "OER Resource") + " — " + sec.label;
+      }
+      return readingForConcept(audit, sources, part);
     }
 
     // App-written activity text; kept in auto* fields so it can be regenerated when
@@ -2097,25 +2109,35 @@
         return { words, equations };
       };
 
-      const handleGenerateModuleAssessment = async (mod, planArg = null) => {
-        if (!mod) return;
+      // opts.batch: { report(step) } when building several modules: no confirmation, no overlay of
+      // its own, and state updates that don't overwrite each other.
+      const handleGenerateModuleAssessment = async (mod, planArg = null, opts = {}) => {
+        if (!mod) return null;
+        const batch = opts.batch || null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
-        if (existing && ((existing.quiz || []).length || existing.generatedAt)) {
+        const progress = (title, step, from, to, expect) => {
+          if (batch) return batch.report(step);
+          if (studio.apiKey && expect) return aiWait(title, step, from, to, expect);
+          return setAiProgress({ title, step, percent: from });
+        };
+        if (!batch && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
-          if (!ok) return;
+          if (!ok) return null;
         }
-        handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: plan });
+        updateModuleFn(mod.moduleNumber, { assessmentPlan: plan });
 
         const { mappedNodes, verifiedReading } = getModuleOerCoverageStatus(mod);
         const mappedNode = mappedNodes[0] || studio.graph.nodes[0] || { id: "mod_" + mod.moduleNumber, label: mod.title, description: mod.title, bloom: "Apply" };
         const counts = questionCountsForPlan(plan);
         const wanted = counts.multiple_choice + counts.true_false + counts.short_answer;
 
-        setGeneratingModNum(mod.moduleNumber);
-        setOpenAssessModNum(mod.moduleNumber);
+        if (!batch) {
+          setGeneratingModNum(mod.moduleNumber);
+          setOpenAssessModNum(mod.moduleNumber);
+        }
         const wantMaterials = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
-        setAiProgress({ title: "Building Module " + mod.moduleNumber + " assessments", step: "Reading the module's book sections…", percent: 10 });
+        progress("Building Module " + mod.moduleNumber + " assessments", "Reading the module's book sections…", 10);
 
         try {
           const sections = await moduleSections(mod);
@@ -2150,7 +2172,7 @@
           let built = null;
           let note = "";
           if (studio.apiKey) {
-            aiWait("Building Module " + mod.moduleNumber + " assessments", "Writing the assessments from your plan…", 20, wantMaterials.length ? 55 : 92, 25);
+            progress("Building Module " + mod.moduleNumber + " assessments", "Writing the assessments…", 20, wantMaterials.length ? 55 : 92, 25);
             try {
               const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
               const prompt =
@@ -2237,11 +2259,15 @@
             include: { ...plan.include },
             virtualLab: { ...(base.virtualLab || {}), ...(existing?.virtualLab || {}), enabled: plan.include.lab },
             planNote: note,
+            // The readings these were built from, to flag them if the module's reading changes later.
+            readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
           };
-          setModuleAssessments({ ...moduleAssessments, [mod.moduleNumber]: built });
-          studio.setGeneratedAssessment(built);
-          setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
+          setModuleAssessments((prev) => ({ ...prev, [mod.moduleNumber]: built }));
+          if (!batch) {
+            studio.setGeneratedAssessment(built);
+            setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
+          }
 
           // Course materials chosen in the plan, generated one after another.
           const made = [];
@@ -2252,23 +2278,26 @@
             const lo = 55 + Math.round((40 * k) / wantMaterials.length);
             const hi = 55 + Math.round((40 * (k + 1)) / wantMaterials.length);
             const label = CEx.typeInfo(kind).label.toLowerCase();
-            if (studio.apiKey) aiWait("Building Module " + mod.moduleNumber + " assessments & materials", "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", lo, hi - 1, kind === "slides" ? 35 : 20);
-            else setAiProgress({ title: "Building Module " + mod.moduleNumber + " materials", step: "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", percent: lo });
+            progress("Building Module " + mod.moduleNumber + " assessments & materials", "Material " + (k + 1) + " of " + wantMaterials.length + ": " + label + "…", lo, hi - 1, kind === "slides" ? 35 : 20);
             const { items, note } = await buildMaterialItems(mod, kind, sections, getModuleOerCoverageStatus(mod).mappedNodes);
             if (items.length) made.push(...items); else skipped.push(label + (note ? " (" + note.replace(/\.$/, "") + ")" : ""));
           }
-          handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: plan, ...(made.length ? { materials: mergeMaterials(mod.materials, made) } : {}) });
-          if (skipped.length) setMaterialNotice({ modNum: mod.moduleNumber, text: "Not built: " + skipped.join("; ") + "." });
+          updateModuleFn(mod.moduleNumber, (m) => ({ assessmentPlan: plan, ...(made.length ? { materials: mergeMaterials(m.materials, made) } : {}) }));
+          if (skipped.length && !batch) setMaterialNotice({ modNum: mod.moduleNumber, text: "Not built: " + skipped.join("; ") + "." });
+          if (batch) return { built, made, skipped };
           studio.setStatusBanner(
             "Built Module " + mod.moduleNumber + " assessments" +
             (made.length ? " and " + Array.from(new Set(made.map((i) => CEx.typeInfo(i.type).label.toLowerCase()))).join(", ") : "") +
             " from your plan." + (skipped.length ? " Some materials couldn't be built; see the materials panel." : "")
           );
           await completeProgress("Done: Module " + mod.moduleNumber + " is built.");
+          return { built, made, skipped };
         } finally {
-          setGeneratingModNum(null);
-          setAiProgress(null);
-          setPlanOpenModNum(null);
+          if (!batch) {
+            setGeneratingModNum(null);
+            setAiProgress(null);
+            setPlanOpenModNum(null);
+          }
         }
       };
 
@@ -2678,6 +2707,14 @@
         studio.setStatusBanner(modules.length + " modules over " + w + " weeks. Week labels updated (any you typed yourself were kept).");
       };
 
+      // Update-safe module change (reads the latest plan), for async work that touches several modules.
+      const updateModuleFn = (modNum, patch) =>
+        studio.setGeneratedModulePlan((prev) =>
+          prev && Array.isArray(prev.modules)
+            ? { ...prev, modules: prev.modules.map((m) => (m.moduleNumber === modNum ? { ...m, ...(typeof patch === "function" ? patch(m) : patch) } : m)) }
+            : prev
+        );
+
       const handleUpdateSingleModule = (modNum, patch) => {
         if (!studio.generatedModulePlan?.modules) return;
         const nextModules = studio.generatedModulePlan.modules.map((m) =>
@@ -3071,30 +3108,177 @@
         /— Core Section$/.test(r) || r.includes("Full OER Textbook / Resource") ||
         sources.some((src) => getChaptersList(src).some((ch) => r === (src.title || "") + " — " + ch));
 
+      // Suggested readings for each module from the latest check (the AI review's best match when
+      // there is one). Readings only change when faculty apply them; the one exception is filling a
+      // module that has no real reading yet and no assessments (nothing to overwrite).
+      const recommendedReadings = (mod, sources, audit) => Array.from(new Set((mod.conceptIds || [])
+        .map((cid) => suggestedReadingForConcept(audit[cid], sources, mod.partOf ? mod.partOf.part - 1 : 0))
+        .filter(Boolean)));
+      const readingProposals = useMemo(() => {
+        const audit = studio.aiAuditMap || {};
+        const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
+        const live = (r) => titles.some((t) => String(r || "").startsWith(t));
+        return modules.map((mod) => {
+          const before = (mod.oerReadings || []).filter((r) => !isGenericReading(r));
+          const after = recommendedReadings(mod, safeOerSources, audit);
+          if (!after.length) return null;
+          const same = before.length === after.length && before.every((r) => after.includes(r));
+          if (same) return null;
+          const key = after.join("|");
+          if (mod.readingSuggestionDismissed === key) return null;
+          return {
+            moduleNumber: mod.moduleNumber,
+            title: OerRemixCore.stripModulePrefix(mod.title),
+            before,
+            after,
+            key,
+            removedSource: before.some((r) => !live(r)),
+            fromAi: (mod.conceptIds || []).some((cid) => audit[cid]?.aiReview?.bestSourceId),
+            hasAssessments: Boolean(moduleAssessments[mod.moduleNumber] && (moduleAssessments[mod.moduleNumber].generatedAt || (moduleAssessments[mod.moduleNumber].quiz || []).length))
+          };
+        }).filter(Boolean);
+      }, [modules, studio.aiAuditMap, safeOerSources, moduleAssessments]);
+
+      // Fills only modules with no real reading yet and no assessments built.
       const syncModuleReadings = (nextSources, nextAudit) => {
-        const sourceTitles = nextSources.map((s) => String(s.title || "")).filter(Boolean);
-        const fromLiveSource = (r) => sourceTitles.some((t) => String(r || "").startsWith(t));
-        const isGeneric = (r) => isGenericReading(r, safeOerSources.concat(nextSources));
-        // Uncovered outcomes get no reading: they stay flagged rather than get an unrelated chapter.
-        const readingsFor = (mod) => Array.from(new Set((mod.conceptIds || [])
-          .map((cid) => readingForConcept(nextAudit[cid], nextSources, mod.partOf ? mod.partOf.part - 1 : 0))
-          .filter(Boolean)));
         const nextModules = modules.map((mod) => {
-          const before = mod.oerReadings || [];
-          let kept = before.filter((r) => fromLiveSource(r) && !isGeneric(r));
-          if (!kept.length) kept = readingsFor(mod);
-          const removed = before.filter((r) => !kept.includes(r));
-          let activeLearning = mod.activeLearning || "";
-          removed.forEach((r) => {
-            const oldGuard = " (strictly scoped to concepts introduced in " + r + ")";
-            const newGuard = kept[0] ? " (strictly scoped to concepts introduced in " + kept[0] + ")" : "";
-            activeLearning = activeLearning.split(oldGuard).join(newGuard);
-          });
+          const real = (mod.oerReadings || []).filter((r) => !isGenericReading(r, safeOerSources.concat(nextSources)));
+          const built = moduleAssessments[mod.moduleNumber];
+          if (real.length || built) return mod;
+          const fill = recommendedReadings(mod, nextSources, nextAudit);
           const pending = nextSources.length > 0 && (mod.conceptIds || []).some((cid) => nextAudit[cid]?.version !== 2);
-          return { ...mod, oerReadings: kept, activeLearning, readingsPending: pending };
+          return fill.length ? { ...mod, oerReadings: fill, readingsPending: pending } : { ...mod, readingsPending: pending };
         });
         if (JSON.stringify(nextModules) === JSON.stringify(modules)) return;
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
+      };
+
+      // Applies suggested readings to the chosen modules; optionally rebuilds their assessments.
+      const [readingDialog, setReadingDialog] = useState(null); // { nums }
+      const [buildAllDialog, setBuildAllDialog] = useState(null); // { plan, fromMod, skipBuilt }
+      const startBuildAll = async () => {
+        const { plan, fromMod, skipBuilt } = buildAllDialog;
+        setBuildAllDialog(null);
+        const { notes, readingPagesOverride, ...shared } = normalizePlan(plan);
+        const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
+        const nextModules = modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m));
+        commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
+        setPlanOpenModNum(null);
+        const isBuilt = (m) => Boolean(moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length));
+        const items = nextModules.filter((m) => targets.some((t) => t.moduleNumber === m.moduleNumber) && !(skipBuilt && isBuilt(m))).map((m) => ({ mod: m, plan: m.assessmentPlan }));
+        if (!items.length) { studio.setStatusBanner("Every module already has assessments; nothing to build."); return; }
+        const results = await runModuleBatch(items, "Building " + items.length + " module" + (items.length === 1 ? "" : "s") + " from Module " + fromMod + "'s plan");
+        const ok = results.filter((r) => r.ok).length;
+        studio.setStatusBanner("Built assessments for " + ok + " of " + items.length + " modules" + (ok < items.length ? "; the rest failed, so build them one at a time." : "."));
+      };
+      const [selectedProposals, setSelectedProposals] = useState(null); // Set of module numbers, null = all
+      const applyReadingProposals = async (nums, rebuild) => {
+        setReadingDialog(null);
+        const chosen = readingProposals.filter((p) => nums.includes(p.moduleNumber));
+        if (!chosen.length) return;
+        const byNum = new Map(chosen.map((p) => [p.moduleNumber, p]));
+        const nextModules = modules.map((m) => {
+          const p = byNum.get(m.moduleNumber);
+          if (!p) return m;
+          const fresh = moduleActivityText(studio.courseModality, (m.conceptIds || []).map((cid) => (studio.graph.nodes || []).find((n) => n.id === cid)).filter(Boolean), p.after[0]);
+          return {
+            ...m,
+            oerReadings: p.after,
+            readingsPending: false,
+            readingSuggestionDismissed: undefined,
+            ...(m.activeLearning === m.autoActivity ? { activeLearning: fresh.activeLearning, autoActivity: fresh.autoActivity } : {}),
+            ...(m.formativeCheck === m.autoCheck ? { formativeCheck: fresh.formativeCheck, autoCheck: fresh.autoCheck } : {})
+          };
+        });
+        commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
+        setSelectedProposals(null);
+        const toRebuild = rebuild ? nextModules.filter((m) => byNum.has(m.moduleNumber) && byNum.get(m.moduleNumber).hasAssessments && (m.assessmentMode || "build") === "build") : [];
+        if (toRebuild.length) {
+          await runModuleBatch(toRebuild.map((m) => ({ mod: m, plan: m.assessmentPlan })), "Rebuilding assessments for the new readings");
+        }
+        studio.setStatusBanner("Updated readings for " + chosen.length + " module" + (chosen.length === 1 ? "" : "s") + (toRebuild.length ? " and rebuilt " + toRebuild.length + " module" + (toRebuild.length === 1 ? "" : "s") + "' assessments." : "."));
+      };
+      const requestApplyReadings = (nums) => {
+        const withAssess = readingProposals.filter((p) => nums.includes(p.moduleNumber) && p.hasAssessments);
+        if (withAssess.length) setReadingDialog({ nums, withAssess: withAssess.map((p) => p.moduleNumber) });
+        else applyReadingProposals(nums, false);
+      };
+      const dismissReadingProposals = (nums) => {
+        const byNum = new Map(readingProposals.filter((p) => nums.includes(p.moduleNumber)).map((p) => [p.moduleNumber, p.key]));
+        commitPlan({ ...(studio.generatedModulePlan || {}), modules: modules.map((m) => (byNum.has(m.moduleNumber) ? { ...m, readingSuggestionDismissed: byNum.get(m.moduleNumber) } : m)) });
+        setSelectedProposals(null);
+      };
+
+      const renderReadingProposals = (compact = false) => {
+        if (!readingProposals.length) return null;
+        const sel = selectedProposals || new Set(readingProposals.map((p) => p.moduleNumber));
+        const toggle = (n) => { const next = new Set(sel); next.has(n) ? next.delete(n) : next.add(n); setSelectedProposals(next); };
+        const nums = readingProposals.map((p) => p.moduleNumber).filter((n) => sel.has(n));
+        if (compact) {
+          return (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs flex items-center justify-between gap-3 flex-wrap" data-reading-proposals-notice>
+              <span><strong>{readingProposals.length} module{readingProposals.length === 1 ? " has" : "s have"} suggested reading changes</strong> from the latest coverage check. Nothing changes until you apply them.</span>
+              <button type="button" onClick={() => setActiveTab("oer")} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">Review suggestions →</button>
+            </div>
+          );
+        }
+        return (
+          <div className="bg-white border-2 border-amber-300 rounded-xl p-4 shadow-sm space-y-3 text-xs" data-reading-proposals>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Suggested reading changes ({readingProposals.length})</h3>
+              <p className="text-[11px] text-slate-600">Based on the latest {readingProposals.some((p) => p.fromAi) ? "AI review (and keyword check where the AI didn't pick a match)" : "keyword check"}. Module readings only change when you apply them.</p>
+            </div>
+            <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+              {readingProposals.map((p) => (
+                <li key={p.moduleNumber} className="p-2.5 flex items-start gap-2.5" data-reading-proposal={p.moduleNumber}>
+                  <input type="checkbox" aria-label={"Apply to Module " + p.moduleNumber} checked={sel.has(p.moduleNumber)} onChange={() => toggle(p.moduleNumber)} className="mt-1" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-bold text-slate-900">
+                      Module {p.moduleNumber}: {p.title}
+                      {p.hasAssessments && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Assessments built</span>}
+                      {p.removedSource && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Current source removed</span>}
+                    </div>
+                    <div className="text-slate-600"><span className="font-semibold">Now:</span> {p.before.length ? p.before.join("; ") : <em>no reading</em>}</div>
+                    <div className="text-emerald-800"><span className="font-semibold">Suggested:</span> {p.after.join("; ")}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-end gap-2 flex-wrap">
+              <button type="button" disabled={!nums.length} onClick={() => dismissReadingProposals(nums)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-40">Keep current readings</button>
+              <button type="button" disabled={!nums.length} data-apply-readings onClick={() => requestApplyReadings(nums)} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-40">Apply to {nums.length} module{nums.length === 1 ? "" : "s"}</button>
+            </div>
+          </div>
+        );
+      };
+
+      // Builds several modules' assessments (and planned materials), two at a time, with a checklist.
+      const runModuleBatch = async (items, title) => {
+        const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: studio.apiKey ? "Two modules at a time. Each usually takes 20–60 s, more with materials." : "Building from the book's section data." });
+        const setTask = (id, patch) => { const k = tasks.findIndex((t) => t.id === id); if (k >= 0) tasks[k] = { ...tasks[k], ...patch }; render(); };
+        render();
+        const results = [];
+        const one = async ({ mod, plan }) => {
+          const id = "m" + mod.moduleNumber;
+          setTask(id, { status: "running", since: Date.now(), expect: studio.apiKey ? 40 : 3 });
+          try {
+            const r = await handleGenerateModuleAssessment(mod, plan, { batch: { report: (step) => setTask(id, { note: step }) } });
+            setTask(id, { status: "done", note: r && r.skipped && r.skipped.length ? "Some materials couldn't be built" : "" });
+            results.push({ mod, ok: true, r });
+          } catch (err) {
+            setTask(id, { status: "failed", note: err?.message || "failed" });
+            results.push({ mod, ok: false, error: err?.message });
+          }
+        };
+        try {
+          for (let i = 0; i < items.length; i += 2) await Promise.all(items.slice(i, i + 2).map(one));
+          const failed = results.filter((r) => !r.ok).length;
+          await completeProgress(failed ? "Done, but " + failed + " module" + (failed === 1 ? "" : "s") + " failed; see the list." : "All " + items.length + " modules built.");
+        } finally {
+          setAiProgress(null);
+        }
+        return results;
       };
 
       // Check coverage automatically when outcomes haven't been checked against the
@@ -3151,7 +3335,7 @@
           studio.setAiAuditMap(nextAudit);
           if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
           else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome.");
+          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome. Any reading changes are suggestions; apply them on the OER Library tab.");
         } finally {
           setIsAuditingOer(false);
         }
@@ -3233,7 +3417,7 @@
             : {};
           studio.setAiAuditMap(nextAudit);
           syncModuleReadings(nextSources, nextAudit);
-          studio.setStatusBanner("Removed " + (removed?.title || "OER source") + " and updated module readings.");
+          studio.setStatusBanner("Removed " + (removed?.title || "OER source") + ". Modules that used it are listed under Suggested reading changes; nothing changes until you apply.");
         } finally {
           setIsAuditingOer(false);
         }
@@ -3264,81 +3448,130 @@
       // Sends the outcomes and each book's table of contents (titles, objectives, headings, key
       // terms); never book text.
       const [isAiReviewing, setIsAiReviewing] = useState(false);
+      const [expandedOutcomes, setExpandedOutcomes] = useState(() => new Set());
+      const [coverageFilter, setCoverageFilter] = useState("all");
       const [aiReviewSummary, setAiReviewSummary] = useState(null); // shown on the OER Library tab only
       const COVERAGE_RANK = { covered: 2, partial: 1, not_covered: 0 };
-      const handleAiCoverageReview = async () => {
+      // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
+      const handleAiCoverageReview = async (onlySourceIds = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
         const outs = studio.graph.nodes;
-        const sources = safeOerSources;
+        const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
+        if (!sources.length) return;
         const title = "AI coverage review";
         const tasks = [
           ...sources.map((src) => ({ id: src.id, label: "Evaluating “" + (src.title || "resource") + "”", status: "pending" })),
           { id: "compare", label: "Comparing resources and choosing the best match", status: "pending" }
         ];
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: "Each resource is reviewed separately, two at a time. Replies usually take 15–45 s each." });
         const setTask = (id, patch) => {
           const k = tasks.findIndex((t) => t.id === id);
           if (k >= 0) tasks[k] = { ...tasks[k], ...patch };
-          setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: "Each resource is reviewed separately. Replies usually take 15–45 s each; they run side by side.", who: studio.aiProviderLabel || "the AI" });
+          render();
         };
         setIsAiReviewing(true);
         setAiReviewSummary(null);
-        setTask(null, {});
-        const outcomeList = outs.map((n) => n.id + ": " + n.label + (n.description ? " — " + n.description : "")).join("\n");
+        render();
+
+        const BATCH = 10;
+        const askFor = async (src, outline, batch, depth) => {
+          const prompt =
+            "You are reviewing whether one open textbook teaches a college course's learning outcomes. Judge by meaning, not shared words: " +
+            "an outcome can be taught in a section that words it differently, and a section can share words with an outcome without teaching it.\n" +
+            "Course: " + studio.courseCode + " - " + studio.courseTitle + "\n\nOUTCOMES:\n" +
+            batch.map((n) => n.id + ": " + n.label + (n.description ? " — " + n.description : "")).join("\n") +
+            "\n\nTABLE OF CONTENTS of “" + (src.title || "the resource") + "” (section labels in brackets):\n" + outline + "\n\n" +
+            "For every outcome, rate this book: coverage covered (its sections clearly teach the outcome), partial (related material, but part of the outcome or its depth is missing) or not_covered; " +
+            "depth from 0 to 5 (5 = teaches it thoroughly at the level the outcome asks for); up to 4 sections that teach it (exact labels from the brackets); " +
+            "what those sections cover (under 25 words); and what's missing (under 20 words, or empty). You see only titles, objectives, headings and key terms, so say when you're unsure.\n" +
+            'Return JSON {"outcomes":[{"id":"...","coverage":"covered|partial|not_covered","depth":0,"sections":["exact label"],"covers":"...","missing":""}]}';
+          try {
+            const res = await studio.callAiJson(prompt, null, {
+              onRetry: ({ waitSec, reason }) => setTask(src.id, { note: (reason === "rate limit" ? "Rate limit reached; " : "Busy; ") + "waiting " + waitSec + " s, then retrying" })
+            });
+            const d = res?.data;
+            const list = Array.isArray(d) ? d : Array.isArray(d?.outcomes) ? d.outcomes : Array.isArray(d?.results) ? d.results : [];
+            if (!list.length) throw new Error("the AI returned no ratings");
+            return { list, model: res.modelUsed || "" };
+          } catch (err) {
+            // A reply cut off for length: ask about half as many outcomes at a time.
+            if (err.truncated && batch.length > 1 && depth < 3) {
+              const mid = Math.ceil(batch.length / 2);
+              const a = await askFor(src, outline, batch.slice(0, mid), depth + 1);
+              const b = await askFor(src, outline, batch.slice(mid), depth + 1);
+              return { list: [...a.list, ...b.list], model: a.model || b.model };
+            }
+            throw err;
+          }
+        };
+
         const reviewOne = async (src) => {
-          setTask(src.id, { status: "running", since: Date.now(), expect: 30 });
+          setTask(src.id, { status: "running", since: Date.now(), expect: 30, note: "" });
           try {
             const { outline, sectionIndex } = await window.OerCoverage.buildReviewOutline([src]);
-            const prompt =
-              "You are reviewing whether one open textbook teaches a college course's learning outcomes. Judge by meaning, not shared words: " +
-              "an outcome can be taught in a section that words it differently, and a section can share words with an outcome without teaching it.\n" +
-              "Course: " + studio.courseCode + " - " + studio.courseTitle + "\n\nOUTCOMES:\n" + outcomeList +
-              "\n\nTABLE OF CONTENTS of “" + (src.title || "the resource") + "” (section labels in brackets):\n" + outline + "\n\n" +
-              "For every outcome, rate this book: coverage covered (its sections clearly teach the outcome), partial (related material, but part of the outcome or its depth is missing) or not_covered; " +
-              "depth from 0 to 5 (5 = teaches it thoroughly at the level the outcome asks for); the sections that teach it (exact labels from the brackets); " +
-              "what those sections cover, in one short sentence; and what's missing, if anything. You see only titles, objectives, headings and key terms, so say when you're unsure.\n" +
-              'Return JSON {"outcomes":[{"id":"...","coverage":"covered|partial|not_covered","depth":0,"sections":["exact label"],"covers":"...","missing":""}]}';
-            const res = await studio.callAiJson(prompt);
-            const list = Array.isArray(res?.data?.outcomes) ? res.data.outcomes : [];
-            if (!list.length) throw new Error("no review returned");
+            const list = [];
+            let model = "";
+            for (let i = 0; i < outs.length; i += BATCH) {
+              if (outs.length > BATCH) setTask(src.id, { note: "Outcomes " + (i + 1) + "–" + Math.min(outs.length, i + BATCH) + " of " + outs.length });
+              const r = await askFor(src, outline, outs.slice(i, i + BATCH), 0);
+              list.push(...r.list);
+              model = model || r.model;
+            }
             const byLabel = new Map(sectionIndex.map((x) => [x.label.toLowerCase(), x]));
             const rows = {};
             list.forEach((r) => {
+              const id = r.id || r.outcome_id || r.outcomeId;
+              if (!id) return;
               const coverage = COVERAGE_RANK[r.coverage] !== undefined ? r.coverage : "partial";
-              rows[r.id] = {
+              rows[id] = {
                 sourceId: src.id,
                 sourceTitle: src.title || "Resource",
                 coverage,
                 depth: Math.max(0, Math.min(5, parseInt(r.depth, 10) || (coverage === "covered" ? 3 : coverage === "partial" ? 2 : 0))),
-                sections: (Array.isArray(r.sections) ? r.sections : []).map((l) => byLabel.get(String(l).toLowerCase())).filter(Boolean).slice(0, 4).map((x) => ({ label: x.label, url: x.url })),
+                sections: (Array.isArray(r.sections) ? r.sections : []).map((l) => byLabel.get(String(l).toLowerCase().replace(/^\[|\]$/g, ""))).filter(Boolean).slice(0, 4).map((x) => ({ label: x.label, url: x.url })),
                 covers: String(r.covers || "").slice(0, 300),
                 missing: String(r.missing || "").slice(0, 300)
               };
             });
-            setTask(src.id, { status: "done" });
-            return { src, rows, model: res.modelUsed || "" };
+            setTask(src.id, { status: "done", note: "" });
+            return { src, rows, model };
           } catch (err) {
-            setTask(src.id, { status: "failed", note: err?.message || "failed" });
-            return { src, rows: null, error: err?.message || "failed" };
+            const message = err?.message || "failed";
+            setTask(src.id, { status: "failed", note: message });
+            return { src, rows: null, error: message, rateLimited: Boolean(err?.rateLimited) };
           }
         };
+
         try {
-          // At most three requests at once (free tiers limit requests per minute).
           const results = [];
-          for (let i = 0; i < sources.length; i += 3) {
-            results.push(...(await Promise.all(sources.slice(i, i + 3).map(reviewOne))));
+          for (let i = 0; i < sources.length; i += 2) {
+            results.push(...(await Promise.all(sources.slice(i, i + 2).map(reviewOne))));
+          }
+          // Resources stopped by a rate limit get one more try, one at a time.
+          for (let k = 0; k < results.length; k++) {
+            if (!results[k].rows && results[k].rateLimited) {
+              setTask(results[k].src.id, { status: "pending", note: "Trying again" });
+              results[k] = await reviewOne(results[k].src);
+            }
           }
           const ok = results.filter((r) => r.rows);
-          if (!ok.length) throw new Error(results[0]?.error || "The AI didn't return a review.");
+          const failed = results.filter((r) => !r.rows).map((r) => ({ id: r.src.id, title: r.src.title || "Resource", error: r.error }));
+          if (!ok.length) throw Object.assign(new Error("No resource could be reviewed."), { failed });
           setTask("compare", { status: "running", since: Date.now(), expect: 1 });
           const next = { ...(studio.aiAuditMap || {}) };
           const keywordVerdict = (st) => (st === "full" ? "covered" : st === "partial" ? "partial" : "not_covered");
           let agree = 0, differ = 0, reviewed = 0;
+          const redoIds = new Set(sources.map((x) => x.id));
           outs.forEach((node) => {
-            const perSource = ok.map((r) => r.rows[node.id] || { sourceId: r.src.id, sourceTitle: r.src.title || "Resource", coverage: "not_covered", depth: 0, sections: [], covers: "", missing: "" })
-              .sort((a, b) => COVERAGE_RANK[b.coverage] - COVERAGE_RANK[a.coverage] || b.depth - a.depth || b.sections.length - a.sections.length);
+            const base = next[node.id] && next[node.id].version === 2 ? next[node.id] : studio.nodeOerAuditMap[node.id];
+            // Keep earlier rows for resources not reviewed this time (a retry of failed ones).
+            const kept = onlySourceIds && base?.aiReview?.perSource ? base.aiReview.perSource.filter((x) => !redoIds.has(x.sourceId)) : [];
+            const perSource = [
+              ...kept,
+              ...ok.map((r) => r.rows[node.id] || { sourceId: r.src.id, sourceTitle: r.src.title || "Resource", coverage: "not_covered", depth: 0, sections: [], covers: "", missing: "" })
+            ].sort((a, b) => COVERAGE_RANK[b.coverage] - COVERAGE_RANK[a.coverage] || b.depth - a.depth || b.sections.length - a.sections.length);
             const best = perSource[0];
             const verdict = best ? best.coverage : "not_covered";
-            const base = next[node.id] && next[node.id].version === 2 ? next[node.id] : studio.nodeOerAuditMap[node.id];
             if (base && base.status !== "unchecked") (keywordVerdict(base.status) === verdict ? agree++ : differ++);
             reviewed++;
             next[node.id] = {
@@ -3348,7 +3581,7 @@
                 verdict,
                 bestSourceId: best && best.coverage !== "not_covered" ? best.sourceId : "",
                 perSource,
-                failedSources: results.filter((r) => !r.rows).map((r) => r.src.title || "Resource"),
+                failedSources: failed.map((f) => f.title),
                 model: ok[0].model,
                 at: new Date().toISOString()
               }
@@ -3356,14 +3589,11 @@
           });
           studio.setAiAuditMap(next);
           setTask("compare", { status: "done" });
-          setAiReviewSummary({
-            at: new Date().toISOString(), reviewed, agree, differ,
-            sources: ok.map((r) => r.src.title || "Resource"),
-            failed: results.filter((r) => !r.rows).map((r) => r.src.title || "Resource")
-          });
-          await completeProgress("Review complete.");
+          const allTitles = Array.from(new Set(Object.values(next).flatMap((e) => (e.aiReview?.perSource || []).map((x) => x.sourceTitle))));
+          setAiReviewSummary({ at: new Date().toISOString(), reviewed, agree, differ, sources: allTitles, failed });
+          await completeProgress(failed.length ? "Done, but " + failed.length + " resource" + (failed.length === 1 ? "" : "s") + " couldn't be reviewed." : "Review complete.");
         } catch (err) {
-          setAiReviewSummary({ error: "The AI review didn't work: " + (err?.message || "unknown error") });
+          setAiReviewSummary({ error: "The AI review didn't work.", failed: err.failed || [] });
         } finally {
           setAiProgress(null);
           setIsAiReviewing(false);
@@ -4076,6 +4306,59 @@
         >
           <main className="flex-1 flex flex-col relative bg-slate-100 overflow-hidden">
             {/* Single Clean Animated AI Progress Overlay */}
+            {buildAllDialog && (() => {
+              const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
+              const builtCount = targets.filter((m) => moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length)).length;
+              const n = buildAllDialog.skipBuilt ? targets.length - builtCount : targets.length;
+              const mats = Object.entries(normalizePlan(buildAllDialog.plan).materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
+              const requests = n * (1 + mats);
+              const skipped = modules.length - targets.length;
+              return (
+                <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4">
+                  <div role="dialog" aria-modal="true" aria-labelledby="build-all-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs" data-build-all-dialog>
+                    <h3 id="build-all-title" className="text-sm font-bold text-slate-900">Build every module from Module {buildAllDialog.fromMod}&rsquo;s plan?</h3>
+                    <ul className="list-disc pl-4 space-y-1 text-slate-700">
+                      <li>Each module keeps its own readings and outcomes; the plan (question count and types, what to include{mats ? ", " + mats + " material" + (mats === 1 ? "" : "s") : ""}) is the same. Your notes stay with Module {buildAllDialog.fromMod}.</li>
+                      <li>{studio.apiKey ? "The AI writes each module separately, two at a time, so one slow or failed module doesn't hold up the rest. That's about " + requests + " AI request" + (requests === 1 ? "" : "s") + "; expect roughly " + Math.max(1, Math.round((n / 2) * (0.6 + 0.4 * mats))) + " minute" + (n > 2 ? "s" : "") + "." : "Without an AI key, questions come from each module's book glossary and objectives; this takes a few seconds."}</li>
+                      {skipped > 0 && <li>{skipped} module{skipped === 1 ? " uses" : "s use"} your own assessments or none, and {skipped === 1 ? "is" : "are"} left alone.</li>}
+                    </ul>
+                    {builtCount > 0 && (
+                      <label className="flex items-start gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200">
+                        <input type="checkbox" checked={buildAllDialog.skipBuilt} onChange={(e) => setBuildAllDialog({ ...buildAllDialog, skipBuilt: e.target.checked })} className="mt-0.5" data-skip-built />
+                        <span><strong>Skip the {builtCount} module{builtCount === 1 ? "" : "s"} that already {builtCount === 1 ? "has" : "have"} assessments.</strong> Uncheck to rebuild them too (your edits to them would be replaced).</span>
+                      </label>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setBuildAllDialog(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button>
+                      <button type="button" data-build-all-confirm disabled={!n} onClick={startBuildAll} className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-40">Build {n} module{n === 1 ? "" : "s"}</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {readingDialog && (
+              <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4">
+                <div role="dialog" aria-modal="true" aria-labelledby="reading-dialog-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs" data-reading-dialog>
+                  <h3 id="reading-dialog-title" className="text-sm font-bold text-slate-900">Some of these modules already have assessments</h3>
+                  <p className="text-slate-700 leading-relaxed">
+                    Module{readingDialog.withAssess.length === 1 ? " " : "s "}{readingDialog.withAssess.join(", ")} {readingDialog.withAssess.length === 1 ? "has" : "have"} assessments built from the current reading. If the reading changes, those questions may no longer match it.
+                  </p>
+                  <div className="space-y-2">
+                    <button type="button" data-apply-rebuild onClick={() => applyReadingProposals(readingDialog.nums, true)} className="w-full text-left px-3 py-2 rounded-lg border-2 border-indigo-300 hover:bg-indigo-50">
+                      <strong>Change readings and rebuild those assessments</strong>
+                      <span className="block text-slate-600">Uses each module&rsquo;s saved assessment plan (and its materials). Your edits to those assessments are replaced.</span>
+                    </button>
+                    <button type="button" data-apply-only onClick={() => applyReadingProposals(readingDialog.nums, false)} className="w-full text-left px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">
+                      <strong>Change readings only</strong>
+                      <span className="block text-slate-600">Keeps the current assessments. Each module shows a reminder until you rebuild or keep them.</span>
+                    </button>
+                  </div>
+                  <div className="flex justify-end"><button type="button" onClick={() => setReadingDialog(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button></div>
+                </div>
+              </div>
+            )}
+
             {showSlideStyle && (
               <SlideStyleEditor style={slideStyle} onChange={setSlideStyle} onClose={() => setShowSlideStyle(false)} hasAi={Boolean(studio.apiKey)} />
             )}
@@ -4537,6 +4820,8 @@
                     </div>
                   )}
 
+                  {renderReadingProposals(true)}
+
                   {/* Module Accordion Cards (start collapsed) */}
                   <div className="flex items-center justify-between gap-2 text-[11px]" data-module-list-controls>
                     <span className="text-slate-500">Click a module to see and edit its details.</span>
@@ -4685,6 +4970,16 @@
                                   />
                                 </div>
                               </div>
+
+                              {modAssess && Array.isArray(modAssess.readingsAtBuild) && modAssess.readingsAtBuild.join("|") !== (mod.oerReadings || []).join("|") && (
+                                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 space-y-1.5" data-stale-assessments={mod.moduleNumber}>
+                                  <div><strong>⚠ This module&rsquo;s reading changed after its assessments were built.</strong> They were built from: {modAssess.readingsAtBuild.join("; ") || "no reading"}.</div>
+                                  <div className="flex gap-2 flex-wrap">
+                                    <button type="button" data-rebuild-stale onClick={() => runModuleBatch([{ mod, plan: mod.assessmentPlan }], "Rebuilding Module " + mod.moduleNumber + " assessments")} className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold">Rebuild assessments for the new reading</button>
+                                    <button type="button" onClick={() => setModuleAssessments((prev) => ({ ...prev, [mod.moduleNumber]: { ...prev[mod.moduleNumber], readingsAtBuild: [...(mod.oerReadings || [])] } }))} className="px-2.5 py-1 rounded border border-amber-400 bg-white font-semibold">Keep these assessments</button>
+                                  </div>
+                                </div>
+                              )}
 
                               <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-1.5">
                                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -5055,6 +5350,14 @@
                                         className="text-[11px] font-semibold text-indigo-700 hover:underline"
                                       >
                                         Use this plan for every module
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-build-all
+                                        onClick={() => setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: true })}
+                                        className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                                      >
+                                        Use this plan and build every module…
                                       </button>
                                       <button
                                         type="button"
@@ -5651,7 +5954,7 @@
                       <button
                         type="button"
                         data-ai-review
-                        onClick={handleAiCoverageReview}
+                        onClick={() => handleAiCoverageReview()}
                         disabled={!studio.apiKey || isAiReviewing || !safeOerSources.length}
                         title={studio.apiKey ? "Ask the AI to judge coverage by meaning, using each book's table of contents (no book text is sent)" : "Set up an AI key to use this"}
                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
@@ -5664,28 +5967,54 @@
                   {showAuditMethodology && (
                     <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200 space-y-3 text-xs text-slate-700">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-slate-900">How coverage is checked: two separate checks</h3>
+                        <h3 className="text-sm font-bold text-slate-900">How coverage is checked</h3>
                         <button type="button" onClick={() => setShowAuditMethodology(false)} className="text-slate-400 hover:text-slate-700 font-bold">Hide ×</button>
                       </div>
+                      <p className="text-sm text-slate-800 font-semibold">There are two separate checks. The first runs on its own; the second is optional.</p>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-methodology>
-                        <div className="rounded-lg border border-emerald-200 p-3 space-y-1.5">
-                          <div className="font-bold text-emerald-900">1. Keyword check <span className="font-normal text-slate-600">(↻ Re-check Coverage)</span></div>
-                          <p className="leading-relaxed"><strong>What it does:</strong> looks for each outcome&rsquo;s distinctive words in every section of your attached books: section titles, learning objectives, key terms, headings and the teaching text. Rare words count more than common ones, and matches in a title or objective count most.</p>
-                          <p className="leading-relaxed"><strong>What you see:</strong> Strong, Partial or No match, with the book and section, the words that matched and where, and a passage from the section.</p>
-                          <p className="leading-relaxed"><strong>Runs:</strong> automatically, in your browser. No AI and nothing sent anywhere.</p>
-                          <p className="leading-relaxed"><strong>Limits:</strong> it matches words, not meaning. An outcome worded differently from the book can be missed, and a shared word (&ldquo;limit&rdquo; in calculus and in the Central Limit Theorem) can give a false match. A match means the topic is discussed, not that it&rsquo;s taught at the depth your outcome needs.</p>
+                        <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/40 p-3.5 space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center">1</span>
+                            <div>
+                              <div className="font-bold text-emerald-900 text-sm">Keyword check</div>
+                              <div className="text-[11px] text-slate-600">Automatic · in your browser · no AI · button: ↻ Re-check Coverage</div>
+                            </div>
+                          </div>
+                          <p className="leading-relaxed">Looks for each outcome&rsquo;s distinctive words in the book. Rare words count more than common ones, and words in a section title or learning objective count most.</p>
+                          <p className="leading-relaxed">You get Strong, Partial or No match, with the section, the words that matched and where, and a passage from the section.</p>
+                          <p className="leading-relaxed text-slate-600"><strong>Limit:</strong> it matches words, not meaning. Different wording can be missed, and a shared word (&ldquo;limit&rdquo; in calculus and in the Central Limit Theorem) can give a false match.</p>
                         </div>
-                        <div className="rounded-lg border border-indigo-200 p-3 space-y-1.5">
-                          <div className="font-bold text-indigo-900">2. AI review <span className="font-normal text-slate-600">(✨ Review with AI, optional)</span></div>
-                          <p className="leading-relaxed"><strong>What it does:</strong> asks the AI whether each book <em>teaches</em> each outcome, judged by meaning rather than shared words. Each book is reviewed separately and gets a rating (covered, partly covered or not covered), a depth from 0 to 5, the sections that teach it, what they cover and what&rsquo;s missing. The book with the best rating and depth is the best match.</p>
-                          <p className="leading-relaxed"><strong>What it sees:</strong> your outcomes and each book&rsquo;s table of contents: section titles, learning objectives, headings and key terms. It never sees the book&rsquo;s text, so it can&rsquo;t confirm how a topic is actually explained.</p>
-                          <p className="leading-relaxed"><strong>Runs:</strong> only when you click it, with your AI key. Results stay on this page; nothing in your modules changes.</p>
+                        <div className="rounded-xl border-2 border-indigo-300 bg-indigo-50/40 p-3.5 space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center">2</span>
+                            <div>
+                              <div className="font-bold text-indigo-900 text-sm">AI review</div>
+                              <div className="text-[11px] text-slate-600">Optional · uses your AI key · button: ✨ Review with AI</div>
+                            </div>
+                          </div>
+                          <p className="leading-relaxed">Asks the AI whether each book <em>teaches</em> each outcome, judged by meaning. Each book is reviewed separately: covered, partly covered or not covered, a depth from 0 to 5, the sections, what they cover and what&rsquo;s missing. The best rating and depth is the best match.</p>
+                          <p className="leading-relaxed">Once you run it, it&rsquo;s shown first for each outcome; the keyword evidence is still there underneath.</p>
+                          <p className="leading-relaxed text-slate-600"><strong>Limit:</strong> it never sees the book&rsquo;s text, only its table of contents (below), so it can&rsquo;t confirm how a topic is explained.</p>
                         </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border border-slate-200 rounded-lg text-[11px]" data-what-each-reads>
+                          <caption className="text-left font-bold text-slate-800 mb-1">What each check reads, by kind of source</caption>
+                          <thead className="bg-slate-50">
+                            <tr><th scope="col" className="p-2">Source</th><th scope="col" className="p-2 text-emerald-900">1. Keyword check reads</th><th scope="col" className="p-2 text-indigo-900">2. AI review sees</th></tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            <tr><th scope="row" className="p-2">OpenStax link</th><td className="p-2">Each section&rsquo;s title, objectives, key terms, headings, and word counts from its full teaching text</td><td className="p-2" rowSpan={3}>Only the table of contents: section titles, learning objectives, headings and key terms. Never the book&rsquo;s text, for any source.</td></tr>
+                            <tr><th scope="row" className="p-2">Pressbooks link</th><td className="p-2">The full text of every chapter</td></tr>
+                            <tr><th scope="row" className="p-2">Uploaded PDF, EPUB or Word file</th><td className="p-2">The full text</td></tr>
+                            <tr><th scope="row" className="p-2">Other links</th><td className="p-2">Only the chapter titles you type in</td><td className="p-2">Only those chapter titles</td></tr>
+                          </tbody>
+                        </table>
                       </div>
                       <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 leading-relaxed">
-                        <strong>When they disagree:</strong> the outcome is highlighted in amber. For example, &ldquo;AI review: covered&rdquo; with &ldquo;Keyword check: Partial match&rdquo; means the AI judged that a book teaches the outcome, while the book uses only some of the outcome&rsquo;s words. That often happens when the book words the idea differently. The reverse (a word match the AI judges not covered) often means a shared word with a different meaning. Either way, open the sections and decide; that&rsquo;s where a quick look pays off most.
+                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial match&rdquo; means the AI judged that a book teaches the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
                       </div>
-                      <p className="leading-relaxed">What the keyword check can read: every OpenStax book (section data comes with the app), Pressbooks books (read through Pressbooks&rsquo; public interface), and any PDF, EPUB or Word file you upload. Other links can only be checked by the chapter titles you type in. <strong>Treat both checks as a starting point: open the section and confirm before you assign it.</strong></p>
+                      <p className="leading-relaxed"><strong>Neither check changes your modules.</strong> Suggested reading changes appear above the results; you choose which to apply. Treat both checks as a starting point: open the section and confirm before you assign it.</p>
                     </div>
                   )}
 
@@ -5707,13 +6036,14 @@
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add a Textbook or Resource</h3>
                       <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
-                        <div className="font-bold text-slate-800">How deep the coverage check goes</div>
+                        <div className="font-bold text-slate-800">How deep the keyword check goes</div>
                         <ul className="space-y-0.5">
                           <li><strong>OpenStax link:</strong> each section&rsquo;s objectives, key terms, headings and the words of its teaching text.</li>
                           <li><strong>Pressbooks link:</strong> the full text of every chapter.</li>
                           <li><strong>Uploaded PDF, EPUB or Word file:</strong> the full text. <em>Use this for any other book.</em></li>
                           <li><strong>Other links:</strong> chapter titles only, a high-level check. Upload the file instead if you can.</li>
                         </ul>
+                        <p className="text-slate-600">The optional AI review sees only section titles, objectives, headings and key terms, for every kind of source.</p>
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
@@ -5920,125 +6250,156 @@
                         )}
                       </div>
 
-                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Where Each Outcome Is Covered</h3>
-                        <p className="text-[11px] text-slate-500">
-                          <strong>Keyword check</strong> (every outcome): where the outcome&rsquo;s words appear in each book.{" "}
-                          <strong>AI review</strong> (when you run it): whether each book teaches the outcome, judged by meaning. Open the sections to confirm either one.
-                        </p>
+                      {renderReadingProposals()}
+
+                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-coverage-results>
+                        <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div>
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Where Each Outcome Is Covered</h3>
+                            <p className="text-[11px] text-slate-500 max-w-2xl">
+                              {Object.values(studio.aiAuditMap || {}).some((a) => a?.aiReview)
+                                ? "Showing the AI review for each outcome; the keyword check's evidence is under each one. Open the sections to confirm."
+                                : "Showing the keyword check. Run ✨ Review with AI for a judgment by meaning. Open the sections to confirm."}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <select aria-label="Which outcomes to show" value={coverageFilter} onChange={(e) => setCoverageFilter(e.target.value)} className="px-2 py-1 border border-slate-300 rounded bg-white">
+                              <option value="all">All outcomes</option>
+                              <option value="attention">Needs attention</option>
+                            </select>
+                            <button type="button" data-expand-outcomes onClick={() => setExpandedOutcomes(new Set(studio.graph.nodes.map((n) => n.id)))} className="px-2 py-1 rounded border border-slate-300 bg-white font-semibold">Expand all</button>
+                            <button type="button" onClick={() => setExpandedOutcomes(new Set())} className="px-2 py-1 rounded border border-slate-300 bg-white font-semibold">Collapse all</button>
+                          </div>
+                        </div>
                         {aiReviewSummary && (
-                          <div className={"rounded-lg border p-2.5 text-[11px] " + (aiReviewSummary.error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-indigo-200 bg-indigo-50/60 text-indigo-950")} role="status" data-ai-review-summary>
-                            {aiReviewSummary.error ? aiReviewSummary.error : (
-                              <>
+                          <div className={"rounded-lg border p-2.5 text-[11px] space-y-1 " + (aiReviewSummary.error ? "border-rose-200 bg-rose-50 text-rose-900" : "border-indigo-200 bg-indigo-50/60 text-indigo-950")} role="status" data-ai-review-summary>
+                            {aiReviewSummary.error ? <div><strong>{aiReviewSummary.error}</strong></div> : (
+                              <div>
                                 <strong>AI review done</strong> for {aiReviewSummary.reviewed} outcomes against {aiReviewSummary.sources.join(", ")}.{" "}
                                 {aiReviewSummary.differ
-                                  ? <>On <strong>{aiReviewSummary.differ}</strong> outcome{aiReviewSummary.differ === 1 ? "" : "s"}, its judgment differs from the keyword check; those are highlighted in amber below. Look at them first.</>
+                                  ? <>On <strong>{aiReviewSummary.differ}</strong> outcome{aiReviewSummary.differ === 1 ? "" : "s"}, its judgment differs from the keyword check (marked ⚠ below).</>
                                   : "Its judgments agree with the keyword check."}
-                                {aiReviewSummary.failed.length > 0 && <span className="block text-rose-700">Couldn&rsquo;t review: {aiReviewSummary.failed.join(", ")}.</span>}
-                                <span className="block text-indigo-800/80 mt-0.5">These results are on this page only; nothing in your modules was changed.</span>
-                              </>
+                                {" "}These results are on this page only; module readings change only when you apply suggestions.
+                              </div>
+                            )}
+                            {(aiReviewSummary.failed || []).length > 0 && (
+                              <div className="text-rose-800" data-review-failed>
+                                <strong>Couldn&rsquo;t review:</strong>
+                                <ul className="list-disc pl-4">
+                                  {aiReviewSummary.failed.map((f, k) => <li key={k}>{f.title || f}{f.error ? ": " + f.error : ""}</li>)}
+                                </ul>
+                                <span className="block text-slate-700">A rate limit (&ldquo;429&rdquo; or &ldquo;quota&rdquo;) usually clears within a minute. A reply that was cut off is retried in smaller batches automatically.</span>
+                                {aiReviewSummary.failed.some((f) => f.id) && (
+                                  <button type="button" data-retry-review disabled={isAiReviewing} onClick={() => handleAiCoverageReview(aiReviewSummary.failed.map((f) => f.id).filter(Boolean))} className="mt-1 px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold disabled:opacity-50">
+                                    Retry {aiReviewSummary.failed.length === 1 ? "this resource" : "these resources"}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}
-                        <div className="divide-y divide-slate-100">
-                          {studio.graph.nodes.map((n) => {
+                        <div className="space-y-2.5">
+                          {studio.graph.nodes.map((n, idx) => {
                             const audit = studio.nodeOerAuditMap[n.id] || { status: "unchecked", label: "Not checked yet", matches: [] };
                             const matches = audit.matches || [];
-                            return (
-                              <div key={n.id} className="py-3 space-y-1.5 text-xs" data-coverage-outcome={n.id}>
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-bold text-slate-900">{n.label}</span>
-                                    {n.description && <span className="text-[11px] text-slate-500">{n.description}</span>}
-                                  </div>
-                                  <span
-                                    className={
-                                      "text-[10px] font-bold uppercase px-2 py-0.5 rounded shrink-0 " +
-                                      (audit.status === "full" ? "bg-emerald-100 text-emerald-800"
-                                        : audit.status === "partial" ? "bg-amber-100 text-amber-800"
-                                        : audit.status === "unchecked" ? "bg-slate-100 text-slate-600"
-                                        : "bg-rose-100 text-rose-800")
-                                    }
-                                  >
-                                    {audit.status === "unchecked" ? audit.label : "Keyword check: " + audit.label}
-                                  </span>
-                                </div>
-                                {matches.length > 0 ? (
-                                  <div className="space-y-1.5">
-                                    {matches.map((m, i) => (
-                                      <div key={i} className={"rounded-lg border p-2 " + (i === 0 ? "border-slate-200 bg-slate-50" : "border-slate-100")}>
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="text-[10px] font-bold uppercase text-slate-500">{i === 0 ? "Best word match" : "Also has the words"}</span>
-                                          <span className="font-bold text-slate-800">{m.sourceTitle || m.title || "OER source"}</span>
-                                          <span className="text-slate-400">›</span>
-                                          {m.url ? (
-                                            <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel || "Open source"} ↗</a>
-                                          ) : (
-                                            <span className="font-semibold text-slate-700">{m.sectionLabel || ""}</span>
-                                          )}
-                                          {m.evidenceLevel === "titles" && <span className="text-[10px] text-amber-700">(chapter title only)</span>}
-                                        </div>
-                                        <div className="text-[11px] text-slate-600 mt-0.5">
-                                          Matched <strong>{(m.matchedTerms || []).join(", ") || "—"}</strong>{(m.matchedIn || []).length ? " in " + m.matchedIn.join(", ") : ""}
-                                        </div>
-                                        {i === 0 && m.snippet && <div className="text-[11px] text-slate-700 italic mt-1">{m.snippet}</div>}
-                                      </div>
-                                    ))}
-                                    {audit.missingTerms && audit.missingTerms.length > 0 && (
-                                      <div className="text-[11px] text-slate-500">Not found in the best match: {audit.missingTerms.join(", ")}</div>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <div className="text-[11px] text-slate-600">{audit.rationale}</div>
-                                )}
-                                {audit.aiReview && (() => {
-                                  const r = audit.aiReview;
-                                  const kw = audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "uncovered" ? "not_covered" : "";
-                                  const differs = kw && kw !== r.verdict;
-                                  const word = { covered: "covered", partial: "partly covered", not_covered: "not covered" };
-                                  const kwWord = { covered: "a strong word match", partial: "only a partial word match", not_covered: "no word match" };
-                                  const perSource = r.perSource || (r.sections ? [{ sourceTitle: "Attached resources", coverage: r.verdict, depth: null, sections: r.sections, covers: r.reason || "", missing: r.missing || "" }] : []);
-                                  const best = perSource.find((x) => x.sourceId && x.sourceId === r.bestSourceId);
-                                  const badge = (c) => "text-[10px] font-bold uppercase px-1.5 py-0.5 rounded " + (c === "covered" ? "bg-emerald-100 text-emerald-800" : c === "partial" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600");
-                                  return (
-                                    <div className={"rounded-lg border p-2.5 text-[11px] space-y-1.5 " + (differs ? "border-amber-300 bg-amber-50/60" : "border-indigo-100 bg-indigo-50/40")} data-ai-review-result={n.id}>
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span className="font-bold text-indigo-900">✨ AI review (judges meaning):</span>
-                                        <span className={badge(r.verdict)}>{word[r.verdict]}</span>
-                                        {best && <span className="text-slate-700">Best match: <strong>{best.sourceTitle}</strong></span>}
-                                      </div>
-                                      {differs && (
-                                        <p className="text-amber-900" data-review-disagrees>
-                                          <strong>The two checks disagree.</strong> The AI review judged this outcome {word[r.verdict]} by reading each book&rsquo;s section titles, objectives and headings; the separate keyword check found {kwWord[kw]}. Open the sections below to decide.
-                                        </p>
-                                      )}
-                                      <ul className="space-y-1">
-                                        {perSource.map((x, k) => (
-                                          <li key={k} className={"rounded border px-2 py-1.5 bg-white " + (best && x === best ? "border-indigo-300" : "border-slate-200")} data-review-source={x.sourceTitle}>
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <span className="font-semibold text-slate-900">{x.sourceTitle}</span>
-                                              <span className={badge(x.coverage)}>{word[x.coverage]}</span>
-                                              {x.depth != null && (
-                                                <span className="text-slate-600" aria-label={"Depth " + x.depth + " of 5"} title="How thoroughly it teaches the outcome, as judged by the AI (5 = thoroughly)">
-                                                  <span aria-hidden="true">{"●".repeat(x.depth)}<span className="text-slate-300">{"●".repeat(5 - x.depth)}</span></span> depth {x.depth}/5
-                                                </span>
-                                              )}
-                                              {x.sections.map((sx, j) => (
-                                                <span key={j}>
-                                                  {sx.url ? <a href={sx.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{sx.label}</a> : <span className="font-semibold text-slate-700">{sx.label}</span>}
-                                                  {j < x.sections.length - 1 ? "," : ""}
-                                                </span>
-                                              ))}
-                                            </div>
-                                            {x.covers && <div className="text-slate-700">{x.covers}</div>}
-                                            {x.missing && <div className="text-slate-600"><strong>Missing:</strong> {x.missing}</div>}
-                                          </li>
-                                        ))}
-                                      </ul>
-                                      {(r.failedSources || []).length > 0 && <p className="text-rose-700">Not reviewed (the AI request failed): {r.failedSources.join(", ")}.</p>}
+                            const r = audit.aiReview || null;
+                            const kw = audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "uncovered" ? "not_covered" : "";
+                            const verdict = r ? r.verdict : kw;
+                            const differs = Boolean(r && kw && kw !== r.verdict);
+                            if (coverageFilter === "attention" && verdict === "covered" && !differs) return null;
+                            const open = expandedOutcomes.has(n.id);
+                            const word = { covered: "Covered", partial: "Partly covered", not_covered: "Not covered" };
+                            const kwWord = { covered: "a strong word match", partial: "only a partial word match", not_covered: "no word match" };
+                            const accent = verdict === "covered" ? "border-l-emerald-500" : verdict === "partial" ? "border-l-amber-500" : verdict === "not_covered" ? "border-l-rose-500" : "border-l-slate-300";
+                            const badge = (c) => "text-[10px] font-bold uppercase px-1.5 py-0.5 rounded " + (c === "covered" ? "bg-emerald-100 text-emerald-800" : c === "partial" ? "bg-amber-100 text-amber-800" : c === "not_covered" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600");
+                            const perSource = r ? (r.perSource || (r.sections ? [{ sourceTitle: "Attached resources", coverage: r.verdict, depth: null, sections: r.sections, covers: r.reason || "", missing: r.missing || "" }] : [])) : [];
+                            const best = r ? perSource.find((x) => x.sourceId && x.sourceId === r.bestSourceId) : null;
+                            const keywordBlock = matches.length > 0 ? (
+                              <div className="space-y-1.5">
+                                {matches.map((m, i) => (
+                                  <div key={i} className={"rounded-lg border p-2 " + (i === 0 ? "border-slate-200 bg-slate-50" : "border-slate-100")}>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[10px] font-bold uppercase text-slate-500">{i === 0 ? "Best word match" : "Also has the words"}</span>
+                                      <span className="font-bold text-slate-800">{m.sourceTitle || m.title || "OER source"}</span>
+                                      <span className="text-slate-400">›</span>
+                                      {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel || "Open source"} ↗</a> : <span className="font-semibold text-slate-700">{m.sectionLabel || ""}</span>}
+                                      {m.evidenceLevel === "titles" && <span className="text-[10px] text-amber-700">(chapter title only)</span>}
                                     </div>
-                                  );
-                                })()}
+                                    <div className="text-[11px] text-slate-600 mt-0.5">Matched <strong>{(m.matchedTerms || []).join(", ") || "—"}</strong>{(m.matchedIn || []).length ? " in " + m.matchedIn.join(", ") : ""}</div>
+                                    {i === 0 && m.snippet && <div className="text-[11px] text-slate-700 italic mt-1">{m.snippet}</div>}
+                                  </div>
+                                ))}
+                                {audit.missingTerms && audit.missingTerms.length > 0 && <div className="text-[11px] text-slate-500">Words not found in the best word match: {audit.missingTerms.join(", ")}</div>}
+                              </div>
+                            ) : <div className="text-[11px] text-slate-600">{audit.rationale}</div>;
+                            return (
+                              <div key={n.id} className={"bg-white border border-slate-300 border-l-[6px] rounded-xl shadow-sm overflow-hidden text-xs " + accent} data-coverage-outcome={n.id}>
+                                <button type="button" aria-expanded={open} data-outcome-toggle={n.id}
+                                  onClick={() => setExpandedOutcomes((prev) => { const next = new Set(prev); next.has(n.id) ? next.delete(n.id) : next.add(n.id); return next; })}
+                                  className={"w-full text-left px-3.5 py-3 flex items-start justify-between gap-3 " + (open ? "bg-slate-50 border-b border-slate-200" : "hover:bg-slate-50")}>
+                                  <div className="min-w-0 flex items-start gap-2.5">
+                                    <span className="shrink-0 w-6 h-6 rounded-full bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center">{idx + 1}</span>
+                                    <div className="min-w-0">
+                                      <div className="font-bold text-slate-900 text-sm">{n.label}</div>
+                                      {n.description && <div className={"text-[11px] text-slate-500 " + (open ? "" : "line-clamp-1")}>{n.description}</div>}
+                                      {!open && (best || matches[0]) && (
+                                        <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                                          {best ? <>Best match: <strong>{best.sourceTitle}</strong>{best.sections[0] ? " · " + best.sections[0].label : ""}</> : <>Best word match: <strong>{matches[0].sourceTitle}</strong> · {matches[0].sectionLabel}</>}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="shrink-0 flex flex-col items-end gap-1">
+                                    {r ? <span className={badge(r.verdict)} data-primary-verdict>✨ AI: {word[r.verdict]}</span> : <span className={badge(kw)} data-primary-verdict>{audit.status === "unchecked" ? audit.label : "Keyword check: " + audit.label}</span>}
+                                    {r && kw && <span className="text-[10px] text-slate-500">{differs ? "⚠ " : ""}Keyword check: {audit.label}</span>}
+                                    <span className="text-slate-400 text-sm" aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                  </div>
+                                </button>
+                                {open && (
+                                  <div className="p-3.5 space-y-2.5">
+                                    {r ? (
+                                      <>
+                                        <div className="space-y-1.5" data-ai-review-result={n.id}>
+                                          <div className="text-[11px] font-bold text-indigo-900">✨ AI review (judges meaning from each book&rsquo;s section titles, objectives, headings and key terms)</div>
+                                          {differs && (
+                                            <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded p-2" data-review-disagrees>
+                                              <strong>The two checks disagree.</strong> The AI review judged this outcome {word[r.verdict].toLowerCase()}; the separate keyword check found {kwWord[kw]}. Open the sections below to decide.
+                                            </p>
+                                          )}
+                                          <ul className="space-y-1">
+                                            {perSource.map((x, k) => (
+                                              <li key={k} className={"rounded border px-2.5 py-1.5 " + (best && x === best ? "border-indigo-300 bg-indigo-50/50" : "border-slate-200")} data-review-source={x.sourceTitle}>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                  {best && x === best && <span className="text-[10px] font-bold uppercase text-indigo-700">Best match</span>}
+                                                  <span className="font-semibold text-slate-900">{x.sourceTitle}</span>
+                                                  <span className={badge(x.coverage)}>{word[x.coverage]}</span>
+                                                  {x.depth != null && (
+                                                    <span className="text-slate-600" title="How thoroughly it teaches the outcome, as judged by the AI (5 = thoroughly)">
+                                                      <span aria-hidden="true">{"●".repeat(x.depth)}<span className="text-slate-300">{"●".repeat(5 - x.depth)}</span></span> depth {x.depth}/5
+                                                    </span>
+                                                  )}
+                                                  {x.sections.map((sx, j) => (
+                                                    <span key={j}>
+                                                      {sx.url ? <a href={sx.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{sx.label}</a> : <span className="font-semibold text-slate-700">{sx.label}</span>}
+                                                      {j < x.sections.length - 1 ? "," : ""}
+                                                    </span>
+                                                  ))}
+                                                </div>
+                                                {x.covers && <div className="text-slate-700">{x.covers}</div>}
+                                                {x.missing && <div className="text-slate-600"><strong>Missing:</strong> {x.missing}</div>}
+                                              </li>
+                                            ))}
+                                          </ul>
+                                          {(r.failedSources || []).length > 0 && <p className="text-rose-700">Not reviewed (the AI request failed): {r.failedSources.join(", ")}.</p>}
+                                        </div>
+                                        <details className="rounded-lg border border-slate-200 p-2" data-keyword-evidence>
+                                          <summary className="cursor-pointer text-[11px] font-semibold text-slate-700">Keyword check evidence: {audit.label}{matches.length ? " · " + matches.length + " section" + (matches.length === 1 ? "" : "s") : ""}</summary>
+                                          <div className="mt-2">{keywordBlock}</div>
+                                        </details>
+                                      </>
+                                    ) : keywordBlock}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
