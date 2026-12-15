@@ -77,6 +77,14 @@
   const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
   const geminiModelCache = new Map(); // key -> discovered model names (one lookup per session)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // A wait the Cancel button can stop.
+  const pause = (ms, signal) => new Promise((resolve, reject) => {
+    if (signal && signal.aborted) { const e = new Error("Cancelled."); e.cancelled = true; reject(e); return; }
+    const t = setTimeout(resolve, ms);
+    if (signal) signal.addEventListener("abort", () => { clearTimeout(t); const e = new Error("Cancelled."); e.cancelled = true; reject(e); }, { once: true });
+  });
+  // A 429 that waiting won't fix: the day's (or the free tier's) quota for this model is used up.
+  const isDailyQuota = (body) => /PerDay|per day|daily|limit: 0\b|free_tier.*limit: 0/i.test(String(body || ""));
 
   // How long the provider asks us to wait after "too many requests" (Gemini puts it in the error details).
   function retryDelaySec(res, body) {
@@ -128,7 +136,9 @@
       : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...(discovered || []).filter((n) => /flash/i.test(n)), ...(discovered || [])])).slice(0, 4);
     const errors = [];
     let lastErr = null;
-    for (const m of candidates) {
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const m = candidates[ci];
+      const another = ci < candidates.length - 1;
       for (let attempt = 0; attempt < 3; attempt++) {
         const res = await reach("Google Gemini", GEMINI_BASE + "/" + encodeURIComponent(m) + ":generateContent", {
           method: "POST",
@@ -151,18 +161,35 @@
         const body = await res.text().catch(() => "");
         lastErr = errorFromBody(m + ": ", res.status, body);
         if (res.status === 400 || res.status === 401 || res.status === 403) throw lastErr;
+        if (res.status === 429 && isDailyQuota(body)) {
+          lastErr.daily = true;
+          if (another && opts.onRetry) opts.onRetry({ waitSec: 0, reason: "daily limit", model: m, next: candidates[ci + 1] });
+          errors.push(m + ": today's free-tier limit is used up");
+          break; // waiting won't help; try the next model
+        }
         if ((res.status === 429 || res.status === 503) && attempt < 2) {
-          const wait = Math.min(60, retryDelaySec(res, body) || (res.status === 503 ? 2 : 8 * (attempt + 1)));
-          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: res.status === 429 ? "rate limit" : "busy", model: m });
-          await sleep(wait * 1000);
+          const delay = Math.min(60, retryDelaySec(res, body) || (res.status === 503 ? 2 : 8 * (attempt + 1)));
+          // Another model has its own limit: switch instead of sitting out a long wait.
+          if (delay > 20 && another) {
+            if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "switching model", model: m, next: candidates[ci + 1] });
+            errors.push(lastErr.message);
+            break;
+          }
+          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(delay), until: Date.now() + delay * 1000, reason: res.status === 429 ? "rate limit" : "busy", model: m, attempt: attempt + 2 });
+          await pause(delay * 1000, opts.signal);
+          if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "retrying", model: m, attempt: attempt + 2 });
           continue;
         }
         errors.push(lastErr.message);
         break;
       }
     }
-    const err = new Error(errors.join(" | ") || "No Gemini model answered.");
+    const allDaily = errors.length && errors.every((e) => /free-tier limit is used up/.test(e));
+    const err = new Error(allDaily
+      ? "Google Gemini's free daily limit is used up on " + (candidates.length === 1 ? "this model" : "every model tried") + ". It resets at midnight Pacific time; meanwhile, choose another model or AI provider in AI settings."
+      : errors.join(" | ") || "No Gemini model answered.");
     if (lastErr && lastErr.rateLimited) err.rateLimited = true;
+    if (allDaily) err.daily = true;
     throw err;
   }
 
@@ -204,7 +231,7 @@
         if ((res.status === 429 || res.status === 529) && attempt < 2) {
           const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
           if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model: m });
-          await sleep(wait * 1000);
+          await pause(wait * 1000, opts.signal);
           continue;
         }
         break;
@@ -242,7 +269,7 @@
       if (res.status === 429 && attempt < 2) {
         const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
         if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model });
-        await sleep(wait * 1000);
+        await pause(wait * 1000, opts.signal);
         continue;
       }
       break;

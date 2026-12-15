@@ -319,12 +319,21 @@
     if (kind === "notes") return ctx + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "flashcards") return ctx + 'Write 12-20 flashcards for this reading\'s key terms and ideas: a term or short question on the front, a plain-language definition or answer (under 35 words) on the back. Return JSON {"cards":[{"front":"...","back":"..."}]}.';
-    if (kind === "practice") return ctx + 'Write 8 practice problems of increasing difficulty with full worked solutions. Return JSON {"problems":[{"problem":"...","solution":"..."}]}.';
+    if (kind === "practice") return ctx + 'Write 8 practice problems of increasing difficulty with full worked solutions. Each must have an answer a quiz can check: a number (answerType "numeric", with "answer" and an allowed "tolerance" for rounding), a choice among 4 options (answerType "multiple_choice", with "choices" and the 0-based index "correct"), or a short word or phrase (answerType "short_answer", with every acceptable spelling in "accepted"). Prefer numeric for calculations. Return JSON {"problems":[{"problem":"...","answerType":"numeric","answer":12.5,"tolerance":0.05,"solution":"..."},{"problem":"...","answerType":"multiple_choice","choices":["...","...","...","..."],"correct":2,"solution":"..."}]}.';
     return null;
   }
 
+  function practiceAnswer(p) {
+    if (p.answerType === "numeric" && p.answer != null) return String(p.answer) + (p.tolerance ? " (±" + p.tolerance + ")" : "");
+    if (p.answerType === "multiple_choice" && Array.isArray(p.choices)) return p.choices[p.correct || 0] || "";
+    if (p.answerType === "short_answer" && (p.accepted || []).length) return p.accepted.join(" / ");
+    return "";
+  }
   function practiceHtml(problems, withSolutions) {
-    return "<ol>" + problems.map((p) => "<li><p>" + esc(p.problem) + "</p>" + (withSolutions ? "<p><strong>Solution:</strong> " + esc(p.solution) + "</p>" : "") + "</li>").join("") + "</ol>";
+    return "<ol>" + problems.map((p) => "<li><p>" + esc(p.problem) + "</p>" +
+      (!withSolutions && p.answerType === "multiple_choice" && Array.isArray(p.choices) ? "<ol type='A'>" + p.choices.map((c) => "<li>" + esc(c) + "</li>").join("") + "</ol>" : "") +
+      (withSolutions && practiceAnswer(p) ? "<p><strong>Answer:</strong> " + esc(practiceAnswer(p)) + "</p>" : "") +
+      (withSolutions ? "<p><strong>Solution:</strong> " + esc(p.solution) + "</p>" : "") + "</li>").join("") + "</ol>";
   }
 
   // Sanitizes AI-written HTML to a small set of tags.

@@ -1,0 +1,341 @@
+// Builds a Canvas-format Common Cartridge (the format Canvas's own course export uses), so HTML
+// comes in as Canvas pages, materials as quizzes, pages and files, and modules keep their order.
+// Follows Canvas's importer (lib/cc/importer/canvas): a resource whose href is
+// course_settings/canvas_export.txt marks the package; modules come from
+// course_settings/module_meta.xml; pages are wiki_content/*.html with <meta name="identifier">;
+// files live under web_resources/; quizzes are QTI 1.2 in non_cc_assessments/ with
+// <id>/assessment_meta.xml. Assignments and discussions use the standard CC resources, which
+// Canvas also reads. Other LMSs still get a valid CC 1.1 package (organization + resources).
+(function (global) {
+  const NL = "\n";
+  const CANVAS_NS = "http://canvas.instructure.com/xsd/cccv1p0";
+  const CANVAS_XSD = "https://canvas.instructure.com/xsd/cccv1p0.xsd";
+  const LOR = "associatedcontent/imscc_xmlv1p1/learning-application-resource";
+  const x = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const slugify = (t) => String(t || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
+
+  // Links Canvas rewrites on import.
+  const pageLink = (urlName) => "$WIKI_REFERENCE$/pages/" + urlName;
+  const quizLink = (id) => "$CANVAS_OBJECT_REFERENCE$/quizzes/" + id;
+  const assignmentLink = (id) => "$CANVAS_OBJECT_REFERENCE$/assignments/" + id;
+  const discussionLink = (id) => "$CANVAS_OBJECT_REFERENCE$/discussion_topics/" + id;
+  const fileLink = (path) => "$IMS-CC-FILEBASE$/" + String(path).replace(/^web_resources\//, "");
+
+  function pageHtml(title, identifier, body, { published = true } = {}) {
+    return [
+      "<html>",
+      "<head>",
+      '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">',
+      "<title>" + x(title) + "</title>",
+      '<meta name="identifier" content="' + x(identifier) + '">',
+      '<meta name="editing_roles" content="teachers">',
+      '<meta name="workflow_state" content="' + (published ? "active" : "unpublished") + '">',
+      "</head>",
+      "<body>",
+      body,
+      "</body>",
+      "</html>"
+    ].join(NL);
+  }
+
+  // ---------- Questions ----------
+  // q: { type: multiple_choice | true_false | short_answer | numerical | essay, text, choices, correct (index),
+  //      accepted: [text], exact, margin, correctFeedback, incorrectFeedback, generalFeedback, points }
+  const QTYPE = {
+    multiple_choice: "multiple_choice_question",
+    true_false: "true_false_question",
+    short_answer: "short_answer_question",
+    numerical: "numerical_question",
+    essay: "essay_question"
+  };
+  const CC_PROFILE = {
+    multiple_choice: "cc.multiple_choice.v0p1",
+    true_false: "cc.true_false.v0p1",
+    short_answer: "cc.fib.v0p1",
+    numerical: "cc.fib.v0p1",
+    essay: "cc.essay.v0p1"
+  };
+  const mat = (html) => '<material><mattext texttype="text/html">' + x(html) + "</mattext></material>";
+  const meta = (label, value) => "<qtimetadatafield><fieldlabel>" + x(label) + "</fieldlabel><fieldentry>" + x(value) + "</fieldentry></qtimetadatafield>";
+  const para = (t) => "<p>" + x(t).replace(/\n/g, "<br>") + "</p>";
+  const fb = (id, text) => (text ? '<itemfeedback ident="' + id + '"><flow_mat>' + mat(para(text)) + "</flow_mat></itemfeedback>" : "");
+  const other = (cont, ref) => '<respcondition continue="' + cont + '"><conditionvar><other/></conditionvar>' + (ref ? '<displayfeedback feedbacktype="Response" linkrefid="' + ref + '"/>' : "") + "</respcondition>";
+
+  function questionItem(q, ident, forCc) {
+    const type = QTYPE[q.type] ? q.type : "essay";
+    const pts = q.points != null ? q.points : 1;
+    const choices = type === "true_false" ? ["True", "False"] : (q.choices || []);
+    const answerIds = choices.map((c, i) => ident + "_a" + (i + 1));
+    const header =
+      '<item ident="' + ident + '" title="Question">' +
+      "<itemmetadata><qtimetadata>" +
+      (forCc ? meta("cc_profile", CC_PROFILE[type]) + meta("cc_weighting", pts) : meta("question_type", QTYPE[type]) + meta("points_possible", pts) + meta("original_answer_ids", answerIds.join(","))) +
+      "</qtimetadata></itemmetadata>";
+    let presentation = "<presentation>" + mat("<div>" + para(q.text) + "</div>");
+    let res = '<resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>';
+    if (q.generalFeedback) res += other("Yes", "general_fb");
+    if (type === "multiple_choice" || type === "true_false") {
+      presentation += '<response_lid ident="response1" rcardinality="Single"><render_choice>' +
+        choices.map((c, i) => '<response_label ident="' + answerIds[i] + '"><material><mattext texttype="text/plain">' + x(c) + "</mattext></material></response_label>").join("") +
+        "</render_choice></response_lid>";
+      const correctId = answerIds[Math.max(0, Math.min(choices.length - 1, q.correct || 0))];
+      res += '<respcondition continue="No"><conditionvar><varequal respident="response1">' + correctId + '</varequal></conditionvar><setvar action="Set" varname="SCORE">100</setvar>' +
+        (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "short_answer") {
+      presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
+      res += '<respcondition continue="No"><conditionvar>' + (q.accepted || []).map((a) => '<varequal respident="response1">' + x(a) + "</varequal>").join("") +
+        '</conditionvar><setvar action="Set" varname="SCORE">100</setvar>' + (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "numerical") {
+      presentation += '<response_str ident="response1" rcardinality="Single"><render_fib fibtype="Decimal"><response_label ident="answer1"/></render_fib></response_str>';
+      const exact = Number(q.exact);
+      const margin = Math.abs(Number(q.margin) || 0);
+      res += '<respcondition continue="No"><conditionvar><or><varequal respident="response1">' + exact + "</varequal>" +
+        (margin ? '<and><vargte respident="response1">' + (exact - margin) + '</vargte><varlte respident="response1">' + (exact + margin) + "</varlte></and>" : "") +
+        '</or></conditionvar><setvar action="Set" varname="SCORE">100</setvar>' + (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else {
+      presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
+      res += other("No");
+    }
+    if (q.incorrectFeedback && type !== "essay") res += other("Yes", "general_incorrect_fb");
+    res += "</resprocessing>";
+    presentation += "</presentation>";
+    return header + presentation + res +
+      fb("general_fb", q.generalFeedback) + fb("correct_fb", q.correctFeedback) + fb("general_incorrect_fb", q.incorrectFeedback) +
+      "</item>";
+  }
+
+  function qtiXml(id, title, questions, forCc, { attempts = -1 } = {}) {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<questestinterop xmlns="http://www.imsglobal.org/xsd/ims_qtiasiv1p2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.imsglobal.org/xsd/ims_qtiasiv1p2 ' +
+        (forCc ? "http://www.imsglobal.org/profile/cc/ccv1p1/ccv1p1_qtiasiv1p2p1_v1p0.xsd" : "http://www.imsglobal.org/xsd/ims_qtiasiv1p2p1.xsd") + '">',
+      '  <assessment ident="' + x(id) + '" title="' + x(title) + '">',
+      "    <qtimetadata>" + (forCc ? meta("cc_profile", "cc.exam.v0p1") + meta("qmd_assessmenttype", "Examination") + meta("qmd_scoretype", "Percentage") : "") +
+        meta("cc_maxattempts", attempts === -1 ? "unlimited" : attempts) + "</qtimetadata>",
+      '    <section ident="root_section">',
+      questions.map((q, i) => "      " + questionItem(q, id + "_q" + (i + 1), forCc)).join(NL),
+      "    </section>",
+      "  </assessment>",
+      "</questestinterop>"
+    ].join(NL);
+  }
+
+  // quiz: { id, title, description (html), practice (bool), questions, dueAt, published }
+  function quizFiles(quiz) {
+    const points = quiz.questions.reduce((t, q) => t + (q.points != null ? q.points : 1), 0);
+    const practice = Boolean(quiz.practice);
+    const attempts = practice ? -1 : (quiz.attempts || 1);
+    const assignmentBlock = practice ? "" : [
+      '  <assignment identifier="' + x(quiz.id) + '_asg">',
+      "    <title>" + x(quiz.title) + "</title>",
+      quiz.dueAt ? "    <due_at>" + x(quiz.dueAt) + "</due_at>" : "",
+      "    <points_possible>" + points + "</points_possible>",
+      "    <grading_type>points</grading_type>",
+      "    <submission_types>online_quiz</submission_types>",
+      "    <workflow_state>" + (quiz.published ? "published" : "unpublished") + "</workflow_state>",
+      "    <quiz_identifierref>" + x(quiz.id) + "</quiz_identifierref>",
+      "  </assignment>"
+    ].filter(Boolean).join(NL);
+    const metaXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<quiz identifier="' + x(quiz.id) + '" xmlns="' + CANVAS_NS + '" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="' + CANVAS_NS + " " + CANVAS_XSD + '">',
+      "  <title>" + x(quiz.title) + "</title>",
+      "  <description>" + x(quiz.description || "") + "</description>",
+      quiz.dueAt && !practice ? "  <due_at>" + x(quiz.dueAt) + "</due_at>" : "",
+      "  <shuffle_answers>" + (practice ? "false" : "true") + "</shuffle_answers>",
+      "  <scoring_policy>keep_highest</scoring_policy>",
+      "  <hide_results></hide_results>",
+      "  <quiz_type>" + (practice ? "practice_quiz" : "assignment") + "</quiz_type>",
+      "  <points_possible>" + points + "</points_possible>",
+      "  <show_correct_answers>" + (practice ? "true" : "false") + "</show_correct_answers>",
+      "  <allowed_attempts>" + attempts + "</allowed_attempts>",
+      "  <one_question_at_a_time>false</one_question_at_a_time>",
+      "  <cant_go_back>false</cant_go_back>",
+      "  <available>" + (quiz.published ? "true" : "false") + "</available>",
+      "  <one_time_results>false</one_time_results>",
+      "  <show_correct_answers_last_attempt>false</show_correct_answers_last_attempt>",
+      "  <only_visible_to_overrides>false</only_visible_to_overrides>",
+      assignmentBlock,
+      "</quiz>"
+    ].filter(Boolean).join(NL);
+    const files = {};
+    files[quiz.id + "/assessment_qti.xml"] = qtiXml(quiz.id, quiz.title, quiz.questions, true, { attempts });
+    files["non_cc_assessments/" + quiz.id + ".xml.qti"] = qtiXml(quiz.id, quiz.title, quiz.questions, false, { attempts });
+    files[quiz.id + "/assessment_meta.xml"] = metaXml;
+    const resources = [
+      '    <resource identifier="' + x(quiz.id) + '" type="imsqti_xmlv1p2/imscc_xmlv1p1/assessment"><file href="' + quiz.id + '/assessment_qti.xml"/><dependency identifierref="' + x(quiz.id) + '_meta"/></resource>',
+      '    <resource identifier="' + x(quiz.id) + '_meta" type="' + LOR + '" href="' + quiz.id + '/assessment_meta.xml"><file href="' + quiz.id + '/assessment_meta.xml"/><file href="non_cc_assessments/' + quiz.id + '.xml.qti"/></resource>'
+    ];
+    return { files, resources, points };
+  }
+
+  // ---------- Modules ----------
+  // modules: [{ id, title, published, items: [{ id, type: WikiPage|Assignment|Quizzes::Quiz|DiscussionTopic|Attachment|ExternalUrl|ContextModuleSubHeader, title, ref, url, indent, newTab }] }]
+  function moduleMetaXml(modules) {
+    const out = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<modules xmlns="' + CANVAS_NS + '" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="' + CANVAS_NS + " " + CANVAS_XSD + '">'
+    ];
+    modules.forEach((m, mi) => {
+      out.push('  <module identifier="' + x(m.id) + '">');
+      out.push("    <title>" + x(m.title) + "</title>");
+      out.push("    <workflow_state>" + (m.published ? "active" : "unpublished") + "</workflow_state>");
+      out.push("    <position>" + (mi + 1) + "</position>");
+      out.push("    <require_sequential_progress>false</require_sequential_progress>");
+      out.push("    <locked>false</locked>");
+      out.push("    <items>");
+      m.items.forEach((it, ii) => {
+        out.push('      <item identifier="' + x(it.id) + '">');
+        out.push("        <content_type>" + x(it.type) + "</content_type>");
+        out.push("        <workflow_state>active</workflow_state>");
+        out.push("        <title>" + x(it.title) + "</title>");
+        if (it.ref) out.push("        <identifierref>" + x(it.ref) + "</identifierref>");
+        if (it.url) out.push("        <url>" + x(it.url) + "</url>");
+        out.push("        <position>" + (ii + 1) + "</position>");
+        out.push("        <new_tab>" + (it.newTab ? "true" : "false") + "</new_tab>");
+        out.push("        <indent>" + (it.indent || 0) + "</indent>");
+        out.push("        <link_settings_json>null</link_settings_json>");
+        out.push("      </item>");
+      });
+      out.push("    </items>");
+      out.push("  </module>");
+    });
+    out.push("</modules>");
+    return out.join(NL);
+  }
+
+  // ---------- Package ----------
+  // A collector: add pages, files, quizzes, raw files and resources; then build the manifest.
+  function createPackage({ identifier, title }) {
+    const files = {};      // path → string | Blob
+    const resources = [];  // manifest <resource> lines
+    const orgItems = [];   // organization <item> lines (for LMSs that read the CC organization)
+    const pageNames = new Set();
+    const api = {
+      files, resources, orgItems,
+      // Adds a Canvas page; returns { id, urlName, link }.
+      page(id, pageTitle, body, opts = {}) {
+        let urlName = opts.urlName || slugify(pageTitle);
+        let n = 2;
+        while (pageNames.has(urlName)) urlName = (opts.urlName || slugify(pageTitle)) + "-" + n++;
+        pageNames.add(urlName);
+        const href = "wiki_content/" + urlName + ".html";
+        files[href] = pageHtml(pageTitle, id, body, opts);
+        resources.push('    <resource identifier="' + x(id) + '" type="webcontent" href="' + href + '"><file href="' + href + '"/></resource>');
+        return { id, urlName, link: pageLink(urlName) };
+      },
+      // Adds a course file under web_resources/; returns { id, link }.
+      file(id, path, content) {
+        const href = "web_resources/" + String(path).replace(/^\/+/, "");
+        files[href] = content;
+        resources.push('    <resource identifier="' + x(id) + '" type="webcontent" href="' + href + '"><file href="' + href + '"/></resource>');
+        return { id, link: fileLink(href), href };
+      },
+      quiz(quiz) {
+        const q = quizFiles(quiz);
+        Object.assign(files, q.files);
+        resources.push(...q.resources);
+        return { id: quiz.id, link: quizLink(quiz.id), points: q.points };
+      },
+      raw(path, content) { files[path] = content; },
+      resource(line) { resources.push(line); },
+      manifest(modules) {
+        files["course_settings/module_meta.xml"] = moduleMetaXml(modules);
+        files["course_settings/canvas_export.txt"] = "Exported from OER Course Studio in Canvas's course-export format.\n";
+        resources.push('    <resource identifier="' + x(identifier) + '_settings" type="' + LOR + '" href="course_settings/canvas_export.txt"><file href="course_settings/module_meta.xml"/><file href="course_settings/canvas_export.txt"/></resource>');
+        const org = modules.map((m) => [
+          '        <item identifier="org_' + x(m.id) + '">',
+          "          <title>" + x(m.title) + "</title>",
+          ...m.items.filter((it) => it.ref).map((it) => '          <item identifier="org_' + x(it.id) + '" identifierref="' + x(it.ref) + '"><title>' + x(it.title) + "</title></item>"),
+          "        </item>"
+        ].join(NL));
+        return [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<manifest identifier="' + x(identifier) + '" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1" xmlns:lom="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/resource" xmlns:lomimscc="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/manifest" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
+          "  <metadata>",
+          "    <schema>IMS Common Cartridge</schema>",
+          "    <schemaversion>1.1.0</schemaversion>",
+          '    <lomimscc:lom><lomimscc:general><lomimscc:title><lomimscc:string language="en-US">' + x(title) + "</lomimscc:string></lomimscc:title></lomimscc:general></lomimscc:lom>",
+          "  </metadata>",
+          modules.length ? '  <organizations default="org_1">' : "  <organizations/>",
+          modules.length ? '    <organization identifier="org_1" structure="rooted-hierarchy">' : "",
+          modules.length ? '      <item identifier="root">' : "",
+          org.join(NL),
+          modules.length ? "      </item>" : "",
+          modules.length ? "    </organization>" : "",
+          modules.length ? "  </organizations>" : "",
+          "  <resources>",
+          resources.join(NL),
+          "  </resources>",
+          "</manifest>"
+        ].filter((l) => l !== "").join(NL);
+      }
+    };
+    return api;
+  }
+
+  // ---------- Materials ----------
+  // Flashcards that reveal their back on click, without scripts (Canvas allows <details>/<summary>).
+  function flashcardsPageBody(item) {
+    const cards = item.cards || [];
+    return "<p>Select a card to show its answer. Try to answer before you open it.</p>" +
+      cards.map(([front, back]) =>
+        '<details style="border:1px solid #c7d2fe;border-radius:8px;padding:10px 14px;margin:8px 0;background:#f8fafc">' +
+        '<summary style="cursor:pointer;font-weight:bold">' + x(front) + "</summary>" +
+        '<p style="margin:8px 0 2px">' + x(back) + "</p></details>"
+      ).join("");
+  }
+  // Practice problems as quiz questions. Problems with a checkable answer get right/wrong feedback;
+  // others are open responses that show the worked solution after submitting.
+  function practiceQuestions(problems) {
+    return (problems || []).map((p) => {
+      const sol = p.solution ? "Worked solution: " + p.solution : "";
+      const base = { text: p.problem, points: 1 };
+      if (p.answerType === "multiple_choice" && Array.isArray(p.choices) && p.choices.length >= 2) {
+        return { ...base, type: "multiple_choice", choices: p.choices, correct: p.correct || 0, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
+      }
+      if (p.answerType === "numeric" && p.answer !== "" && p.answer != null && !isNaN(Number(p.answer))) {
+        return { ...base, type: "numerical", exact: Number(p.answer), margin: Number(p.tolerance) || 0, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
+      }
+      if (p.answerType === "short_answer" && (p.accepted || []).length) {
+        return { ...base, type: "short_answer", accepted: p.accepted, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
+      }
+      return { ...base, type: "essay", generalFeedback: sol || "Compare your work with the course materials." };
+    });
+  }
+  // Assessment quiz items from the app (multiple_choice | true_false | short_answer).
+  function quizQuestionsFromItems(items, { feedback = true } = {}) {
+    return (items || []).filter((q) => q && q.question).map((q) => {
+      const why = q.rationale ? String(q.rationale) : "";
+      if (q.type === "short_answer") return { type: "essay", text: q.question, points: 1, generalFeedback: why };
+      const choices = q.type === "true_false" ? ["True", "False"] : (q.options || []);
+      if (choices.length < 2) return { type: "essay", text: q.question, points: 1, generalFeedback: why };
+      return {
+        type: q.type === "true_false" ? "true_false" : "multiple_choice", text: q.question, points: 1, choices,
+        correct: typeof q.correctIndex === "number" ? q.correctIndex : 0,
+        correctFeedback: feedback ? "Correct." + (why ? " " + why : "") : "",
+        incorrectFeedback: feedback ? "Not quite." + (why ? " " + why : "") : ""
+      };
+    });
+  }
+  // A dataset ({ title, columns, rows }) as CSV and as an accessible HTML table.
+  function datasetCsv(ds) {
+    const cell = (v) => { const s = String(v == null ? "" : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    return [ds.columns || [], ...(ds.rows || [])].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+  }
+  function datasetTableHtml(ds, maxRows = 40) {
+    const rows = (ds.rows || []).slice(0, maxRows);
+    return '<table style="border-collapse:collapse" border="1" cellpadding="4"><caption>' + x(ds.title || "Data") + "</caption><thead><tr>" +
+      (ds.columns || []).map((c) => '<th scope="col">' + x(c) + "</th>").join("") + "</tr></thead><tbody>" +
+      rows.map((r) => "<tr>" + r.map((v) => "<td>" + x(v) + "</td>").join("") + "</tr>").join("") + "</tbody></table>" +
+      ((ds.rows || []).length > maxRows ? "<p><em>Showing " + maxRows + " of " + ds.rows.length + " rows; the CSV file has them all.</em></p>" : "");
+  }
+  // Does text ask students to work with data they'd need to be given?
+  const mentionsData = (t) => /\b(data ?set|the data|this data|these data|data (?:below|provided|given|from)|table (?:below|provided)|spreadsheet|csv|sample of \d+|the following (?:data|values|observations|table))\b/i.test(String(t || ""));
+
+  global.CanvasCartridge = {
+    createPackage, pageHtml, qtiXml, quizFiles, moduleMetaXml, slugify,
+    pageLink, quizLink, assignmentLink, discussionLink, fileLink,
+    flashcardsPageBody, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
+  };
+})(window);
