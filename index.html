@@ -11,17 +11,18 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2026-12-27"></script>
-  <script src="assets/ai-providers.js?v=2026-12-27"></script>
-  <script src="assets/studio-store.js?v=2026-12-27"></script>
-  <script src="assets/studio-shell.js?v=2026-12-27"></script>
-  <script src="assets/oer-remix-core.js?v=2026-12-27"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-27"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-27"></script>
-  <script src="assets/oer-coverage.js?v=2026-12-27"></script>
-  <script src="assets/oer-ingest.js?v=2026-12-27"></script>
-  <script src="assets/slide-design.js?v=2026-12-27"></script>
-  <script src="assets/course-extras.js?v=2026-12-27"></script>
+  <script src="assets/curriculum-engine.js?v=2026-12-28"></script>
+  <script src="assets/ai-providers.js?v=2026-12-28"></script>
+  <script src="assets/studio-store.js?v=2026-12-28"></script>
+  <script src="assets/studio-shell.js?v=2026-12-28"></script>
+  <script src="assets/oer-remix-core.js?v=2026-12-28"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-28"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-28"></script>
+  <script src="assets/oer-coverage.js?v=2026-12-28"></script>
+  <script src="assets/openstax-content.js?v=2026-12-28"></script>
+  <script src="assets/oer-ingest.js?v=2026-12-28"></script>
+  <script src="assets/slide-design.js?v=2026-12-28"></script>
+  <script src="assets/course-extras.js?v=2026-12-28"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -1687,6 +1688,8 @@
 
       // Tab 6: Export building state
       const [isPackagingCartridge, setIsPackagingCartridge] = useState(false);
+      // "Where will students read?" asked when exporting the Canvas cartridge.
+      const [canvasDialog, setCanvasDialog] = useState(null); // { mode, url, check, busy, error }
 
       const modules = studio.generatedModulePlan?.modules || [];
       const safeOerSources = Array.isArray(studio.oerSources) ? studio.oerSources : [];
@@ -2387,7 +2390,7 @@
       }, [studio.generatedModulePlan]);
 
       // --- Course reader (built in remix.html): read-only lookups for LMS exports ---
-      const remixSources = [...safeOerSources, ...(remixData.sources || [])];
+      const remixSources = OerRemixPublish.readerSources(safeOerSources, remixData);
       const getResolvedRemixItems = (modNum) =>
         (remixData.remixPlan[modNum] || []).map((i) => OerRemixCore.resolveRemixItem(i, remixSources));
       const allRemixItems = modules.flatMap((m) => getResolvedRemixItems(m.moduleNumber));
@@ -3790,22 +3793,10 @@
         });
         lines.push("</ul>");
 
-        const curated = remixReadingsHtml(mod, "h2");
-        if (curated) lines.push(curated);
-        else {
-        lines.push("<div class='oer-card'><h2>Required Zero-Cost OER Readings (Direct Links)</h2><ul>");
-        if (oerLinks.length) {
-          oerLinks.forEach((lk) => {
-            lines.push(
-              "<li>" + (lk.url ? "<a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(lk.chapter) + "</a>" : escapeXml(lk.chapter)) +
-              " (" + escapeXml(lk.title) + " • " + escapeXml(lk.license) + ")</li>"
-            );
-          });
-        } else {
-          lines.push("<li>" + escapeXml((mod.oerReadings || []).join("; ") || "See Course OER Library") + "</li>");
-        }
-        lines.push("</ul></div>");
-        }
+        // Readings live on their own page (Module N Readings) so they can be updated later on their own.
+        const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || oerLinks.length || (mod.oerReadings || []).length;
+        lines.push("<div class='oer-card'><h2>Readings</h2><p><a href='module_" + mod.moduleNumber + "_readings.html'>Module " + mod.moduleNumber + " Readings</a>" +
+          (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</p></div>");
 
         lines.push("<h2>Active Learning Activity</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         lines.push("<h2>Formative Check</h2><p>" + escapeXml(mod.formativeCheck || "") + "</p>");
@@ -3863,6 +3854,149 @@
         return lines.join(NL);
       };
 
+      // ---------- Where students read (chosen when exporting the Canvas cartridge) ----------
+      const readingsDestination = studio.generatedModulePlan?.readingsDestination || { mode: "original" };
+      const setReadingsDestination = (dest) => commitPlan({ ...(studio.generatedModulePlan || {}), readingsDestination: dest });
+      const readingsPageShell = (mod, bodyHtml) => [
+        "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml("Module " + mod.moduleNumber + " Readings") + "</title>",
+        "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}a{color:#2563eb;text-decoration:underline}.oer-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}img{max-width:100%;height:auto}.attribution{color:#475569}</style></head><body>",
+        bodyHtml,
+        "</body></html>"
+      ].join(NL);
+      // Link-based readings page: each reading points where students read it.
+      const readingsLinkPageBody = (mod, dest) => {
+        const items = getResolvedRemixItems(mod.moduleNumber).map((i) => {
+          if (i.type !== "oer") return i;
+          if (dest.mode === "pressbooks" && dest.links && dest.links[i.id]) return { ...i, url: dest.links[i.id] };
+          if (dest.mode === "website" && dest.url) return { ...i, url: OerRemixPublish.websiteReadingLink(dest.url, mod.moduleNumber, i.id) };
+          return i;
+        });
+        const curated = OerRemixCore.curatedReadingsHtml(items, "h2");
+        if (curated) {
+          const where = dest.mode === "pressbooks" ? "<p>These readings are in the course&rsquo;s Pressbooks book.</p>"
+            : dest.mode === "website" ? "<p>These readings are on the course reader website.</p>" : "";
+          return where + curated;
+        }
+        const mappedNodes = (mod.conceptIds || []).map((cid) => studio.graph.nodes.find((n) => n.id === cid)).filter(Boolean);
+        const oerLinks = resolveOerLinksForModule(mod, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
+        const out = ["<div class='oer-card'><h2>Required Zero-Cost OER Readings</h2><ul>"];
+        if (oerLinks.length) {
+          oerLinks.forEach((lk) => out.push(
+            "<li>" + (lk.url ? "<a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(lk.chapter) + "</a>" : escapeXml(lk.chapter)) +
+            " (" + escapeXml(lk.title) + " • " + escapeXml(lk.license) + ")</li>"));
+        } else {
+          out.push("<li>" + escapeXml((mod.oerReadings || []).join("; ") || "See the course OER library") + "</li>");
+        }
+        out.push("</ul></div>");
+        return out.join("");
+      };
+      // Readings that "Inside Canvas" can't reproduce: no text in this browser, and not an OpenStax
+      // section the export can bring in.
+      const canvasCoverage = () => {
+        const linked = [];
+        const fromOpenStax = [];
+        modules.forEach((m) => getResolvedRemixItems(m.moduleNumber).forEach((i) => {
+          if (i.type !== "oer" || i.hasContent) return;
+          const src = remixSources.find((x) => x.id === i.sourceId);
+          const label = "Module " + m.moduleNumber + ": " + (i.section || i.title) + (i.section ? " (" + i.title + ")" : "");
+          if (src && !src.contentId && window.OerCoverage && OerCoverage.catalogSlugForSource(src) && i.section) fromOpenStax.push(label);
+          else linked.push(label);
+        }));
+        return { linked, fromOpenStax };
+      };
+      // Builds every module's readings page for the chosen destination.
+      // Returns { pages: { n: html }, files: [{ path, blob }], notes: [] }.
+      const prepareReadingsPages = async (dest, onStep) => {
+        const notes = [];
+        const pages = {};
+        const files = [];
+        if (dest.mode !== "canvas") {
+          modules.forEach((m) => { pages[m.moduleNumber] = readingsPageShell(m, "<h2>Module " + m.moduleNumber + " Readings</h2>" + readingsLinkPageBody(m, dest)); });
+          if (dest.mode === "pressbooks" && dest.unmatched && dest.unmatched.length) notes.push(dest.unmatched.length + " reading" + (dest.unmatched.length === 1 ? " wasn't" : "s weren't") + " found in the Pressbooks book and link to the original source.");
+          return { pages, files, notes };
+        }
+        // Inside Canvas: bring in OpenStax text, then build the readings from the course reader.
+        let remix = remixData;
+        const P = OerRemixPublish;
+        const used = new Set(remixOerItems.map((i) => i.sourceId));
+        let added = 0;
+        for (const src of P.readerSources(safeOerSources, remix).filter((x) => used.has(x.id))) {
+          const slug = window.OerCoverage ? OerCoverage.catalogSlugForSource(src) : "";
+          if (!slug) continue;
+          try {
+            const res = await P.pullOpenStaxText({ src, remix, ownSources: [...safeOerSources, ...(remix.sources || [])], slug,
+              onProgress: ({ done, total, label }) => onStep && onStep(label ? "Bringing in OpenStax text: section " + (done + 1) + " of " + total : "Saving the OpenStax text…") });
+            if (!res) continue;
+            remix = res.remix;
+            added += res.added;
+            if (P.openStaxSummary(res)) notes.push(P.openStaxSummary(res));
+          } catch (err) {
+            notes.push("Couldn't bring in the text of " + src.title + " (" + (err?.message || "unknown error") + ").");
+          }
+        }
+        if (remix !== remixData) { OerRemixCore.saveRemix(activeProjectId, remix); setRemixData(remix); }
+        onStep && onStep("Building the readings pages…");
+        const srcs = P.readerSources(safeOerSources, remix);
+        const mods = [];
+        for (const m of modules) {
+          const items = [];
+          for (const raw of (remix.remixPlan[m.moduleNumber] || [])) {
+            const i = OerRemixCore.resolveRemixItem(raw, srcs);
+            items.push(i && i.type === "oer" && i.adapted ? { ...i, editedHtml: (await P.loadEditHtml(activeProjectId, i)) ?? undefined } : i);
+          }
+          mods.push({ moduleNumber: m.moduleNumber, title: m.title, pacing: m.pacing, items });
+        }
+        const book = await P.assembleCourseReader({ courseCode: studio.courseCode, courseTitle: studio.courseTitle, modules: mods, sources: srcs, settings: remix.remixSettings || {} });
+        const out = P.canvasReadingPages(book);
+        const linkedNow = mods.flatMap((m) => m.items.filter((i) => i && i.type === "oer" && !i.hasContent).map((i) => "Module " + m.moduleNumber + ": " + (i.section || i.title)));
+        modules.forEach((m) => {
+          pages[m.moduleNumber] = readingsPageShell(m, out.pages[m.moduleNumber] || ("<h2>Module " + m.moduleNumber + " Readings</h2>" + readingsLinkPageBody(m, { mode: "original" })));
+        });
+        out.images.forEach((im) => files.push({ path: "modules/" + im.path, blob: im.blob }));
+        if (added) notes.unshift("Brought in the text of " + added + " OpenStax section" + (added === 1 ? "" : "s") + ".");
+        if (linkedNow.length) notes.push("Not reproduced in Canvas (linked instead): " + linkedNow.join("; ") + ".");
+        (book.warnings || []).forEach((w) => notes.push(w));
+        return { pages, files, notes, a11y: book.a11y };
+      };
+
+      const openCanvasExport = () => {
+        if (!remixOerItems.length) { handleDownloadCanvasCommonCartridge({ dest: { mode: "original" } }); return; }
+        const d = readingsDestination;
+        setCanvasDialog({
+          mode: d.mode || "original",
+          url: d.url || "",
+          check: d.mode === "pressbooks" && d.links ? { status: "ok", links: d.links, unmatched: d.unmatched || [], base: d.url, chapterCount: d.chapterCount || 0 } : { status: "idle" },
+          busy: "", error: ""
+        });
+      };
+      const checkPressbooksBook = async () => {
+        const url = (canvasDialog?.url || "").trim();
+        setCanvasDialog((d) => ({ ...d, check: { status: "checking" }, error: "" }));
+        try {
+          const res = await OerRemixPublish.pressbooksChapterLinks(url, modules.map((m) => ({ moduleNumber: m.moduleNumber, items: getResolvedRemixItems(m.moduleNumber) })));
+          setCanvasDialog((d) => ({ ...d, url: res.base, check: { status: "ok", ...res } }));
+        } catch (err) {
+          setCanvasDialog((d) => ({ ...d, check: { status: "error", message: "Couldn't read the book: " + (err?.message || "network error") + ". Check the address, and that the book is public." } }));
+        }
+      };
+      const canvasDestFromDialog = () => {
+        const d = canvasDialog || {};
+        if (d.mode === "pressbooks") return { mode: "pressbooks", url: d.check?.base || d.url, links: d.check?.links || {}, unmatched: d.check?.unmatched || [], chapterCount: d.check?.chapterCount || 0, checkedAt: new Date().toISOString() };
+        if (d.mode === "website") return { mode: "website", url: (d.url || "").trim() };
+        return { mode: d.mode || "original" };
+      };
+      const canvasDialogReady = () => {
+        const d = canvasDialog || {};
+        if (d.mode === "pressbooks") return d.check?.status === "ok";
+        if (d.mode === "website") return /^https?:\/\/\S+\.\S+/.test((d.url || "").trim());
+        return true;
+      };
+      const runCanvasExport = (updateOnly) => {
+        const dest = canvasDestFromDialog();
+        setReadingsDestination(dest);
+        handleDownloadCanvasCommonCartridge({ dest, updateOnly });
+      };
+
       const buildOerLibraryHtmlPage = () => {
         const lines = [
           "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + " - Zero-Cost OER Library") + "</title>",
@@ -3885,15 +4019,47 @@
         return lines.join(NL);
       };
 
-      const handleDownloadCanvasCommonCartridge = async () => {
+      const handleDownloadCanvasCommonCartridge = async (opts = {}) => {
         if (!window.JSZip) {
           studio.setStatusBanner("JSZip library still loading—please try again in a moment.");
           return;
         }
+        const dest = opts.dest || readingsDestination;
         setIsPackagingCartridge(true);
         try {
           const zip = new window.JSZip();
           const courseIdent = "cc_" + (studio.courseCode || "IAI").replace(/\W+/g, "_") + "_" + Date.now().toString(36);
+          const readings = await prepareReadingsPages(dest, (msg) => setCanvasDialog((d) => (d ? { ...d, busy: msg } : d)));
+          const readingFiles = readings.files.map((f) => f.path);
+          readings.files.forEach((f) => zip.file(f.path, f.blob));
+          modules.forEach((m) => zip.file("modules/module_" + m.moduleNumber + "_readings.html", readings.pages[m.moduleNumber]));
+          const readingResource = (m) => '    <resource identifier="res_read_' + m.moduleNumber + '" type="webcontent" href="modules/module_' + m.moduleNumber + '_readings.html"><file href="modules/module_' + m.moduleNumber + '_readings.html"/>' +
+            readingFiles.filter((f) => (readings.pages[m.moduleNumber] || "").includes(f.replace(/^modules\//, ""))).map((f) => '<file href="' + f + '"/>').join("") + '</resource>';
+          const destLabel = { original: "the original sources", later: "the original sources", pressbooks: "your Pressbooks book", website: "your reader website", canvas: "Canvas pages" }[dest.mode] || "the original sources";
+
+          if (opts.updateOnly) {
+            // Only the readings pages, with the same identifiers as the full cartridge: importing this into
+            // the Canvas course replaces those pages and leaves everything else alone.
+            const manifestXml = [
+              '<?xml version="1.0" encoding="UTF-8"?>',
+              '<manifest identifier="' + courseIdent + '_readings" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1" xmlns:lomimscc="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/manifest">',
+              '  <metadata><schema>IMS Common Cartridge</schema><schemaversion>1.1.0</schemaversion>',
+              '    <lomimscc:lom><lomimscc:general><lomimscc:title><lomimscc:string language="en-US">' + escapeXml(studio.courseCode + ": readings update") + '</lomimscc:string></lomimscc:title></lomimscc:general></lomimscc:lom>',
+              '  </metadata>',
+              '  <organizations/>',
+              '  <resources>',
+              modules.map(readingResource).join(NL),
+              '  </resources>',
+              '</manifest>'
+            ].join(NL);
+            zip.file("imsmanifest.xml", manifestXml);
+            const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
+            downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Readings_Update.imscc", blob, "application/vnd.ims.imsccv1p1");
+            setCanvasDialog(null);
+            studio.setStatusBanner("Readings update ready: " + modules.length + " readings pages linking to " + destLabel + ". In Canvas: Settings → Import Course Content → Common Cartridge 1.x. It replaces the Module Readings pages only." +
+              (readings.notes.length ? " " + readings.notes.join(" ") : ""));
+            return;
+          }
 
           zip.file("syllabus.html", buildLmsCourseReaderHtmlString());
           zip.file("oer_library.html", buildOerLibraryHtmlPage());
@@ -4037,7 +4203,8 @@
             orgItems.push(
               '        <item identifier="' + mItemId + '">' + NL +
               '          <title>Module ' + m.moduleNumber + ': ' + escapeXml(OerRemixCore.stripModulePrefix(m.title)) + '</title>' + NL +
-              '          <item identifier="' + mItemId + '_page" identifierref="' + mResId + '"><title>Module ' + m.moduleNumber + ' Overview, OER Links &amp; Activities</title></item>' + NL +
+              '          <item identifier="' + mItemId + '_page" identifierref="' + mResId + '"><title>Module ' + m.moduleNumber + ' Overview &amp; Activities</title></item>' + NL +
+              '          <item identifier="item_read_' + m.moduleNumber + '" identifierref="res_read_' + m.moduleNumber + '"><title>Module ' + m.moduleNumber + ' Readings</title></item>' + NL +
               (gradedByModule[m.moduleNumber] || []).map((g) => '          <item identifier="item_' + g.id + '" identifierref="' + g.id + '"><title>' + escapeXml(g.title) + '</title></item>' + NL).join("") +
               '        </item>'
             );
@@ -4045,6 +4212,7 @@
               .map((x) => "modules/materials/" + x.id + (x.slides ? ".pptx" : ".html"))
               .filter((f) => zip.file(f));
             resources.push('    <resource identifier="' + mResId + '" type="webcontent" href="' + mHref + '"><file href="' + mHref + '"/>' + matFiles.map((f) => '<file href="' + f + '"/>').join("") + '</resource>');
+            resources.push(readingResource(m));
           });
 
           orgItems.push('        <item identifier="item_quiz_bank" identifierref="res_qti_bank"><title>Course QTI 1.2 Quiz Bank</title></item>');
@@ -4074,10 +4242,18 @@
 
           const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
           downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Course.imscc", blob, "application/vnd.ims.imsccv1p1");
-          studio.setStatusBanner("Exported Canvas Common Cartridge (.imscc) with live OER hyperlinks, module pages, projects, materials & QTI quiz bank." +
+          setCanvasDialog(null);
+          studio.setStatusBanner("Exported the Canvas cartridge: module pages, readings pages linking to " + destLabel + ", projects, materials and quiz bank." +
+            (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
+            (readings.notes.length ? " " + readings.notes.join(" ") : "") +
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : ""));
+        } catch (err) {
+          console.error(err);
+          setCanvasDialog((d) => (d ? { ...d, error: "The export didn't finish: " + (err?.message || "unknown error") } : d));
+          studio.setStatusBanner("The Canvas export didn't finish: " + (err?.message || "unknown error"));
         } finally {
           setIsPackagingCartridge(false);
+          setCanvasDialog((d) => (d ? { ...d, busy: "" } : d));
         }
       };
 
@@ -4458,6 +4634,110 @@
                       <button type="button" onClick={() => setBuildAllDialog(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button>
                       <button type="button" data-build-all-confirm disabled={!n} onClick={startBuildAll} className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-40">Build {n} module{n === 1 ? "" : "s"}</button>
                     </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {canvasDialog && (() => {
+              const d = canvasDialog;
+              const cov = d.mode === "canvas" ? canvasCoverage() : null;
+              const choice = (mode, title, desc) => (
+                <label className={"flex gap-2 items-start p-2.5 rounded-lg border cursor-pointer " + (d.mode === mode ? "border-indigo-400 bg-indigo-50" : "border-slate-200 hover:bg-slate-50")}>
+                  <input type="radio" name="read-where" value={mode} checked={d.mode === mode} onChange={() => setCanvasDialog((x) => ({ ...x, mode, error: "" }))} className="mt-0.5" />
+                  <span><strong className="text-slate-900">{title}</strong><span className="block text-slate-600">{desc}</span></span>
+                </label>
+              );
+              return (
+                <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4">
+                  <div role="dialog" aria-modal="true" aria-labelledby="canvas-dialog-title" className="bg-white rounded-xl max-w-xl w-full p-5 shadow-xl space-y-3 text-xs max-h-[92vh] overflow-y-auto" data-canvas-dialog>
+                    <h3 id="canvas-dialog-title" className="text-sm font-bold text-slate-900">Where will students read?</h3>
+                    <p className="text-slate-600">Each Canvas module gets a <em>Module Readings</em> page. This decides where its links go, or whether the readings are in Canvas itself.</p>
+                    <fieldset className="space-y-1.5" data-read-where>
+                      <legend className="sr-only">Where students read</legend>
+                      {choice("original", "The original sources", "Each reading links to where it's published, such as openstax.org.")}
+                      {choice("pressbooks", "My Pressbooks book", "Links go to each chapter of the course reader you imported into Pressbooks.")}
+                      {choice("website", "My reader website", "Links go to the course reader website exported from Remix & Publish.")}
+                      {choice("canvas", "Inside Canvas", "The reading text and images are copied onto the Module Readings pages, with attribution.")}
+                      {choice("later", "Not ready yet, decide later", "Link to the original sources for now and switch once the reader is published.")}
+                    </fieldset>
+
+                    {d.mode === "pressbooks" && (
+                      <div className="space-y-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <label className="block font-semibold text-slate-800" htmlFor="pb-book-url">Your Pressbooks book&rsquo;s address</label>
+                        <div className="flex gap-2">
+                          <input id="pb-book-url" type="url" value={d.url} placeholder="https://yourschool.pressbooks.pub/your-book/"
+                            onChange={(e) => setCanvasDialog((x) => ({ ...x, url: e.target.value, check: { status: "idle" } }))}
+                            className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5" data-pb-url />
+                          <button type="button" onClick={checkPressbooksBook} disabled={!d.url.trim() || d.check.status === "checking"} data-pb-check
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-semibold disabled:opacity-50">{d.check.status === "checking" ? "Checking…" : "Find chapters"}</button>
+                        </div>
+                        <p className="text-slate-500">Import the Pressbooks file from Remix &amp; Publish into the book first. The book needs to be public so its chapters can be found.</p>
+                        {d.check.status === "error" && <p className="text-rose-700" role="alert">{d.check.message}</p>}
+                        {d.check.status === "ok" && (
+                          <div role="status" data-pb-result>
+                            <p className="text-emerald-800 font-semibold">Found {remixOerItems.length - d.check.unmatched.length} of {remixOerItems.length} readings in the book.</p>
+                            {d.check.unmatched.length > 0 && (
+                              <div className="text-amber-800">These weren&rsquo;t found and will link to the original source:
+                                <ul className="list-disc ml-4">{d.check.unmatched.slice(0, 10).map((u) => <li key={u}>{u}</li>)}</ul>
+                                {d.check.unmatched.length > 10 && <span>and {d.check.unmatched.length - 10} more.</span>}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {d.mode === "website" && (
+                      <div className="space-y-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <label className="block font-semibold text-slate-800" htmlFor="site-url">Your reader website&rsquo;s address</label>
+                        <input id="site-url" type="url" value={d.url} placeholder="https://yourname.github.io/course-reader/"
+                          onChange={(e) => setCanvasDialog((x) => ({ ...x, url: e.target.value }))} className="w-full border border-slate-300 rounded-lg px-2 py-1.5" data-site-url />
+                        <p className="text-slate-500">Each reading links to its section on the module&rsquo;s page. Publish the website export from Remix &amp; Publish again if you&rsquo;ve changed readings since, so the links match.</p>
+                      </div>
+                    )}
+
+                    {d.mode === "canvas" && cov && (
+                      <div className="space-y-2" data-canvas-coverage>
+                        {cov.fromOpenStax.length > 0 && (
+                          <p className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-900">{cov.fromOpenStax.length} OpenStax section{cov.fromOpenStax.length === 1 ? "" : "s"} will be brought in from OpenStax during the export.</p>
+                        )}
+                        {cov.linked.length > 0 ? (
+                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900" role="alert" data-canvas-warning>
+                            <p className="font-bold">{cov.linked.length} reading{cov.linked.length === 1 ? " can't" : "s can't"} be reproduced in Canvas and will stay as links:</p>
+                            <ul className="list-disc ml-4">{cov.linked.slice(0, 12).map((u) => <li key={u}>{u}</li>)}</ul>
+                            {cov.linked.length > 12 && <p>and {cov.linked.length - 12} more.</p>}
+                            <p className="mt-1">The app only has the text of books you imported as files or from Pressbooks, and OpenStax books. To include these, import the book in <a href={remixPageUrl} className="underline font-semibold">Remix &amp; Publish</a>.</p>
+                          </div>
+                        ) : (
+                          <p className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">Every reading can be reproduced in Canvas.</p>
+                        )}
+                        <p className="text-slate-500">Readings get the same accessibility cleanup as the other exports. Large books make a larger file.</p>
+                      </div>
+                    )}
+
+                    {d.mode === "later" && (
+                      <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">When your Pressbooks book or reader website is published, come back here, choose it, and download a <strong>readings update</strong>: a small file that replaces only the Module Readings pages in your Canvas course.</p>
+                    )}
+
+                    {d.error && <p className="text-rose-700" role="alert">{d.error}</p>}
+                    {d.busy && <p className="text-indigo-800 font-semibold" role="status">{d.busy}</p>}
+
+                    <div className="space-y-2 pt-1 border-t border-slate-100">
+                      <button type="button" data-canvas-export disabled={!canvasDialogReady() || isPackagingCartridge} onClick={() => runCanvasExport(false)}
+                        className="w-full text-left px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50">
+                        <strong>{isPackagingCartridge ? "Building…" : "Download the course cartridge"}</strong>
+                        <span className="block text-indigo-100">For a new Canvas course: modules, readings pages, assignments and quiz bank.</span>
+                      </button>
+                      {d.mode !== "later" && (
+                        <button type="button" data-canvas-update disabled={!canvasDialogReady() || isPackagingCartridge} onClick={() => runCanvasExport(true)}
+                          className="w-full text-left px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-50">
+                          <strong>Download a readings update only</strong>
+                          <span className="block text-slate-600">For a course already imported into Canvas: replaces the Module Readings pages and nothing else. Changes you made to those pages in Canvas are replaced.</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex justify-end"><button type="button" onClick={() => setCanvasDialog(null)} disabled={isPackagingCartridge} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button></div>
                   </div>
                 </div>
               );
@@ -6849,7 +7129,7 @@
                         <div className="flex flex-col sm:flex-row gap-2">
                           <button
                             type="button"
-                            onClick={handleDownloadCanvasCommonCartridge}
+                            onClick={openCanvasExport}
                             disabled={isPackagingCartridge}
                             className="flex-1 py-2.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5"
                           >

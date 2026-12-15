@@ -12,10 +12,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2026-12-27"></script>
+  <script src="assets/oer-remix-publish.js?v=2026-12-28"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2026-12-27"></script>
-  <script src="assets/a11y-cleanup.js?v=2026-12-27"></script>
+  <script src="assets/openstax-content.js?v=2026-12-28"></script>
+  <script src="assets/a11y-cleanup.js?v=2026-12-28"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -295,9 +295,8 @@
       const modules = snapshot?.generatedModulePlan?.modules || [];
       const nodes = snapshot?.graph?.nodes || [];
       const courseSources = snapshot?.oerSources || [];
-      const sourcesFor = (r) => [...courseSources.map((s) => ({ ...s, origin: "course" })), ...(r.sources || []).map((s) => ({ ...s, origin: "reader" }))]
-        // Text brought in on this page (e.g. OpenStax sections) for sources that don't carry their own.
-        .map((s) => (!s.contentId && r.contentAttachments && r.contentAttachments[s.id] ? { ...s, ...r.contentAttachments[s.id] } : s));
+      // Text brought in on this page (e.g. OpenStax sections) is attached to sources that don't carry their own.
+      const sourcesFor = (r) => P.readerSources(courseSources, r);
       const allSources = useMemo(() => sourcesFor(remix), [courseSources, remix.sources, remix.contentAttachments]);
       const nodeAudit = useMemo(() => {
         const map = {};
@@ -532,73 +531,9 @@
       // ---------- OpenStax: bring the assigned sections' text into the reader ----------
       const [openStaxBusy, setOpenStaxBusy] = useState(null); // { id, text }
       const openStaxSlug = (src) => (window.OerCoverage ? OerCoverage.catalogSlugForSource(src) : "");
-      // Finds the book section a reading points at: by number ("2.1") first, then by title.
-      const sectionForLabel = (book, label) => {
-        const raw = String(label || "");
-        const num = (raw.match(/(\d+\.\d+)/) || [])[1];
-        if (num) {
-          const hit = book.sections.find((x) => x.number === num);
-          if (hit) return hit;
-        }
-        const norm = (t) => String(t || "").toLowerCase().replace(/^module\s*\d+\s*[:.\-–]\s*/, "").replace(/^\d+(\.\d+)*\s*/, "").replace(/[^a-z0-9]+/g, " ").trim();
-        const n = norm(raw);
-        if (!n) return null;
-        return book.sections.find((x) => norm(x.title) === n) ||
-          (n.length >= 8 ? book.sections.find((x) => { const t = norm(x.title); return t.length >= 8 && (t.includes(n) || n.includes(t)); }) : null) ||
-          null;
-      };
-      // Downloads any assigned OpenStax sections not yet in this browser and links the readings to them.
-      // Works on a given reader state and returns the new one, so exports can use it straight away.
-      const pullOpenStax = async (src, base, onProgress) => {
-        const own = [...courseSources, ...(base.sources || [])].find((x) => x.id === src.id);
-        if (own && own.contentId) return null; // this source already carries its own imported text
-        const book = await OerCoverage.loadOpenStaxBook(openStaxSlug(src));
-        const items = Object.values(base.remixPlan || {}).flat().filter((i) => i && i.type === "oer" && i.sourceId === src.id);
-        const unmatched = [];
-        const wanted = [];
-        items.forEach((i) => {
-          const sec = sectionForLabel(book, i.section);
-          if (sec) { if (!wanted.some((w) => w.id === sec.id)) wanted.push(sec); }
-          else if (String(i.section || "").trim()) unmatched.push(i.section);
-        });
-        if (!wanted.length) return { remix: base, book, added: 0, wanted: 0, failed: [], unmatched };
-        const existingId = base.contentAttachments?.[src.id]?.contentId;
-        const existing = existingId ? await P.OerContentStore.get(existingId) : null;
-        const have = new Set((existing?.chapters || []).map((c) => c.id));
-        const missing = wanted.filter((x) => !have.has(x.id));
-        const { record, failed } = missing.length
-          ? await OpenStaxContent.importSections(book, missing, onProgress)
-          : { record: { chapters: [], images: {} }, failed: [] };
-        const chapters = [...(existing?.chapters || []), ...record.chapters];
-        const contentId = existingId || newId("osx_");
-        if (record.chapters.length || (existingId && !existing)) {
-          await P.OerContentStore.put(contentId, { chapters, images: { ...(existing?.images || {}), ...record.images }, format: "OpenStax", fileName: book.title });
-        }
-        if (!chapters.length) return { remix: base, book, added: 0, wanted: wanted.length, failed, unmatched };
-        const ids = new Set(chapters.map((c) => c.id));
-        const plan = {};
-        Object.keys(base.remixPlan || {}).forEach((k) => {
-          plan[k] = (base.remixPlan[k] || []).map((i) => {
-            if (!i || i.type !== "oer" || i.sourceId !== src.id) return i;
-            if (i.contentChapterId && ids.has(i.contentChapterId)) return i;
-            const sec = sectionForLabel(book, i.section);
-            if (!sec || !ids.has(sec.id)) return i;
-            return { ...i, contentChapterId: sec.id, changes: !i.changes || i.changes === C.DEFAULT_CHANGES ? C.INCLUDED_CHANGES : i.changes };
-          });
-        });
-        const contentChapters = chapters.map((c) => ({ id: c.id, title: c.title, link: c.link, license: c.license }));
-        return {
-          remix: { ...base, remixPlan: plan, contentAttachments: { ...(base.contentAttachments || {}), [src.id]: { contentId, contentChapters } } },
-          book, added: record.chapters.length, wanted: wanted.length, already: wanted.length - missing.length, failed, unmatched
-        };
-      };
-      const openStaxSummary = (res) => {
-        if (!res) return "";
-        const bits = [];
-        if (res.failed.length) bits.push("Couldn't load " + res.failed.join(", ") + " from " + res.book.title + "; linked instead.");
-        if (res.unmatched.length) bits.push("No section of " + res.book.title + " matches " + res.unmatched.map((u) => "“" + u + "”").join(", ") + "; use a section number like “2.1” to include its text.");
-        return bits.join(" ");
-      };
+      const pullOpenStax = (src, base, onProgress) =>
+        P.pullOpenStaxText({ src, remix: base, ownSources: [...courseSources, ...(base.sources || [])], slug: openStaxSlug(src), onProgress });
+      const openStaxSummary = P.openStaxSummary;
       const includeOpenStaxText = async (src) => {
         if (!openStaxSlug(src) || !window.OpenStaxContent) return;
         setOpenStaxBusy({ id: src.id, text: "Loading the book's contents…" });
