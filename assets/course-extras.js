@@ -112,7 +112,9 @@
     if (!settings || !settings.firstDay) return "";
     const first = new Date(settings.firstDay + "T00:00:00");
     if (isNaN(first)) return "";
-    const week = parseInt((String(mod.pacing || "").match(/(\d+)/) || [])[1], 10) || mod.moduleNumber;
+    // "Weeks 3–4" is due at the end of week 4.
+    const nums = String(mod.pacing || "").match(/\d+/g);
+    const week = (nums && parseInt(nums[nums.length - 1], 10)) || mod.moduleNumber;
     const start = new Date(first);
     start.setDate(first.getDate() + (week - 1) * 7);
     const want = Number.isInteger(Number(settings.dueWeekday)) ? Number(settings.dueWeekday) : 0;
