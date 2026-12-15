@@ -27,15 +27,13 @@
   const SUFFIXES = ["ational", "ization", "fulness", "iveness", "ations", "ation", "itions", "ition", "ments", "ment", "ness",
     "ities", "ity", "ings", "ing", "ions", "ion", "ives", "ive", "ous", "ies", "ied", "ers", "er", "ed", "es", "ly", "al", "s"];
 
-  // Books whose section data ships with the app (assets/openstax/<slug>.json).
-  const BUNDLED_OPENSTAX = {
-    "introductory-statistics-2e": "Introductory Statistics 2e",
-    "calculus-volume-1": "Calculus Volume 1",
-    "biology-2e": "Biology 2e",
-    "psychology-2e": "Psychology 2e",
-    "college-algebra-2e": "College Algebra 2e",
-    "writing-guide": "Writing Guide with Handbook"
-  };
+  // Books whose section data ships with the app: assets/openstax/index.json lists them
+  // (every English OpenStax book, built by tools/build_openstax_catalog.py).
+  const BUNDLED_OPENSTAX = {}; // slug -> { title, license, sections }
+  const openStaxIndexReady = fetch("assets/openstax/index.json")
+    .then((r) => (r.ok ? r.json() : { books: [] }))
+    .then((d) => { (d.books || []).forEach((b) => { BUNDLED_OPENSTAX[b.slug] = b; }); return BUNDLED_OPENSTAX; })
+    .catch(() => BUNDLED_OPENSTAX);
 
   function stem(w) {
     for (const suf of SUFFIXES) {
@@ -53,12 +51,19 @@
     return out;
   }
 
+  function openStaxSlugFromUrl(url) {
+    const m = String(url || "").match(/openstax\.org\/(?:books|details\/books|details)\/([a-z0-9-]+)/i);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  // Returns the bundled OpenStax book for a source, if any. Before the index has loaded,
+  // any OpenStax book link is assumed to be bundled; loading the book confirms it.
   function catalogSlugForSource(src) {
     if (!src) return "";
-    if (src.catalogSlug && BUNDLED_OPENSTAX[src.catalogSlug]) return src.catalogSlug;
-    const m = String(src.url || "").match(/openstax\.org\/(?:books|details\/books)\/([a-z0-9-]+)/i);
-    const slug = m ? m[1].toLowerCase() : "";
-    return BUNDLED_OPENSTAX[slug] ? slug : "";
+    const slug = (src.catalogSlug || openStaxSlugFromUrl(src.url) || "").toLowerCase();
+    if (!slug) return "";
+    if (BUNDLED_OPENSTAX[slug]) return slug;
+    return Object.keys(BUNDLED_OPENSTAX).length ? "" : slug;
   }
 
   const bookCache = new Map();
@@ -95,8 +100,46 @@
         console.warn("Could not load section data for " + slug + "; using chapter titles only.", err);
       }
     }
+    // Books whose full text was imported (uploaded file or read from Pressbooks) live in
+    // IndexedDB via OerRemixPublish.OerContentStore, shared with Remix & Publish.
+    if (src.contentId && global.OerRemixPublish) {
+      try {
+        const record = await global.OerRemixPublish.OerContentStore.get(src.contentId);
+        if (record && Array.isArray(record.chapters) && record.chapters.length) {
+          return {
+            evidence: record.format === "PDF" && !record.hasOutline ? "pages" : "text",
+            bookTitle: src.title,
+            license: src.license,
+            sections: record.chapters.map((c, i) => {
+              const text = String(c.text || "");
+              const counts = {};
+              tokens(text).forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+              return {
+                id: c.id || src.id + "_" + i,
+                number: "",
+                title: c.title || "Section " + (i + 1),
+                label: c.title || "Section " + (i + 1),
+                url: c.link || src.url || "",
+                objectives: c.objectives || [],
+                terms: c.terms || [],
+                headings: c.headings || [],
+                glossary: c.glossary || [],
+                text: text.match(/[^.!?]+[.!?]+/g)?.slice(0, 400).reduce((acc, sent) => {
+                  if (!acc.length || acc[acc.length - 1].length > 600) acc.push(sent.trim()); else acc[acc.length - 1] += " " + sent.trim();
+                  return acc;
+                }, []) || [text.slice(0, 600)],
+                counts,
+                words: text.split(/\s+/).filter(Boolean).length
+              };
+            })
+          };
+        }
+      } catch (err) {
+        console.warn("Couldn't read the imported text for " + (src.title || "a source") + "; using chapter titles only.", err);
+      }
+    }
     const content = String(src.content || "").trim();
-    if (content.length > 200) {
+    if (content.length > 200 && !src.contentId) {
       const paras = content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 40);
       const sections = paras.map((p, i) => {
         const head = p.match(/^((?:Section|Chapter)\s+[\d.&\s]+[^:]{0,90}):/i);
@@ -190,6 +233,7 @@
     const outcomes = Array.isArray(nodes) ? nodes : [];
     const result = {};
     if (!list.length) return result;
+    await openStaxIndexReady;
 
     const books = [];
     for (const src of list) {
@@ -280,6 +324,9 @@
       if (best && best.book.evidence === "titles") {
         rationale += " (Only chapter titles were available for this resource, so this is a weak signal.)";
       }
+      if (best && best.book.evidence === "pages") {
+        rationale += " (This PDF has no bookmarks, so matches point to 5-page ranges.)";
+      }
 
       matches.forEach((mm) => { mm.excerpt = mm.snippet; });
       result[n.id] = {
@@ -302,6 +349,14 @@
   // "Calculus Volume 1 — 2.3 The Limit Laws". Returns [] for sources without bundled data.
   async function sectionsForLabels(src, labels) {
     const slug = catalogSlugForSource(src);
+    if (!slug && src && src.contentId) {
+      const data = await sectionsForSource(src);
+      const wanted = (labels || []).map(String);
+      const book = { sections: data.sections, title: data.bookTitle };
+      return data.sections
+        .filter((s) => wanted.some((l) => l.endsWith(s.label)))
+        .map((s) => ({ ...s, chapter: "", bookTitle: data.bookTitle, book }));
+    }
     if (!slug) return [];
     let book;
     try { book = await loadOpenStaxBook(slug); } catch (_) { return []; }
@@ -431,5 +486,5 @@
       .slice(0, limit);
   }
 
-  global.OerCoverage = { auditCourse, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
+  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
 })(window);

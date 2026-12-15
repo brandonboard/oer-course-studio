@@ -686,7 +686,7 @@
   }
 
   global.OerRemixPublish = {
-    OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText,
+    OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText, sanitizeImportedChapter,
     assembleCourseReader, buildEpub, buildWebsiteZip, defaultBookTitle,
     editKey, compareVersions, suggestChangesText, exportReaderBackup, importReaderBackup, htmlToText
   };

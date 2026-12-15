@@ -15,7 +15,9 @@
   <script src="assets/studio-store.js"></script>
   <script src="assets/studio-shell.js"></script>
   <script src="assets/oer-remix-core.js"></script>
+  <script src="assets/oer-remix-publish.js"></script>
   <script src="assets/oer-coverage.js"></script>
+  <script src="assets/oer-ingest.js"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -66,18 +68,7 @@
       "All Rights Reserved (Library Licensed / Free Access)"
     ];
 
-    // OpenStax now publishes its books under CC BY-NC-SA 4.0 (see help.openstax.org,
-    // "Licensing information for OpenStax textbooks"), and each book's source
-    // metadata on GitHub says the same; some older prefaces still say CC BY.
-    // catalogSlug points at section data in assets/openstax/ used by the coverage check.
-    const QUICK_OER_CATALOG = [
-      { title: "OpenStax Introductory Statistics (2e)", url: "https://openstax.org/details/books/introductory-statistics-2e", catalogSlug: "introductory-statistics-2e", author: "OpenStax", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Sampling & Data; Ch. 2 Descriptive Statistics; Ch. 3 Probability; Ch. 8 Confidence Intervals; Ch. 9 Hypothesis Testing; Ch. 12 Linear Regression" },
-      { title: "OpenStax Biology (2e)", url: "https://openstax.org/details/books/biology-2e", catalogSlug: "biology-2e", author: "OpenStax", license: "CC BY-NC-SA 4.0", chapters: "Unit 1 Chemistry of Life; Unit 2 The Cell; Unit 3 Genetics; Unit 4 Evolutionary Processes; Unit 8 Ecology" },
-      { title: "OpenStax Psychology (2e)", url: "https://openstax.org/details/books/psychology-2e", catalogSlug: "psychology-2e", author: "OpenStax", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Intro to Psychology; Ch. 2 Psychological Research; Ch. 3 Biopsychology; Ch. 6 Learning; Ch. 8 Memory; Ch. 12 Social Psychology" },
-      { title: "OpenStax College Algebra (2e)", url: "https://openstax.org/details/books/college-algebra-2e", catalogSlug: "college-algebra-2e", author: "OpenStax", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Prerequisites; Ch. 2 Equations & Inequalities; Ch. 3 Functions; Ch. 5 Polynomial & Rational Functions; Ch. 6 Exponential & Logarithmic Functions" },
-      { title: "OpenStax Writing Guide with Handbook", url: "https://openstax.org/details/books/writing-guide", catalogSlug: "writing-guide", author: "OpenStax", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Rhetorical Situation; Ch. 4 Rhetorical Analysis; Ch. 10 Position Argument; Ch. 13 Research Process" },
-      { title: "OpenStax Calculus Volume 1", url: "https://openstax.org/details/books/calculus-volume-1", catalogSlug: "calculus-volume-1", author: "Gilbert Strang & Edwin Herman (OpenStax)", license: "CC BY-NC-SA 4.0", chapters: "Ch. 1 Functions and Graphs; Ch. 2 Limits; Ch. 3 Derivatives; Ch. 4 Applications of Derivatives; Ch. 5 Integration; Ch. 6 Applications of Integration" }
-    ];
+
 
     const OPEN_PEDAGOGY_AGENCY_DEFAULT =
       "Student Agency & Licensing Policy: You retain full copyright over your work. If you choose to share your artifact publicly in our course OER companion guide, you may select your preferred Creative Commons license (such as CC BY 4.0 or CC BY-NC-SA 4.0) and attribution name (real name or pseudonym). An equivalent private submission option is always available with zero impact on your grade.";
@@ -110,7 +101,7 @@
           if (src) {
             const firstCh = getChaptersList(src)[0] || "Aligned Section";
             const chLabel = audit.matchedChapter || firstCh;
-            const sectionUrl = audit.matchedUrl || src.url || "https://openstax.org";
+            const sectionUrl = audit.matchedUrl || src.url || "";
             const key = sectionUrl + "|" + chLabel;
             if (!seenUrls.has(key)) {
               seenUrls.add(key);
@@ -130,7 +121,7 @@
         const matchedSrc = (oerSources || []).find((s) => s?.title && rStr.toLowerCase().includes(String(s.title).toLowerCase().slice(0, 14)));
         if (matchedSrc) {
           // Link straight to the section when the coverage check found it.
-          let sectionUrl = matchedSrc.url || "https://openstax.org";
+          let sectionUrl = matchedSrc.url || "";
           Object.values(auditMap || {}).forEach((a) => (a?.matches || []).forEach((m) => {
             if (m.sourceId === matchedSrc.id && m.sectionLabel && rStr.endsWith(m.sectionLabel) && m.url) sectionUrl = m.url;
           }));
@@ -154,7 +145,7 @@
         links.push({
           title: primary.title || "OER Resource",
           chapter: ch,
-          url: primary.url || "https://openstax.org",
+          url: primary.url || "",
           license: primary.license || UNSPECIFIED_LICENSE
         });
       }
@@ -2153,14 +2144,19 @@
           id: "oer_" + Date.now().toString(36),
           title: src.title.trim(),
           author: (src.author || "").trim(),
-          url: src.url.trim() || "https://openstax.org",
+          url: src.url.trim(),
           license: src.license || UNSPECIFIED_LICENSE,
           chapters: src.chapters.trim() || "Full OER Textbook / Resource",
           ...(src.catalogSlug ? { catalogSlug: src.catalogSlug } : {})
         };
+        if (!preset) setNewOerForm({ title: "", author: "", url: "", license: "", chapters: "" });
+        await attachSource(added);
+      };
+
+      // Adds a source to the course, checks coverage and updates module readings.
+      const attachSource = async (added) => {
         const nextSources = [...safeOerSources, added];
         studio.setOerSources(nextSources);
-        if (!preset) setNewOerForm({ title: "", author: "", url: "", license: "", chapters: "" });
 
         setIsAuditingOer(true);
         try {
@@ -2168,10 +2164,67 @@
           studio.setAiAuditMap(nextAudit);
           if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
           else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          studio.setStatusBanner("Added OER source, audited outcomes, and aligned module readings: " + added.title);
+          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome.");
         } finally {
           setIsAuditingOer(false);
         }
+      };
+
+      // ---- Adding a resource by link or file (assets/oer-ingest.js) ----
+      const [addLink, setAddLink] = useState("");
+      const [linkCheck, setLinkCheck] = useState(null);
+      const handleCheckLink = async () => {
+        if (!addLink.trim()) return;
+        setLinkCheck({ kind: "checking" });
+        try {
+          setLinkCheck(await window.OerIngest.analyzeLink(addLink));
+        } catch (err) {
+          setLinkCheck({ kind: "unreadable", message: "Couldn't check that link: " + (err?.message || "unknown error") });
+        }
+      };
+      const runImport = async (label, work) => {
+        setAiProgress({ title: label, step: "Starting…", percent: 3 });
+        try {
+          const added = await work((step, percent) => setAiProgress({ title: label, step, percent }));
+          setAiProgress(null);
+          await attachSource(added);
+          setAddLink("");
+          setLinkCheck(null);
+          if (!added.license) studio.setStatusBanner("Added " + added.title + ". No license was found in it, so set the license in the list before you assign it.");
+        } catch (err) {
+          console.error(err);
+          setAiProgress(null);
+          studio.setStatusBanner("Couldn't add that resource: " + (err?.message || "unknown error"));
+        }
+      };
+      const handleAddCheckedLink = () => {
+        const info = linkCheck;
+        if (!info) return;
+        if (info.kind === "openstax") {
+          runImport("Adding " + info.title, async () => ({
+            id: "oer_" + Date.now().toString(36),
+            title: info.title,
+            author: "OpenStax",
+            url: info.url,
+            license: info.license,
+            catalogSlug: info.slug,
+            chapters: ""
+          }));
+        } else if (info.kind === "pressbooks") {
+          runImport("Reading " + info.title + " from Pressbooks", async (progress) => {
+            const parsed = await window.OerIngest.importPressbooks(info, progress);
+            progress("Saving " + parsed.chapters.length + " chapters…", 95);
+            return window.OerIngest.saveAsSource(parsed, { url: info.url });
+          });
+        }
+      };
+      const handleUploadResource = (file) => {
+        if (!file) return;
+        runImport("Reading " + file.name, async (progress) => {
+          const parsed = await window.OerIngest.parseFile(file, progress);
+          progress("Saving " + parsed.chapters.length + " sections…", 95);
+          return window.OerIngest.saveAsSource(parsed, { url: addLink.trim(), fileName: file.name });
+        });
       };
 
       const handleUpdateOerLicense = (id, nextLicense) => {
@@ -2213,7 +2266,7 @@
           );
           studio.setAiAuditMap(nextAudit);
           syncModuleReadings(safeOerSources, nextAudit);
-          studio.setStatusBanner("Completed multi-signal OER coverage audit across all " + studio.graph.nodes.length + " outcomes.");
+          studio.setStatusBanner("Checked coverage for all " + studio.graph.nodes.length + " outcomes.");
         } finally {
           setIsAuditingOer(false);
         }
@@ -2290,8 +2343,8 @@
         if (oerLinks.length) {
           oerLinks.forEach((lk) => {
             lines.push(
-              "<li><a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" +
-              escapeXml(lk.chapter) + "</a> (" + escapeXml(lk.title) + " • " + escapeXml(lk.license) + ")</li>"
+              "<li>" + (lk.url ? "<a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(lk.chapter) + "</a>" : escapeXml(lk.chapter)) +
+              " (" + escapeXml(lk.title) + " • " + escapeXml(lk.license) + ")</li>"
             );
           });
         } else {
@@ -2348,8 +2401,8 @@
         if (safeOerSources.length) {
           safeOerSources.forEach((src) => {
             lines.push("<div class='src'>");
-            lines.push("<h2><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.title) + " ↗</a></h2>");
-            lines.push("<p><strong>License:</strong> " + escapeXml(src.license || UNSPECIFIED_LICENSE) + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "https://openstax.org") + "</a></p>");
+            lines.push("<h2><a href='" + escapeXml(src.url || "#") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.title) + " ↗</a></h2>");
+            lines.push("<p><strong>License:</strong> " + escapeXml(src.license || UNSPECIFIED_LICENSE) + " | <strong>Direct URL:</strong> <a href='" + escapeXml(src.url || "#") + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(src.url || "#") + "</a></p>");
             lines.push("<p><strong>Covered Chapters / Units:</strong> " + escapeXml(getChaptersDisplayString(src)) + "</p>");
             lines.push("</div>");
           });
@@ -2404,7 +2457,7 @@
               '<?xml version="1.0" encoding="UTF-8"?>',
               '<webLink xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imswl_v1p1">',
               '  <title>' + escapeXml((src.title || "OER Resource") + " (" + (src.license || UNSPECIFIED_LICENSE) + ")") + '</title>',
-              '  <url href="' + escapeXml(src.url || "https://openstax.org") + '" target="_blank"/>',
+              '  <url href="' + escapeXml(src.url || "#") + '" target="_blank"/>',
               '</webLink>'
             ].join(NL);
             zip.file(wlFile, webLinkXml);
@@ -2491,7 +2544,7 @@
           htmlLines.push("<div class='oer-banner'><strong>Integrated Zero-Cost OER Textbooks (Live Links):</strong><ul>");
           safeOerSources.forEach((src) => {
             htmlLines.push(
-              "<li><a href='" + escapeXml(src.url || "https://openstax.org") + "' target='_blank' rel='noopener noreferrer'>" +
+              "<li><a href='" + escapeXml(src.url || "#") + "' target='_blank' rel='noopener noreferrer'>" +
               escapeXml(src.title || "OER Resource") + "</a> (" + escapeXml(src.license || UNSPECIFIED_LICENSE) + ") — " + escapeXml(getChaptersDisplayString(src)) + "</li>"
             );
           });
@@ -2516,7 +2569,7 @@
           if (oerLinks.length) {
             htmlLines.push(
               oerLinks
-                .map((lk) => "<a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(lk.chapter) + "</a> (" + escapeXml(lk.license) + ")")
+                .map((lk) => (lk.url ? "<a href='" + escapeXml(lk.url) + "' target='_blank' rel='noopener noreferrer'>" + escapeXml(lk.chapter) + "</a>" : escapeXml(lk.chapter)) + " (" + escapeXml(lk.license) + ")")
                 .join("; ")
             );
           } else {
@@ -2554,7 +2607,7 @@
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Links",
           ...(safeOerSources.length
-            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** (" + (s.license || UNSPECIFIED_LICENSE) + ") — " + getChaptersDisplayString(s))
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "#") + ")** (" + (s.license || UNSPECIFIED_LICENSE) + ") — " + getChaptersDisplayString(s))
             : ["- No OER sources attached yet"]),
           "",
           "## Course Schedule & Module Plan",
@@ -2622,7 +2675,7 @@
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Hyperlinks",
           ...(safeOerSources.length
-            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "https://openstax.org") + ")** — License: `" + (s.license || UNSPECIFIED_LICENSE) + "`")
+            ? safeOerSources.map((s) => "- **[" + (s.title || "OER Resource") + "](" + (s.url || "#") + ")** — License: `" + (s.license || UNSPECIFIED_LICENSE) + "`")
             : ["- No OER sources attached yet."]),
           "",
           "## Outcome-by-Outcome Transfer Alignment Matrix",
@@ -4132,7 +4185,7 @@
                           <ul className="list-disc pl-4 space-y-1 leading-relaxed">
                             <li>It matches words, not meaning. An outcome worded differently from the book can be missed, and a shared word (&ldquo;limit&rdquo; in calculus and in the Central Limit Theorem) can give a false partial match.</li>
                             <li>A match means the topic is discussed there, not that it&rsquo;s taught at the depth or Bloom&rsquo;s level your outcome needs.</li>
-                            <li>Section-level detail is included for these OpenStax books: {Object.values((window.OerCoverage && window.OerCoverage.BUNDLED_OPENSTAX) || {}).join(", ")}. For other links, it can only compare against the chapter titles you type in.</li>
+                            <li>What it can read: every OpenStax book (section data comes with the app), Pressbooks books (read through Pressbooks&rsquo; public interface), and any PDF, EPUB or Word file you upload. Other links can&rsquo;t be read by a browser app; for those it can only compare chapter titles you type in.</li>
                           </ul>
                           <p className="leading-relaxed font-semibold">Treat results as a starting point: open the section and confirm before you assign it.</p>
                         </div>
@@ -4154,29 +4207,70 @@
                     </a>
                   </div>
 
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
-                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                      <div className="text-xs font-bold text-slate-800">Quick-Add OpenStax Peer-Reviewed Textbooks</div>
-                      <div className="text-[11px] text-slate-500">OpenStax books are CC BY-NC-SA 4.0 (noncommercial; adaptations must use the same license).</div>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {QUICK_OER_CATALOG.map((book) => (
-                        <button
-                          key={book.title}
-                          type="button"
-                          onClick={() => handleAddOerSource(book)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 text-xs font-semibold text-slate-800 transition"
-                        >
-                          + {book.title}
-                          <span className={"ml-1.5 text-[10px] font-bold " + (book.license === "CC BY 4.0" ? "text-emerald-700" : "text-amber-700")}>{book.license}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add Custom OER / Link</h3>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add a Textbook or Resource</h3>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
+                        <div className="flex gap-1.5">
+                          <input
+                            value={addLink}
+                            onChange={(e) => { setAddLink(e.target.value); setLinkCheck(null); }}
+                            onKeyDown={(e) => { if (e.key === "Enter") handleCheckLink(); }}
+                            placeholder="https://openstax.org/… or a Pressbooks book"
+                            aria-label="Link to an open textbook"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                          />
+                          <button type="button" onClick={handleCheckLink} disabled={!addLink.trim() || linkCheck?.kind === "checking"} className="px-2.5 py-1.5 rounded-md bg-slate-800 text-white text-xs font-bold disabled:opacity-40">
+                            {linkCheck?.kind === "checking" ? "Checking…" : "Check"}
+                          </button>
+                        </div>
+                      </div>
+                      {linkCheck && linkCheck.kind !== "checking" && (
+                        <div data-link-check={linkCheck.kind} className={"p-2.5 rounded-lg border text-[11px] leading-relaxed " + (linkCheck.kind === "openstax" || linkCheck.kind === "pressbooks" ? "bg-emerald-50 border-emerald-200 text-emerald-950" : "bg-amber-50 border-amber-200 text-amber-950")}>
+                          {linkCheck.kind === "openstax" && (
+                            <>
+                              <strong>✓ {linkCheck.title}</strong> ({linkCheck.sections} sections, {linkCheck.license}). Coverage is checked section by section.
+                              <button type="button" onClick={handleAddCheckedLink} className="mt-2 w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Add to course</button>
+                            </>
+                          )}
+                          {linkCheck.kind === "pressbooks" && (
+                            <>
+                              <strong>✓ Pressbooks book: {linkCheck.title}</strong>, {linkCheck.chapterCount} chapters{linkCheck.license ? ", " + linkCheck.license : ", license not stated in its metadata"}. The app will read the chapters&rsquo; text (images stay on the Pressbooks site).
+                              <button type="button" onClick={handleAddCheckedLink} className="mt-2 w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Read chapters &amp; add to course</button>
+                            </>
+                          )}
+                          {!["openstax", "pressbooks"].includes(linkCheck.kind) && (
+                            <>
+                              <strong>The app can&rsquo;t read this link.</strong> {linkCheck.message}
+                            </>
+                          )}
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Or upload the book (PDF, EPUB or Word)</label>
+                        <input
+                          type="file"
+                          accept=".pdf,.epub,.docx"
+                          aria-label="Upload a textbook file"
+                          onChange={(e) => { handleUploadResource(e.target.files?.[0]); e.target.value = ""; }}
+                          className="w-full text-[11px]"
+                        />
+                        <p className="text-[10px] text-slate-500 mt-1">The text stays in this browser. PDFs work best when they have bookmarks for chapters and sections. If you pasted a link above, it&rsquo;s kept as the book&rsquo;s link.</p>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        <div className="font-semibold text-slate-700 mb-0.5">Find open textbooks</div>
+                        <a className="text-indigo-700 hover:underline" href="https://openstax.org/subjects" target="_blank" rel="noreferrer">OpenStax</a>{" · "}
+                        <a className="text-indigo-700 hover:underline" href="https://open.umn.edu/opentextbooks" target="_blank" rel="noreferrer">Open Textbook Library</a>{" · "}
+                        <a className="text-indigo-700 hover:underline" href="https://pressbooks.directory" target="_blank" rel="noreferrer">Pressbooks Directory</a>{" · "}
+                        <a className="text-indigo-700 hover:underline" href="https://www.oercommons.org" target="_blank" rel="noreferrer">OER Commons</a>{" · "}
+                        <a className="text-indigo-700 hover:underline" href="https://libretexts.org" target="_blank" rel="noreferrer">LibreTexts</a>
+                      </div>
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Add with chapter titles only (weak check)</summary>
+                        <div className="space-y-3 mt-2">
+                          <p className="text-[11px] text-slate-500">For resources you can&rsquo;t link or upload. Coverage is checked only against the chapter titles you type.</p>
+
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Resource Title *</label>
                         <input
@@ -4236,6 +4330,8 @@
                       >
                         + Add to Course OER Library
                       </button>
+                        </div>
+                      </details>
                     </div>
 
                     <div className="lg:col-span-2 space-y-3">
@@ -4264,26 +4360,43 @@
                                       ))}
                                     </select>
                                   </div>
-                                  <p className="text-[11px] text-slate-600">{getChaptersDisplayString(src)}</p>
+                                  {getChaptersList(src).length > 0 && (
+                                    <p className="text-[11px] text-slate-600">
+                                      {getChaptersList(src).slice(0, 6).join("; ")}
+                                      {getChaptersList(src).length > 6 ? " … and " + (getChaptersList(src).length - 6) + " more" : ""}
+                                    </p>
+                                  )}
                                   {(() => {
                                     const hasSections = window.OerCoverage && window.OerCoverage.catalogSlugForSource(src);
                                     const matched = studio.graph.nodes.filter((n) => (studio.nodeOerAuditMap[n.id]?.matches || []).some((m) => m.sourceId === src.id && n && studio.nodeOerAuditMap[n.id].status !== "uncovered")).length;
                                     return (
                                       <p className="text-[11px] text-slate-500">
-                                        {hasSections ? "Section-level coverage data included. " : src.content ? "Checked against the text you imported. " : "Only the chapter titles above can be checked. "}
+                                        {hasSections
+                                          ? "Checked section by section (OpenStax data). "
+                                          : src.contentId
+                                            ? (src.textSource === "pdf-pages" ? "Checked against the uploaded PDF in 5-page ranges (it has no bookmarks). " : "Checked against the full text" + (src.importedFrom ? " (" + src.importedFrom.split(":")[0] + ")" : "") + ". ")
+                                            : "Only the chapter titles below can be checked, so results are weak. Upload the book for a real check. "}
                                         <strong className="text-slate-700">Matches {matched} of {studio.graph.nodes.length} outcomes.</strong>
-                                        {hasSections && src.license && src.license !== "CC BY-NC-SA 4.0" && (
-                                          <span className="block text-amber-700">
-                                            OpenStax now lists this book as CC BY-NC-SA 4.0.{" "}
-                                            <button type="button" className="underline font-semibold" onClick={() => handleUpdateOerLicense(src.id, "CC BY-NC-SA 4.0")}>Update license</button>
-                                          </span>
-                                        )}
+                                        {(() => {
+                                          const bookLicense = hasSections && window.OerCoverage.BUNDLED_OPENSTAX[hasSections]?.license;
+                                          return bookLicense && src.license !== bookLicense ? (
+                                            <span className="block text-amber-700">
+                                              OpenStax lists this book as {bookLicense}.{" "}
+                                              <button type="button" className="underline font-semibold" onClick={() => handleUpdateOerLicense(src.id, bookLicense)}>Update license</button>
+                                            </span>
+                                          ) : null;
+                                        })()}
+                                        {!src.license && <span className="block text-amber-700">No license recorded: set it before you assign this.</span>}
                                       </p>
                                     );
                                   })()}
-                                  <a href={src.url || "https://openstax.org"} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block font-semibold">
-                                    {src.url || "https://openstax.org"} ↗
-                                  </a>
+                                  {src.url ? (
+                                    <a href={src.url} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block font-semibold">
+                                      {src.url} ↗
+                                    </a>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500">{src.importedFrom || "No link"}</span>
+                                  )}
                                 </div>
                                 <button
                                   type="button"

@@ -11,6 +11,7 @@ Usage:
   git clone --depth 1 --filter=blob:none --sparse https://github.com/openstax/osbooks-calculus-bundle
   (cd osbooks-calculus-bundle && git sparse-checkout set --no-cone 'collections/*' '/modules/*/index.cnxml')
   python3 tools/build_openstax_catalog.py osbooks-calculus-bundle calculus-volume-1 assets/openstax
+  python3 tools/build_openstax_catalog.py --index assets/openstax     # after adding books
 
 The stemmer and stop words here must match assets/oer-coverage.js.
 """
@@ -214,7 +215,23 @@ def build(repo, slug, outdir):
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     return out
 
+def build_index(outdir):
+    """Write <outdir>/index.json (slug, title, license, section count) so the app can
+    recognize any bundled book from a pasted link."""
+    books = []
+    for name in sorted(os.listdir(outdir)):
+        if name.endswith(".json") and name != "index.json":
+            d = json.load(open(os.path.join(outdir, name)))
+            books.append({"slug": d["slug"], "title": d["title"], "license": d["license"], "sections": len(d["sections"])})
+    with open(os.path.join(outdir, "index.json"), "w") as f:
+        json.dump({"books": books}, f, separators=(",", ":"))
+    print(len(books), "books in index")
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--index":
+        build_index(sys.argv[2])
+        sys.exit(0)
     repo, slug, outdir = sys.argv[1:4]
     o = build(repo, slug, outdir)
     print(slug, o["license"], len(o["sections"]), "sections", os.path.getsize(os.path.join(outdir, slug + ".json")) // 1024, "KB")
+
