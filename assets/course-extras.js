@@ -270,12 +270,19 @@
     return parts.join("\n");
   }
 
+  // Cards come from the book's glossary: the section's own entries, or (for books that keep
+  // their glossary elsewhere) book glossary entries for the section's listed key terms.
   function flashcards(sections) {
     const seen = new Set();
     const cards = [];
-    sections.forEach((s) => (s.glossary || []).forEach(([t, d]) => {
-      if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); cards.push([t, d]); }
-    }));
+    const add = (t, d) => { if (t && d && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); cards.push([t, d]); } };
+    sections.forEach((s) => {
+      (s.glossary || []).forEach(([t, d]) => add(t, d));
+      const terms = new Set((s.terms || []).map((x) => String(x).toLowerCase()));
+      if (terms.size && s.book && Array.isArray(s.book.sections)) {
+        s.book.sections.forEach((x) => (x.glossary || []).forEach(([t, d]) => { if (terms.has(String(t).toLowerCase())) add(t, d); }));
+      }
+    });
     return cards;
   }
 
@@ -283,7 +290,7 @@
   function generateMaterial(kind, mod, sections, outcomes) {
     const base = { id: uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "" };
     if (kind === "slides") {
-      const slides = slideOutline(mod, sections, outcomes);
+      const slides = global.SlideDesign ? global.SlideDesign.localDeck(mod, sections, outcomes, "", mod.cleanTitle) : slideOutline(mod, sections, outcomes);
       return { ...base, title: "Slides: Module " + mod.moduleNumber, slides };
     }
     if (kind === "notes" || kind === "study_guide") {
@@ -311,6 +318,7 @@
     if (kind === "slides") return ctx + 'Write a lecture slide deck (10-16 slides). Return JSON {"slides":[{"title":"...","bullets":["..."],"notes":"speaker notes"}]}. Max 6 short bullets per slide.';
     if (kind === "notes") return ctx + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "flashcards") return ctx + 'Write 12-20 flashcards for this reading\'s key terms and ideas: a term or short question on the front, a plain-language definition or answer (under 35 words) on the back. Return JSON {"cards":[{"front":"...","back":"..."}]}.';
     if (kind === "practice") return ctx + 'Write 8 practice problems of increasing difficulty with full worked solutions. Return JSON {"problems":[{"problem":"...","solution":"..."}]}.';
     return null;
   }
@@ -347,7 +355,9 @@
     });
   }
 
-  async function slidesToPptxBlob(item) {
+  // Designed decks (assets/slide-design.js) when available; the plain layout otherwise.
+  async function slidesToPptxBlob(item, theme, meta) {
+    if (global.SlideDesign) return global.SlideDesign.renderPptx(item.slides || [], theme || item.theme || {}, meta || { title: item.title });
     const Pptx = await loadPptx();
     const pptx = new Pptx();
     pptx.layout = "LAYOUT_WIDE";
@@ -387,6 +397,7 @@
     if (item.html) return item.html;
     if (item.cards) return flashcardsHtml(item);
     if (item.problems) return "<h1>" + esc(item.title) + "</h1>" + practiceHtml(item.problems, false);
+    if (item.slides && global.SlideDesign) return "<h1>" + esc(item.title) + "</h1>" + item.slides.map((sl) => { const x = global.SlideDesign.slideText(sl); return "<h2>" + esc(x.title) + "</h2><ul>" + x.lines.map((b) => "<li>" + esc(b) + "</li>").join("") + "</ul>"; }).join("");
     if (item.slides) return "<h1>" + esc(item.title) + "</h1>" + item.slides.map((s) => "<h2>" + esc(s.title) + "</h2><ul>" + (s.bullets || []).map((b) => "<li>" + esc(b) + "</li>").join("") + "</ul>").join("");
     return "";
   }
