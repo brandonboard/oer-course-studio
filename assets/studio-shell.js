@@ -15,6 +15,46 @@
     children
   }) {
     const [showApiModal, setShowApiModal] = useState(false);
+
+    // First-run prompt to set up AI. "Not now" hides it until the next visit;
+    // "Don't show again" hides it for good. It never shows once any key is saved.
+    const WELCOME_DISMISSED = "iai_ai_welcome_dismissed_v1";
+    const WELCOME_SNOOZED = "iai_ai_welcome_snoozed";
+    const [showWelcome, setShowWelcome] = useState(() => {
+      try {
+        if (window.AiProviders.hasAnyKey()) return false;
+        if (localStorage.getItem(WELCOME_DISMISSED)) return false;
+        if (sessionStorage.getItem(WELCOME_SNOOZED)) return false;
+      } catch (e) {}
+      return true;
+    });
+    const [welcomeKey, setWelcomeKey] = useState("");
+    const [welcomeNever, setWelcomeNever] = useState(false);
+    const [welcomeState, setWelcomeState] = useState(null); // { busy } | { ok:false, text }
+    const closeWelcome = () => {
+      try {
+        if (welcomeNever) localStorage.setItem(WELCOME_DISMISSED, "1");
+        sessionStorage.setItem(WELCOME_SNOOZED, "1");
+      } catch (e) {}
+      setShowWelcome(false);
+    };
+    const saveWelcomeKey = (k) => {
+      if (studio && typeof studio.saveApiConfig === "function") studio.saveApiConfig("gemini", k, "");
+      else window.AiProviders.save({ provider: "gemini", key: k, model: "" });
+      if (studio?.setStatusBanner) studio.setStatusBanner("Gemini is set up. AI drafting is now available throughout the app.");
+      setShowWelcome(false);
+    };
+    const checkWelcomeKey = async () => {
+      const k = welcomeKey.trim();
+      if (!k) return;
+      setWelcomeState({ busy: true });
+      try {
+        await window.AiProviders.testKey("gemini", k, "");
+        saveWelcomeKey(k);
+      } catch (e) {
+        setWelcomeState({ ok: false, text: e.message || String(e) });
+      }
+    };
     const AI = window.AiProviders;
     const [providerDraft, setProviderDraft] = useState(studio?.aiProvider || "gemini");
     const [apiKeyDraft, setApiKeyDraft] = useState(studio?.apiKey || "");
@@ -294,6 +334,106 @@
         rightSidebar
       ),
 
+      // First-run AI setup prompt
+      showWelcome && !showApiModal
+        ? h(
+            "div",
+            { className: "fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4", "data-ai-welcome": "" },
+            h(
+              "div",
+              { role: "dialog", "aria-modal": "true", "aria-labelledby": "ai-welcome-title", className: "bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 text-sm max-h-[92vh] overflow-y-auto" },
+              h("h2", { id: "ai-welcome-title", className: "text-lg font-bold text-slate-900" }, "Get the most out of OER Course Studio: add an AI key"),
+              h(
+                "p",
+                { className: "text-slate-700 leading-relaxed" },
+                "Everything in the app works without AI, but functionality is limited. With a key, the app can draft learning outcomes, quiz questions, multi-week projects, lecture slides, study guides and practice problems for you. Your key stays in this browser, and only titles, objectives and headings are sent, never the text of your OER books."
+              ),
+              h(
+                "div",
+                { className: "rounded-lg border border-indigo-200 bg-indigo-50/60 p-4 space-y-3" },
+                h("div", { className: "font-bold text-indigo-900" }, "Recommended: Google Gemini (free tier, no credit card)"),
+                h(
+                  "div",
+                  { className: "rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900", "data-personal-account-note": "" },
+                  h("strong", null, "Use a personal Google account. "),
+                  "Gemini keys can't be created with a Waubonsee account. Sign in to Google AI Studio with a personal Gmail or Google account instead."
+                ),
+                h(
+                  "ol",
+                  { className: "space-y-2 text-xs text-slate-800" },
+                h("li", { className: "flex gap-2" }, h("span", { className: "shrink-0 w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center" }, "1"), h("span", null, "Open ", h("a", { href: "https://aistudio.google.com/apikey", target: "_blank", rel: "noopener noreferrer", className: "text-indigo-700 underline font-semibold" }, "Google AI Studio"), " and sign in with your personal Google account.")),
+                h("li", { className: "flex gap-2" }, h("span", { className: "shrink-0 w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center" }, "2"), h("span", null, "Click ", h("strong", null, "Create API key"), " and copy it.")),
+                h("li", { className: "flex gap-2" }, h("span", { className: "shrink-0 w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center" }, "3"), h("span", null, "Paste it below and click ", h("strong", null, "Check and save"), "."))
+                ),
+                h(
+                  "div",
+                  { className: "flex gap-2" },
+                  h("input", {
+                    "data-welcome-key": "",
+                    type: "password",
+                    autoComplete: "off",
+                    "aria-label": "Gemini API key",
+                    placeholder: "Paste your Gemini key (AIza...)",
+                    value: welcomeKey,
+                    onChange: (e) => { setWelcomeKey(e.target.value); setWelcomeState(null); },
+                    onKeyDown: (e) => { if (e.key === "Enter") checkWelcomeKey(); },
+                    className: "flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-md text-xs"
+                  }),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      "data-welcome-save": "",
+                      disabled: !welcomeKey.trim() || (welcomeState && welcomeState.busy),
+                      onClick: checkWelcomeKey,
+                      className: "px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+                    },
+                    welcomeState && welcomeState.busy ? "Checking…" : "Check and save"
+                  )
+                ),
+                welcomeState && welcomeState.ok === false
+                  ? h(
+                      "div",
+                      { className: "text-xs text-red-700 space-y-1", role: "alert", "data-welcome-error": "" },
+                      h("p", null, "That key didn't work: " + welcomeState.text),
+                      h(
+                        "button",
+                        { type: "button", onClick: () => saveWelcomeKey(welcomeKey.trim()), className: "underline text-slate-600" },
+                        "Save it anyway"
+                      )
+                    )
+                  : null
+              ),
+              h(
+                "p",
+                { className: "text-xs text-slate-600" },
+                "Prefer Claude, OpenAI or OpenRouter? ",
+                h(
+                  "button",
+                  { type: "button", "data-welcome-other": "", onClick: () => { setShowWelcome(false); openAiSettings(); }, className: "text-indigo-700 underline font-semibold" },
+                  "Choose another provider"
+                ),
+                " (these are pay-as-you-go). You can change this any time from the AI button at the top of the page."
+              ),
+              h(
+                "div",
+                { className: "flex items-center justify-between gap-3 pt-1 border-t border-slate-100" },
+                h(
+                  "label",
+                  { className: "flex items-center gap-1.5 text-xs text-slate-500 pt-3" },
+                  h("input", { type: "checkbox", checked: welcomeNever, onChange: (e) => setWelcomeNever(e.target.checked) }),
+                  "Don't show this again"
+                ),
+                h(
+                  "button",
+                  { type: "button", "data-welcome-skip": "", onClick: closeWelcome, className: "mt-3 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50" },
+                  "Not now, continue with limited features"
+                )
+              )
+            )
+          )
+        : null,
+
       // AI provider settings modal
       showApiModal
         ? h(
@@ -324,7 +464,7 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "Everything works without AI. Adding a key lets the app draft outcomes, quiz questions, projects and course materials. Your key stays in this browser and is sent only to the provider you choose. Only titles, objectives and headings go into prompts, never the text of your OER books."
+                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and course materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Only titles, objectives and headings go into prompts, never the text of your OER books."
               ),
               h(
                 "div",
