@@ -414,9 +414,10 @@
         const attributionHtml = "<p class='attribution'><small>" + OerRemixCore.buildTaslAttributionHtml(tasl) + adaptedNote + "</small></p>";
         const sourceLine = "<p class='reading-source'>From <cite>" + esc(item.title) + "</cite>" + (item.author ? " by " + esc(item.author) : "") + "</p>";
         const instructions = item.instructions ? "<p class='instructions'><strong>Reading instructions:</strong> " + esc(item.instructions) + "</p>" : "";
-        parts.push("<section class='reading'><h2>" + esc(label) + "</h2>" + sourceLine + instructions + body + glossaryHtml + attributionHtml + "</section>");
+        parts.push("<section class='reading' id='r-" + esc(item.id) + "'><h2>" + esc(label) + "</h2>" + sourceLine + instructions + body + glossaryHtml + attributionHtml + "</section>");
         pbItems.push({
           kind: "reading",
+          itemId: item.id,
           title: label,
           author: item.author || "",
           license: item.adapted && rule.resultLicense ? rule.resultLicense : tasl.license,
@@ -511,8 +512,15 @@
 
     let nextId = 1;
     const items = [];
+    const usedSlugs = new Set();
+    const uniqueSlug = (slug) => {
+      let out = slug, n = 2;
+      while (usedSlugs.has(out)) out = slug + "-" + n++;
+      usedSlugs.add(out);
+      return out;
+    };
     const date = new Date().toISOString().replace("T", " ").slice(0, 19);
-    const post = ({ id, title, type, content, parent = 0, order = 0, meta = [], categories = [] }) => {
+    const post = ({ id, title, type, content, parent = 0, order = 0, meta = [], categories = [], slug = "" }) => {
       items.push(
         "  <item>\n" +
         "    <title>" + x(title) + "</title>\n" +
@@ -524,7 +532,7 @@
         "    <wp:post_date_gmt>" + date + "</wp:post_date_gmt>\n" +
         "    <wp:comment_status>closed</wp:comment_status>\n" +
         "    <wp:ping_status>closed</wp:ping_status>\n" +
-        "    <wp:post_name>" + cdata(String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "item-" + id) + "</wp:post_name>\n" +
+        "    <wp:post_name>" + cdata(uniqueSlug(slug || String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "item-" + id)) + "</wp:post_name>\n" +
         "    <wp:status>publish</wp:status>\n" +
         "    <wp:post_parent>" + parent + "</wp:post_parent>\n" +
         "    <wp:menu_order>" + order + "</wp:menu_order>\n" +
@@ -550,14 +558,14 @@
       let chOrder = 0;
       for (const it of m.items) {
         if (it.kind === "note") {
-          post({ id: nextId++, title: it.title, type: "chapter", content: it.html, parent: partId, order: ++chOrder,
+          post({ id: nextId++, title: it.title, type: "chapter", content: it.html, parent: partId, order: ++chOrder, slug: pressbooksChapterSlug(m.moduleNumber, it.title),
             meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
           continue;
         }
         const text = it.rawHtml ? await withImages(it.rawHtml, it.record) : it.linkHtml;
         (it.glossary || []).forEach(([t, d]) => { if (!glossary.has(t.toLowerCase())) glossary.set(t.toLowerCase(), [t, d]); });
         post({
-          id: nextId++, title: it.title, type: "chapter", parent: partId, order: ++chOrder,
+          id: nextId++, title: it.title, type: "chapter", parent: partId, order: ++chOrder, slug: pressbooksChapterSlug(m.moduleNumber, it.title),
           content: it.lead + text + (it.glossaryHtml || "") + it.attributionHtml,
           meta: [["pb_section_license", OerRemixCore.pressbooksLicenseSlug(it.license)], ["pb_section_author", it.author], ["pb_show_title", "on"]]
         });
@@ -873,7 +881,150 @@
     return { remix, courseLabel: data.courseLabel || "", bookCount: Object.keys(data.contents || {}).length, editCount: Object.keys(data.edits || {}).length };
   }
 
+  // ---------- Where students read: links and pages for the Canvas export ----------
+  const slugify = (t) => String(t || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  // Chapter web address in Pressbooks: /chapter/m04-intro-to-modeling/ (set on export so Canvas links can find it).
+  function pressbooksChapterSlug(moduleNumber, title) {
+    return ("m" + pad2(moduleNumber) + "-" + slugify(title)).slice(0, 80).replace(/-$/, "");
+  }
+  const normTitle = (t) => String(t || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "'").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  function bookBaseUrl(url) {
+    try {
+      const u = new URL(String(url || "").trim());
+      const path = u.pathname.replace(/\/(chapter|part|front-matter|back-matter|wp-json|table-of-contents)\/.*$/, "").replace(/\/+$/, "");
+      return u.origin + path;
+    } catch (e) { return ""; }
+  }
+  // Reads the book's chapter list (Pressbooks REST API) and matches each reading's chapter.
+  // modules: [{ moduleNumber, items: [resolved reader items] }]
+  async function pressbooksChapterLinks(bookUrl, modules) {
+    const base = bookBaseUrl(bookUrl);
+    if (!base) throw new Error("That doesn't look like a web address.");
+    const chapters = [];
+    for (let page = 1; page <= 20; page++) {
+      const res = await fetch(base + "/wp-json/pressbooks/v2/chapters?per_page=100&page=" + page + "&_fields=id,slug,title,link", { credentials: "omit" });
+      if (!res.ok) { if (page === 1) throw new Error("the book's chapter list didn't load (HTTP " + res.status + "); is the book public?"); break; }
+      const list = await res.json();
+      chapters.push(...list);
+      if (list.length < 100) break;
+    }
+    const links = {};
+    const unmatched = [];
+    modules.forEach((m) => (m.items || []).forEach((i) => {
+      if (i.type !== "oer") return;
+      const label = i.section || i.title;
+      const slug = pressbooksChapterSlug(m.moduleNumber, label);
+      const bySlug = chapters.find((c) => c.slug === slug) || chapters.find((c) => String(c.slug || "").startsWith(slug + "-"));
+      const sameTitle = chapters.filter((c) => normTitle(c.title && c.title.rendered) === normTitle(label));
+      const hit = bySlug || (sameTitle.length === 1 ? sameTitle[0] : null);
+      if (hit && hit.link) links[i.id] = hit.link; else unmatched.push("Module " + m.moduleNumber + ": " + label);
+    }));
+    return { base, links, unmatched, chapterCount: chapters.length };
+  }
+  function websiteReadingLink(siteUrl, moduleNumber, itemId) {
+    const base = String(siteUrl || "").trim().replace(/\/(index\.html)?$/, "").replace(/\/module-\d+\.html.*$/, "");
+    return base + "/module-" + pad2(moduleNumber) + ".html#r-" + itemId;
+  }
+  // Text of an instructor's adapted version of a reading, if any.
+  async function loadEditHtml(courseId, item) {
+    const own = await OerContentStore.get(editKey(courseId, item.id));
+    if (own) return own.html;
+    const inherited = item.edited && item.edited.storeKey ? await OerContentStore.get(item.edited.storeKey) : null;
+    return inherited ? inherited.html : null;
+  }
+  // One Canvas page per module with the readings' text, from an assembled reader.
+  // Returns { pages: { moduleNumber: html }, images: [{ path, blob }] }; image paths are relative to the page.
+  function canvasReadingPages(book) {
+    const pages = {};
+    (book.pages || []).forEach((pg) => {
+      const m = /^module-(\d+)$/.exec(pg.slug || "");
+      if (!m) return;
+      // Canvas shows the page title as the top heading, so the text starts at h2.
+      pages[Number(m[1])] = String(pg.bodyHtml || "").replace(/^\s*<h1>[\s\S]*?<\/h1>/, "");
+    });
+    return { pages, images: book.images || [] };
+  }
+
+  // ---------- OpenStax: bring in the text of assigned sections ----------
+  // Finds the book section a reading points at: by number ("2.1") first, then by title.
+  function openStaxSectionForLabel(book, label) {
+    const raw = String(label || "");
+    const num = (raw.match(/(\d+\.\d+)/) || [])[1];
+    if (num) {
+      const hit = book.sections.find((x) => x.number === num);
+      if (hit) return hit;
+    }
+    const norm = (t) => String(t || "").toLowerCase().replace(/^module\s*\d+\s*[:.\-–]\s*/, "").replace(/^\d+(\.\d+)*\s*/, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const n = norm(raw);
+    if (!n) return null;
+    return book.sections.find((x) => norm(x.title) === n) ||
+      (n.length >= 8 ? book.sections.find((x) => { const t = norm(x.title); return t.length >= 8 && (t.includes(n) || n.includes(t)); }) : null) ||
+      null;
+  }
+  // Downloads any assigned sections of one OpenStax source not yet in this browser and links the
+  // readings to them. Works on a reader record and returns the new one (or null when the source
+  // carries its own imported text). ownSources: the sources as stored, before attachments.
+  async function pullOpenStaxText({ src, remix, ownSources, slug, onProgress }) {
+    const own = (ownSources || []).find((x) => x.id === src.id);
+    if (own && own.contentId) return null;
+    if (!slug || !global.OpenStaxContent || !global.OerCoverage) return null;
+    const C = OerRemixCore;
+    const book = await global.OerCoverage.loadOpenStaxBook(slug);
+    const items = Object.values(remix.remixPlan || {}).flat().filter((i) => i && i.type === "oer" && i.sourceId === src.id);
+    const unmatched = [];
+    const wanted = [];
+    items.forEach((i) => {
+      const sec = openStaxSectionForLabel(book, i.section);
+      if (sec) { if (!wanted.some((w) => w.id === sec.id)) wanted.push(sec); }
+      else if (String(i.section || "").trim()) unmatched.push(i.section);
+    });
+    if (!wanted.length) return { remix, book, added: 0, wanted: 0, already: 0, failed: [], unmatched };
+    const existingId = remix.contentAttachments && remix.contentAttachments[src.id] && remix.contentAttachments[src.id].contentId;
+    const existing = existingId ? await OerContentStore.get(existingId) : null;
+    const have = new Set(((existing && existing.chapters) || []).map((c) => c.id));
+    const missing = wanted.filter((x) => !have.has(x.id));
+    const { record, failed } = missing.length
+      ? await global.OpenStaxContent.importSections(book, missing, onProgress)
+      : { record: { chapters: [], images: {} }, failed: [] };
+    const chapters = [...((existing && existing.chapters) || []), ...record.chapters];
+    const contentId = existingId || "osx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if (record.chapters.length || (existingId && !existing)) {
+      await OerContentStore.put(contentId, { chapters, images: { ...((existing && existing.images) || {}), ...record.images }, format: "OpenStax", fileName: book.title });
+    }
+    if (!chapters.length) return { remix, book, added: 0, wanted: wanted.length, already: 0, failed, unmatched };
+    const ids = new Set(chapters.map((c) => c.id));
+    const plan = {};
+    Object.keys(remix.remixPlan || {}).forEach((k) => {
+      plan[k] = (remix.remixPlan[k] || []).map((i) => {
+        if (!i || i.type !== "oer" || i.sourceId !== src.id) return i;
+        if (i.contentChapterId && ids.has(i.contentChapterId)) return i;
+        const sec = openStaxSectionForLabel(book, i.section);
+        if (!sec || !ids.has(sec.id)) return i;
+        return { ...i, contentChapterId: sec.id, changes: !i.changes || i.changes === C.DEFAULT_CHANGES ? C.INCLUDED_CHANGES : i.changes };
+      });
+    });
+    const contentChapters = chapters.map((c) => ({ id: c.id, title: c.title, link: c.link, license: c.license }));
+    return {
+      remix: { ...remix, remixPlan: plan, contentAttachments: { ...(remix.contentAttachments || {}), [src.id]: { contentId, contentChapters } } },
+      book, added: record.chapters.length, wanted: wanted.length, already: wanted.length - missing.length, failed, unmatched
+    };
+  }
+  function openStaxSummary(res) {
+    if (!res) return "";
+    const bits = [];
+    if (res.failed.length) bits.push("Couldn't load " + res.failed.join(", ") + " from " + res.book.title + "; linked instead.");
+    if (res.unmatched.length) bits.push("No section of " + res.book.title + " matches " + res.unmatched.map((u) => "“" + u + "”").join(", ") + "; use a section number like “2.1” to include its text.");
+    return bits.join(" ");
+  }
+  // Sources as a reader page sees them: course library + reader-only, with text brought in on the reader page attached.
+  function readerSources(courseSources, remix) {
+    return [...(courseSources || []).map((s) => ({ ...s, origin: "course" })), ...((remix && remix.sources) || []).map((s) => ({ ...s, origin: "reader" }))]
+      .map((s) => (!s.contentId && remix && remix.contentAttachments && remix.contentAttachments[s.id] ? { ...s, ...remix.contentAttachments[s.id] } : s));
+  }
+
   global.OerRemixPublish = {
+    pressbooksChapterSlug, pressbooksChapterLinks, bookBaseUrl, websiteReadingLink, loadEditHtml, canvasReadingPages,
+    openStaxSectionForLabel, pullOpenStaxText, openStaxSummary, readerSources,
     OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText, sanitizeImportedChapter,
     assembleCourseReader, buildEpub, buildPressbooksWxr, buildWebsiteZip, defaultBookTitle,
     editKey, compareVersions, suggestChangesText, exportReaderBackup, importReaderBackup, htmlToText
