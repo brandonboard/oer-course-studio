@@ -18,14 +18,70 @@
     const [apiKeyDraft, setApiKeyDraft] = useState(studio?.apiKey || "");
     const [modelDraft, setModelDraft] = useState(studio?.model || "gemini-2.5-flash");
 
+    // The everyday workflow is three steps. Tools most faculty won't need sit
+    // behind an "Advanced" toggle (remembered per browser).
     const navTabs = [
       { id: "modules", step: "1", label: "Syllabus & Modules", badge: tabCounts.modules },
-      { id: "graph", step: "2", label: "Prerequisite Map", badge: tabCounts.nodes },
-      { id: "oer", step: "3", label: "OER Library", badge: tabCounts.oer },
-      { id: "assessments", step: "4", label: "Assessments" },
-      { id: "alignment", step: "5", label: "IAI Alignment" },
-      { id: "export", step: "6", label: "Export & LMS" }
+      { id: "oer", step: "2", label: "OER Library", badge: tabCounts.oer },
+      { id: "export", step: "3", label: "Export & LMS" }
     ];
+    const advancedTabs = [
+      { id: "graph", label: "Concept Map", badge: tabCounts.nodes },
+      { id: "assessments", label: "Assessment Bank" },
+      { id: "alignment", label: "Transfer Alignment (IAI)" }
+    ];
+    const ADV_KEY = "oer_studio_show_advanced_v1";
+    const [showAdvanced, setShowAdvanced] = useState(() => {
+      try { return window.localStorage.getItem(ADV_KEY) === "1"; } catch (_) { return false; }
+    });
+    const isAdvancedPage = advancedTabs.some((t) => t.id === activePage);
+    const advancedOpen = showAdvanced || isAdvancedPage;
+    const toggleAdvanced = () => {
+      const next = !advancedOpen;
+      setShowAdvanced(next);
+      try { window.localStorage.setItem(ADV_KEY, next ? "1" : "0"); } catch (_) {}
+      if (!next && isAdvancedPage && onSelectTab) onSelectTab("modules");
+    };
+
+    const renderTab = (tab, isAdvanced) => {
+      const isActive = activePage === tab.id;
+      return h(
+        "button",
+        {
+          key: tab.id,
+          type: "button",
+          onClick: () => onSelectTab && onSelectTab(tab.id),
+          className:
+            "px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 whitespace-nowrap " +
+            (isActive
+              ? "border-indigo-600 text-indigo-700 bg-indigo-50/40"
+              : "border-transparent " + (isAdvanced ? "text-slate-500" : "text-slate-600") + " hover:text-slate-900 hover:bg-slate-50")
+        },
+        tab.step
+          ? h(
+              "span",
+              {
+                className:
+                  "w-4 h-4 rounded-full text-[10px] font-extrabold inline-flex items-center justify-center " +
+                  (isActive ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")
+              },
+              tab.step
+            )
+          : null,
+        h("span", null, tab.label),
+        typeof tab.badge === "number"
+          ? h(
+              "span",
+              {
+                className:
+                  "text-[10px] px-1.5 py-0.2 rounded-full font-bold " +
+                  (isActive ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600")
+              },
+              tab.badge
+            )
+          : null
+      );
+    };
 
     const handleSaveApiConfig = () => {
       if (studio && typeof studio.saveApiConfig === "function") {
@@ -160,50 +216,30 @@
         )
       ),
 
-      // 6-Stage Studio Navigation Bar
+      // Studio navigation: 3 workflow steps + optional Advanced tools
       h(
         "nav",
         {
           "aria-label": "Course Studio Workflow",
           className: "bg-white border-b border-slate-200 px-4 flex items-center gap-1 overflow-x-auto shrink-0"
         },
-        navTabs.map((tab) => {
-          const isActive = activePage === tab.id;
-          return h(
-            "button",
-            {
-              key: tab.id,
-              type: "button",
-              onClick: () => onSelectTab && onSelectTab(tab.id),
-              className:
-                "px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 whitespace-nowrap " +
-                (isActive
-                  ? "border-indigo-600 text-indigo-700 bg-indigo-50/40"
-                  : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50")
-            },
-            h(
-              "span",
-              {
-                className:
-                  "w-4 h-4 rounded-full text-[10px] font-extrabold inline-flex items-center justify-center " +
-                  (isActive ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")
-              },
-              tab.step
-            ),
-            h("span", null, tab.label),
-            typeof tab.badge === "number"
-              ? h(
-                  "span",
-                  {
-                    className:
-                      "text-[10px] px-1.5 py-0.2 rounded-full font-bold " +
-                      (isActive ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600")
-                  },
-                  tab.badge
-                )
-              : null
-          );
-        })
+        navTabs.map((tab) => renderTab(tab, false)),
+        h("span", { className: "mx-1 h-5 w-px bg-slate-200 shrink-0", "aria-hidden": "true" }),
+        h(
+          "button",
+          {
+            type: "button",
+            onClick: toggleAdvanced,
+            "aria-expanded": advancedOpen ? "true" : "false",
+            title: "Optional tools: concept map, course-wide assessment bank, and transfer (IAI) alignment",
+            className:
+              "px-2.5 py-1.5 rounded-md text-[11px] font-bold whitespace-nowrap flex items-center gap-1 " +
+              (advancedOpen ? "text-slate-800 bg-slate-100" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50")
+          },
+          "Advanced",
+          h("span", { "aria-hidden": "true" }, advancedOpen ? "▾" : "▸")
+        ),
+        advancedOpen ? advancedTabs.map((tab) => renderTab(tab, true)) : null
       ),
 
       // Optional Status Toast
@@ -264,7 +300,7 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "All core syllabus parsing, prerequisite mapping, OER auditing, and LMS exports work 100% locally in your browser. Add a Google Gemini API key to enable AI-enriched outcome extraction and custom quiz generation."
+                "All core syllabus parsing, concept mapping, OER auditing, and LMS exports work 100% locally in your browser. Add a Google Gemini API key to enable AI-enriched outcome extraction and custom quiz generation."
               ),
               h(
                 "div",
