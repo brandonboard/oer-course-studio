@@ -12,10 +12,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-04"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-05"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2027-01-04"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-04"></script>
+  <script src="assets/openstax-content.js?v=2027-01-05"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-05"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -970,24 +970,32 @@
                                     </div>
                                   );
                                 })()}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                  <label className={labelCls}>Section / Chapter
-                                    <input list={"rx-ch-" + item.sourceId} value={item.section || ""} placeholder="e.g., 3.6 The Chain Rule"
-                                      onChange={(e) => updateItem(mod.moduleNumber, item.id, { section: e.target.value })} className={inputCls} />
-                                  </label>
-                                  <label className={labelCls}>Direct Link to Section
-                                    <input type="url" value={getItems(mod.moduleNumber).find((i) => i.id === item.id)?.url || ""} placeholder={src?.url || "https://…"}
-                                      onChange={(e) => updateItem(mod.moduleNumber, item.id, { url: e.target.value.trim() })} className={inputCls} />
-                                  </label>
-                                  <label className={labelCls}>Reading Instructions (optional)
-                                    <input value={item.instructions || ""} placeholder="e.g., Read through Example 3; skip the proof."
-                                      onChange={(e) => updateItem(mod.moduleNumber, item.id, { instructions: e.target.value })} className={inputCls} />
-                                  </label>
-                                  <label className={labelCls}>Changes Made (for attribution)
-                                    <input value={item.changes || ""} onChange={(e) => updateItem(mod.moduleNumber, item.id, { changes: e.target.value, changesAuto: false })} className={inputCls} />
-                                  </label>
-                                </div>
-                                <p className="text-[11px] text-slate-500 leading-relaxed"><strong className="text-slate-600">Attribution:</strong> {C.buildTaslAttribution(item).text}</p>
+                                <label className={labelCls + " block"}>Section / Chapter
+                                  <input list={"rx-ch-" + item.sourceId} value={item.section || ""} placeholder="e.g., 3.6 The Chain Rule"
+                                    onChange={(e) => updateItem(mod.moduleNumber, item.id, { section: e.target.value })} className={inputCls} />
+                                </label>
+                                <details data-fold={"reading-" + item.id} className="text-[11px]">
+                                  <summary className="cursor-pointer text-indigo-700 font-semibold">
+                                    Link, instructions and attribution
+                                    {item.instructions ? <span className="font-normal text-slate-500"> · instructions: {item.instructions.slice(0, 60)}</span> : null}
+                                  </summary>
+                                  <div className="mt-2 space-y-2">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                      <label className={labelCls}>Direct Link to Section
+                                        <input type="url" value={getItems(mod.moduleNumber).find((i) => i.id === item.id)?.url || ""} placeholder={src?.url || "https://…"}
+                                          onChange={(e) => updateItem(mod.moduleNumber, item.id, { url: e.target.value.trim() })} className={inputCls} />
+                                      </label>
+                                      <label className={labelCls}>Reading Instructions (optional)
+                                        <input value={item.instructions || ""} placeholder="e.g., Read through Example 3; skip the proof."
+                                          onChange={(e) => updateItem(mod.moduleNumber, item.id, { instructions: e.target.value })} className={inputCls} />
+                                      </label>
+                                      <label className={labelCls + " md:col-span-2"}>Changes Made (for attribution)
+                                        <input value={item.changes || ""} onChange={(e) => updateItem(mod.moduleNumber, item.id, { changes: e.target.value, changesAuto: false })} className={inputCls} />
+                                      </label>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 leading-relaxed"><strong className="text-slate-600">Attribution:</strong> {C.buildTaslAttribution(item).text}</p>
+                                  </div>
+                                </details>
                               </>
                             )}
                           </div>
