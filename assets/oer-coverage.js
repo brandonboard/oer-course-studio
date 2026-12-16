@@ -332,7 +332,7 @@
       result[n.id] = {
         version: 2,
         status,
-        label: status === "full" ? "Strong match" : status === "partial" ? "Partial match" : "No match found",
+        label: status === "full" ? "Strong word match" : status === "partial" ? "Partial word match" : "No match found",
         rationale,
         matches,
         missingTerms: missing,
@@ -514,5 +514,31 @@
       .slice(0, limit);
   }
 
-  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, BUNDLED_OPENSTAX, tokens };
+  // ---- Book suggestions: which bundled OpenStax books fit a course (assets/openstax/keywords.json) ----
+  let keywordIndex = null;
+  function loadKeywordIndex() {
+    if (!keywordIndex) keywordIndex = fetch("assets/openstax/keywords.json" + (global.OER_ASSET_VERSION ? "?v=" + global.OER_ASSET_VERSION : ""))
+      .then((r) => (r.ok ? r.json() : { books: [] })).catch(() => ({ books: [] }));
+    return keywordIndex;
+  }
+  // text: the course title, description and outcomes. Returns up to `limit` books with a score;
+  // weak matches are left out, so a course with no fitting OpenStax book gets none.
+  async function suggestBooks(text, { limit = 3, exclude = [] } = {}) {
+    const idx = await loadKeywordIndex();
+    const words = new Set(tokens(text));
+    if (!words.size) return [];
+    const scored = (idx.books || []).filter((b) => !exclude.includes(b.slug)).map((b) => {
+      let score = 0;
+      const hits = [];
+      words.forEach((w) => { const v = b.terms[w]; if (v) { score += v; hits.push(w); } });
+      // A book whose title shares words with the course gets a lift.
+      tokens(b.title).forEach((w) => { if (words.has(w)) score += 0.6; });
+      return { slug: b.slug, title: b.title, score, hits };
+    }).filter((b) => b.score >= 2 && b.hits.length >= 3).sort((a, b) => b.score - a.score);
+    if (!scored.length) return [];
+    // Keep books close to the best one, so an unrelated runner-up isn't offered.
+    return scored.filter((b) => b.score >= scored[0].score * 0.45).slice(0, limit);
+  }
+
+  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
 })(window);
