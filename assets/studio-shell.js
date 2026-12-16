@@ -11,6 +11,8 @@
     onSwitchProject,
     onCreateProject,
     onOpenProjectManager,
+    onBackup,
+    backupStatus = null,
     rightSidebar = null,
     children
   }) {
@@ -90,11 +92,11 @@
     const navTabs = [
       { id: "modules", step: "1", label: "Syllabus & Modules", badge: tabCounts.modules, unit: ["module", "modules"] },
       { id: "oer", step: "2", label: "OER Library", badge: tabCounts.oer, unit: ["book", "books"] },
-      { id: "export", step: "3", label: "Export & LMS" }
+      { id: "export", step: "3", label: "Export & LMS" },
+      { id: "assessments", label: "Course overview" }
     ];
     const advancedTabs = [
       { id: "graph", label: "Concept Map", badge: tabCounts.nodes, unit: ["concept", "concepts"] },
-      { id: "assessments", label: "Course overview" },
       { id: "alignment", label: "Transfer Alignment (IAI)" }
     ];
     const ADV_KEY = "oer_studio_show_advanced_v1";
@@ -200,7 +202,7 @@
           projects.length > 0
             ? h(
                 "div",
-                { className: "flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-lg px-2 py-1" },
+                { className: "flex items-center flex-wrap gap-1.5 bg-slate-800/90 border border-slate-700 rounded-lg px-2 py-1 max-w-full" },
                 h(
                   "span",
                   { className: "text-[10px] font-bold uppercase text-slate-400 hidden md:inline" },
@@ -269,7 +271,24 @@
             h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
           ),
           studio?.lastSavedTime
-            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "" }, "✓ Saved " + studio.lastSavedTime)
+            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "", title: "Saved in this browser only" }, "✓ Saved " + studio.lastSavedTime)
+            : null,
+          onBackup
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  "data-backup": backupStatus && backupStatus.stale ? "stale" : "ok",
+                  onClick: onBackup,
+                  title: "Your courses are saved only in this browser. Download a backup file so you can restore this course if the browser's data is cleared or on another computer." + (backupStatus && backupStatus.label ? " " + backupStatus.label : ""),
+                  className:
+                    "px-2 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap " +
+                    (backupStatus && backupStatus.stale
+                      ? "bg-amber-500/15 border-amber-400 text-amber-200 hover:bg-amber-500/25"
+                      : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700")
+                },
+                backupStatus && backupStatus.stale ? "⚠ Back up" : "⬇ Back up"
+              )
             : null
         )
       ),
@@ -289,7 +308,7 @@
             type: "button",
             onClick: toggleAdvanced,
             "aria-expanded": advancedOpen ? "true" : "false",
-            title: "Optional tools: concept map, course-wide assessment bank, and transfer (IAI) alignment",
+            title: "Optional tools: concept map and transfer (IAI) alignment",
             className:
               "px-2.5 py-1.5 rounded-md text-[11px] font-bold whitespace-nowrap flex items-center gap-1 " +
               (advancedOpen ? "text-slate-800 bg-slate-100" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50")
