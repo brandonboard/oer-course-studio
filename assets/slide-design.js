@@ -246,6 +246,50 @@
     );
   }
 
+  // A deck in smaller requests: first a plan (short reply), then each part's slides.
+  // Short replies come back faster, and one part failing doesn't lose the whole deck.
+  function deckContext(mod, sections, outcomes, course, style, cleanTitle) {
+    const s = style || {};
+    return "Course: " + course + "\nModule " + mod.moduleNumber + ": " + (cleanTitle || mod.title) + "\n" +
+      "Outcomes: " + (outcomes || []).map((o) => o.description || o.label).join(" | ") + "\n" +
+      sections.map((x) => "Reading " + x.bookTitle + " " + (x.number ? x.number + " " : "") + x.title +
+        (x.objectives?.length ? "\n  Objectives: " + x.objectives.join(" | ") : "") +
+        (x.headings?.length ? "\n  Headings: " + x.headings.slice(0, 10).join(" | ") : "") +
+        (x.terms?.length ? "\n  Key terms: " + x.terms.slice(0, 20).join(", ") : "")).join("\n") +
+      "\nStay within what this reading covers. Don't invent statistics, quotes or sources.\n" +
+      (s.describe ? "The instructor describes the style they want: \"" + str(s.describe, 400) + "\". Match its tone and pacing.\n" : "");
+  }
+  function outlinePrompt(mod, sections, outcomes, course, style, cleanTitle) {
+    const s = style || {};
+    return "Plan a lecture slide deck for one module of a college course. Don't write the slides yet: only the plan.\n" +
+      deckContext(mod, sections, outcomes, course, style, cleanTitle) +
+      "Plan 12-18 slides in 3 or 4 parts. The first part starts with a title slide; the last part ends with a summary slide. Across the deck, include at least one process or two_column slide, at least two key_term slides and one question slide, and start each part after the first with a section slide.\n" +
+      "Layouts: " + LAYOUTS.join(", ") + ".\n" +
+      (s.aiColors
+        ? 'Also choose colors and fonts for the style described: "theme":{"bg":"RRGGBB","text":"RRGGBB","primary":"RRGGBB","accent":"RRGGBB","headingFont":"one of ' + FONTS.join(", ") + '","bodyFont":"one of the same","look":"light|bold|dark"}. Keep text readable.\n'
+        : "") +
+      'Return JSON {' + (s.aiColors ? '"theme":{...},' : "") + '"parts":[{"heading":"...","slides":[{"layout":"...","topic":"what this slide covers, in a few words"}]}]}.';
+  }
+  // Keeps only usable parts and slide plans; returns null if the plan is unusable.
+  function normalizeOutline(d) {
+    const parts = (Array.isArray(d && d.parts) ? d.parts : []).map((p) => ({
+      heading: str(p && p.heading, 120),
+      slides: (Array.isArray(p && p.slides) ? p.slides : []).map((x) => ({ layout: LAYOUTS.includes(x && x.layout) ? x.layout : "bullets", topic: str(x && x.topic, 200) })).slice(0, 8)
+    })).filter((p) => p.slides.length).slice(0, 5);
+    return parts.length && parts.reduce((t, p) => t + p.slides.length, 0) >= 3 ? { parts } : null;
+  }
+  function partPrompt(mod, sections, outcomes, course, style, cleanTitle, outline, i) {
+    const part = outline.parts[i];
+    return "Write some of the slides of a lecture deck for one module of a college course. Keep text short: slides support a talk, they aren't a script.\n" +
+      deckContext(mod, sections, outcomes, course, style, cleanTitle) +
+      "The deck's parts: " + outline.parts.map((p, k) => (k + 1) + ". " + p.heading).join(" | ") + "\n" +
+      "Write only part " + (i + 1) + " (\"" + part.heading + "\"), exactly these " + part.slides.length + " slides in this order:\n" +
+      part.slides.map((x, k) => (k + 1) + ". " + x.layout + ": " + x.topic).join("\n") + "\n" +
+      "Put what the instructor should say in \"notes\" on each slide. A quote slide states a key idea in your own words with no attribution.\n" +
+      "Slide layouts (JSON shapes):\n" + LAYOUT_SPEC.map((l) => "- " + l).join("\n") + "\n" +
+      'Return JSON {"slides":[ ... ]}.';
+  }
+
   // ---------- PPTX ----------
   let pptxLoad = null;
   function loadPptx() {
@@ -477,5 +521,5 @@
     return "<div class='slide-preview' role='img' aria-label='" + esc("Slide " + (index + 1) + ": " + (s.title || s.term || s.question || s.layout)) + "' style='position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:6px;background:" + c(bg) + ";" + bf + "color:" + c(t.text) + ";font-size:var(--slide-font,7px);box-sizing:border-box;" + pad + "'>" + chrome + body + footer + "</div>";
   }
 
-  global.SlideDesign = { FONTS, PRESETS, LOOKS, normalizeTheme, themeFromPptx, normalizeSlide, slideText, localDeck, aiPrompt, renderPptx, previewHtml, contrast };
+  global.SlideDesign = { FONTS, PRESETS, LOOKS, normalizeTheme, themeFromPptx, normalizeSlide, slideText, localDeck, aiPrompt, outlinePrompt, partPrompt, normalizeOutline, renderPptx, previewHtml, contrast };
 })(window);

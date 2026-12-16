@@ -70,7 +70,9 @@
     const [statusBanner, setStatusBannerText] = useState("");
     // An optional button on the banner, e.g. { label: "Try again", run }. A new message clears it.
     const [statusAction, setStatusAction] = useState(null);
-    const setStatusBanner = useCallback((text, action = null) => { setStatusBannerText(text); setStatusAction(action || null); }, []);
+    const statusNow = React.useRef({ text: "", action: null }); // read by background jobs, whose copy of the state is old
+    const setStatusBanner = useCallback((text, action = null) => { statusNow.current = { text, action: action || null }; setStatusBannerText(text); setStatusAction(action || null); }, []);
+    const getStatusBanner = useCallback(() => statusNow.current, []);
     const [isGenerating, setIsGenerating] = useState(false);
 
     // Save automatically whenever any workspace slice changes
@@ -272,7 +274,7 @@
       assessTargetId, setAssessTargetId, generatedAssessment, setGeneratedAssessment,
       targetCourseCode, setTargetCourseCode, targetCourseTitle, setTargetCourseTitle,
       targetCourseDesc, setTargetCourseDesc,
-      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, statusAction,
+      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, getStatusBanner, statusAction,
       isGenerating, callGeminiJson, callAiJson, syncDownstreamStages,
       aiProvider, aiModel, aiProviderLabel, saveApiConfig,
       handleSelectPreset, handleGenerateGraph,
