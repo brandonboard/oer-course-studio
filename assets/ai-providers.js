@@ -122,6 +122,11 @@
   const geminiThinking = new Map(); // model -> index into THINKING_OPTIONS that it accepts
   const THINKING_OPTIONS = [{ thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
   const isThinkingError = (body) => /thinking/i.test(String(body || ""));
+  // A model that was just rate-limited (or out of today's quota) goes to the back of the line for a while,
+  // so the next request doesn't spend a minute rediscovering the limit before switching.
+  const geminiCooldown = new Map(); // model -> time (ms) until which it's tried last
+  const coolDown = (m, sec) => geminiCooldown.set(m, Math.max(geminiCooldown.get(m) || 0, Date.now() + sec * 1000));
+  const cooling = (m) => (geminiCooldown.get(m) || 0) > Date.now();
 
   async function callGemini(key, prompt, model, opts = {}) {
     let discovered = geminiModelCache.get(key);
@@ -138,9 +143,10 @@
         }
       } catch (e) { if (e.blocked) throw e; }
     }
-    const candidates = model
+    const ordered = model
       ? [model]
       : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...(discovered || []).filter((n) => /flash/i.test(n)), ...(discovered || [])])).slice(0, 4);
+    const candidates = [...ordered.filter((m) => !cooling(m)), ...ordered.filter(cooling)];
     const errors = [];
     let lastErr = null;
     for (let ci = 0; ci < candidates.length; ci++) {
@@ -186,6 +192,7 @@
         if (res.status === 429 && isDailyQuota(body)) {
           lastErr.daily = true;
           if (another && opts.onRetry) opts.onRetry({ waitSec: 0, reason: "daily limit", model: m, next: candidates[ci + 1] });
+          coolDown(m, 3600);
           errors.push(m + ": today's free-tier limit is used up");
           break; // waiting won't help; try the next model
         }
@@ -195,6 +202,7 @@
           const delay = Math.min(60, retryDelaySec(res, body) || (res.status === 429 ? 10 * (attempt + 1) : [5, 15, 30][attempt]));
           // Another model has its own limit: switch instead of sitting out a long wait.
           if (delay > 20 && another) {
+            if (res.status === 429) coolDown(m, Math.max(120, delay * 2));
             if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "switching model", model: m, next: candidates[ci + 1] });
             errors.push(lastErr.message);
             break;

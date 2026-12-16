@@ -200,6 +200,7 @@
     return bestHits > 0 ? best : "";
   }
 
+  const MIN_READING_WORDS = 120;
   function scoreSection(outcomeTerms, bigrams, idf, section) {
     const p = prepareSection(section);
     let score = 0, possible = 0, strongMass = 0;
@@ -274,6 +275,9 @@
 
       const scored = [];
       books.forEach((b) => b.sections.forEach((s) => {
+        // In a book read as full text, a chapter with almost no words is usually a video or image page:
+        // students would have nothing to read, so it isn't offered as a match.
+        if (b.evidence === "text" && typeof s.words === "number" && s.words < MIN_READING_WORDS) return;
         const r = scoreSection(outcomeTerms, bigrams, idf, s);
         if (r.score > 0) scored.push({ book: b, section: s, ...r });
       }));
@@ -540,5 +544,5 @@
     return scored.filter((b) => b.score >= scored[0].score * 0.45).slice(0, limit);
   }
 
-  global.OerCoverage = { openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
+  global.OerCoverage = { MIN_READING_WORDS, openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
 })(window);

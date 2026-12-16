@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-06"></script>
-  <script src="assets/ai-providers.js?v=2027-01-06"></script>
-  <script src="assets/studio-store.js?v=2027-01-06"></script>
-  <script src="assets/studio-shell.js?v=2027-01-06"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-06"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-06"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-06"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-06"></script>
-  <script src="assets/openstax-content.js?v=2027-01-06"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-06"></script>
-  <script src="assets/slide-design.js?v=2027-01-06"></script>
-  <script src="assets/course-extras.js?v=2027-01-06"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-06"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-07"></script>
+  <script src="assets/ai-providers.js?v=2027-01-07"></script>
+  <script src="assets/studio-store.js?v=2027-01-07"></script>
+  <script src="assets/studio-shell.js?v=2027-01-07"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-07"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-07"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-07"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-07"></script>
+  <script src="assets/openstax-content.js?v=2027-01-07"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-07"></script>
+  <script src="assets/slide-design.js?v=2027-01-07"></script>
+  <script src="assets/course-extras.js?v=2027-01-07"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-07"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -762,9 +762,18 @@
           wasTitleFound = true;
           break;
         }
+        // "ART 112 Art History II" (code, then the title, no colon): keep only the title.
         const cleaned = line
           .replace(/^(syllabus|course\s+syllabus|waubonsee\s+community\s+college)[:\-\s]*/i, "")
+          .replace(/^[A-Z]{1,5}\d?[\s\-]?\d{3}[A-Z]?\s+(?=[A-Z])/, "")
           .trim();
+        // A catalog entry: "BIO 260 Anatomy and Physiology I. Structure and function of…"
+        const codeThenSentence = line.match(/^[A-Z]{1,5}\d?[\s\-]?\d{3}[A-Z]?\s+([A-Z][^.\n]{2,80}?)\.\s/);
+        if (codeThenSentence && cleaned.length > 85) {
+          detectedTitle = codeThenSentence[1].trim();
+          wasTitleFound = true;
+          break;
+        }
         if (
           cleaned.length >= 4 &&
           cleaned.length <= 85 &&
@@ -1093,7 +1102,8 @@
             <span className="text-[10px] font-bold uppercase text-blue-900">Readings</span>
             <a href={remixUrl} target="_blank" rel="noopener" className="text-[11px] font-semibold text-blue-700 hover:underline">Edit the text or publish the reader ↗</a>
           </div>
-          {!items.length && <p className="text-[11px] text-slate-600 italic">No readings yet. Pick a suggestion or add one below.</p>}
+          {!items.length && <p className="text-[11px] text-slate-600 italic" data-no-readings>{sources.length ? "No readings yet. Pick a suggestion or add one below." : "No book or resource is added to this course yet. Add one on the OER Library tab, or add a note here (for example, a link to a web reading)."}</p>}
+          {!sources.length && <button type="button" onClick={() => onChange([...items, { id: "rx_" + Date.now().toString(36), type: "note", text: "" }])} className="px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 text-[11px] font-bold">+ Note</button>}
           <ol className="space-y-1.5">
             {items.map((it, k) => {
               const src = it.type === "oer" ? srcById(it.sourceId) : null;
@@ -2485,7 +2495,7 @@
           plan.include?.assignment ? { id: "assess:written", label: "Written assignment" } : null
         ].filter(Boolean).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
-          { id: "read", label: "Reading Module " + mod.moduleNumber + "'s book sections", expect: 2 },
+          { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
           ...assessRows,
           ...wantKinds.map((k) => ({ id: "mat:" + k, label: window.CourseExtras.typeInfo(k).label, expect: studio.apiKey ? (k === "slides" ? 60 : 35) : 2 }))
         ].map((t) => ({ ...t, status: "pending" }));
@@ -2528,9 +2538,15 @@
 
         try {
           const sections = await moduleSections(mod);
-          const sectionList = sections.length
+          const namedReading = sections.length
             ? sections.map((x) => x.bookTitle + " " + x.number + " " + x.title).join("; ")
-            : (mod.oerReadings || []).join("; ") || verifiedReading || "the module's readings";
+            : (mod.oerReadings || []).join("; ") || verifiedReading || "";
+          // No reading attached: the AI writes from the outcomes and general knowledge, and says so.
+          const noReading = !namedReading;
+          // A reading read as full text but with almost no words (a video or image page) gives the AI nothing to work from.
+          const thinReading = !noReading && sections.length > 0 && sections.every((x) => !x.number && typeof x.words === "number") &&
+            sections.reduce((t, x) => t + x.words, 0) < ((window.OerCoverage && window.OerCoverage.MIN_READING_WORDS) || 120);
+          const sectionList = namedReading || "this module";
           const objectives = sections.flatMap((x) => x.objectives || []);
           const outcomeText = mappedNodes.map((n) => n.description || n.label);
           const base = createDefaultAssessment(studio.courseCode, mappedNode, safeOerSources, sectionList);
@@ -2588,7 +2604,8 @@
               "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
               "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
               "Module outcomes: " + outcomeText.join(" | ") + "\n" +
-              "Assigned reading: " + sectionList + "\n" +
+              (thinReading ? "Assigned reading: " + sectionList + " (this page has almost no text; it is probably a video or image page). Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "") +
+              (thinReading ? "" : noReading ? "Assigned reading: none attached yet. Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "Assigned reading: " + sectionList + "\n") +
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
               (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
               (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
@@ -2597,7 +2614,8 @@
             // fails the other still counts.
             const questionsPrompt =
               "Write quiz and check-in questions for one module of a college course.\n" + context +
-              "Only test ideas covered by that reading.\n" +
+              (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
+              "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
               (wanted ? "Quiz: exactly " + wanted + " questions: " + typeLine + ".\n" : "No quiz.\n") +
               "Also write 3 quick check-in questions (multiple choice, 4 options) on the module's core ideas for students to self-check before the quiz. Make them different from the quiz questions, with a rationale explaining the right answer.\n" +
               'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }]' +
@@ -2605,8 +2623,8 @@
               '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale.';
             const writtenPrompt = wantsWritten
               ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
-                "Base everything on that reading.\n" +
-                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise don't refer to data students aren't given.\n" : "") +
+                (noReading ? "Base everything on the module outcomes.\n" : "Base everything on that reading.\n") +
+                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise leave \"dataset\" out and don't refer to data students aren't given. Never include a table that states the answers the prompt asks students to work out.\n" : "") +
                 (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
                 (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
@@ -2643,7 +2661,7 @@
                   options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options : []),
                   correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
                   rationale: q.rationale || "",
-                  source: "AI-written from " + sectionList
+                  source: noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList
                 }))
               : book.items;
             const checkIn = qd && qd.kept ? qd.checkIn
@@ -2665,7 +2683,11 @@
               questionsKept: Boolean(qd && qd.kept)
             };
             const parts = [];
-            if (qd || wd) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + ". Check every question against the reading before using it.");
+            if (qd || wd) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + "." + (noReading
+              ? " No reading is attached to this module, so the AI wrote from general knowledge: check the facts, and add a reading students can study from."
+              : thinReading
+              ? " The reading (" + sectionList + ") has almost no text; it's probably a video or image page. The AI wrote from general knowledge: check the facts, and consider adding a reading with text."
+              : " Check every question against the reading before using it."));
             aiMissed.forEach((m) => parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so " + (m.rows[0] === "assess:quiz" ? "those come from the book" : "you have templates to fill in") + ". Use Try again, now or in a few minutes."));
             if (book) parts.push(bookNote(book.items, book.missing, true));
             note = parts.filter(Boolean).join(" ");
@@ -3176,6 +3198,7 @@
           if (importAsNewProject || isDifferentCourse || isSampleCourse) {
             targetProjId = "proj_" + Date.now().toString(36);
             setActiveProjectId(targetProjId);
+            studio.setStatusBanner(""); // a message about the previous course doesn't belong to the new one
             activeOerForNewCourse = [];
             studio.setOerSources([]);
             studio.setAiAuditMap({});
@@ -3957,7 +3980,7 @@
         }
         const changedNums = chosen.map((p) => p.moduleNumber).sort((x, y) => x - y);
         studio.setStatusBanner("Updated the readings for Module" + (changedNums.length === 1 ? " " : "s ") + changedNums.join(", ") +
-          (toRebuild.length ? " and rebuilt " + toRebuild.length + " module" + (toRebuild.length === 1 ? "" : "s") + "' assessments." : ".") +
+          (toRebuild.length ? " and rebuilt the assessments for Module" + (toRebuild.length === 1 ? " " : "s ") + toRebuild.map((p) => p.moduleNumber).sort((x, y) => x - y).join(", ") + "." : ".") +
           (chosen.some((p) => !p.after.length) ? " Modules with no other matching section now have no reading; add one by hand if they need it." : ""));
       };
       const requestApplyReadings = (nums) => {
@@ -4255,6 +4278,8 @@
       const [expandedOutcomes, setExpandedOutcomes] = useState(() => new Set());
       const [coverageFilter, setCoverageFilter] = useState("all");
       const [aiReviewSummary, setAiReviewSummary] = useState(null); // shown on the OER Library tab only
+      // The summary is about one course's books: drop it when another course opens.
+      useEffect(() => { setAiReviewSummary(null); setExpandedOutcomes(new Set()); }, [activeProjectId]);
       const COVERAGE_RANK = { covered: 2, partial: 1, not_covered: 0 };
       // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
       const handleAiCoverageReview = async (onlySourceIds = null) => {
@@ -5662,7 +5687,7 @@
                     </div>
                     {tasks && (
                       <ul className="space-y-1.5 text-xs" data-progress-tasks aria-live="polite">
-                        {tasks.map((t) => (
+                        {tasks.map((t, ti) => (
                           <li key={t.id} className="flex items-start gap-2" data-task-status={t.status}>
                             <span className="w-4 h-4 mt-0.5 shrink-0 flex items-center justify-center" aria-hidden="true">
                               {t.status === "done" ? <span className="text-emerald-600 font-bold">✓</span>
@@ -5680,8 +5705,10 @@
                                 const r = aiProgress.retry;
                                 const waiting = r && ((r.until && r.until > now) || r.reason === "queued");
                                 const sentAt = Math.max(t.since || 0, r && !waiting ? r.at : 0);
-                                return t.status === "running" && t.since && t.expect > 5 && !waiting && (now - sentAt) / 1000 > t.expect * 2
-                                  ? <span className="block text-[11px] text-amber-700">Slower than usual. A request with no reply within 3 minutes is sent once more, then reported.</span> : null;
+                                // Steps sent together share one request: say it once, on the first running step.
+                                const firstRunning = tasks.findIndex((x) => x.status === "running") === ti;
+                                return firstRunning && t.status === "running" && t.since && t.expect > 5 && !waiting && (now - sentAt) / 1000 > t.expect * 2
+                                  ? <span data-slow-note className="block text-[11px] text-amber-700">Slower than usual. A request with no reply within 3 minutes is sent once more, then reported.</span> : null;
                               })()}
                               {t.status === "failed" ? <span className="block text-[11px]">{t.failLine || ((aiProgress.failedText || "Didn\u2019t finish") + " (" + t.note + "); " + (aiProgress.failedTail || "left as it was") + ".")}</span> : null}
                               {t.status === "cancelled" ? <span className="block text-[11px] text-slate-500">{t.note || "Cancelled"}</span> : null}
@@ -6711,7 +6738,7 @@
                                         </div>
                                         <p className="text-[11px] text-slate-500">
                                           {studio.apiKey
-                                            ? "AI writes the questions from the module's book sections and your notes."
+                                            ? (safeOerSources.length ? "AI writes the questions from the module's book sections and your notes." : "No book is attached yet, so the AI writes from the module's outcomes and your notes. Add a book on the OER Library tab to tie questions to a reading.")
                                             : "Without an AI key, questions come only from the book: glossary definitions (multiple choice, true/false) and section learning objectives (short answer). If there aren't enough, you'll be told how many were built."}
                                         </p>
                                       </div>
