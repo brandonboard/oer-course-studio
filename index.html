@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-03"></script>
-  <script src="assets/ai-providers.js?v=2027-01-03"></script>
-  <script src="assets/studio-store.js?v=2027-01-03"></script>
-  <script src="assets/studio-shell.js?v=2027-01-03"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-03"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-03"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-03"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-03"></script>
-  <script src="assets/openstax-content.js?v=2027-01-03"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-03"></script>
-  <script src="assets/slide-design.js?v=2027-01-03"></script>
-  <script src="assets/course-extras.js?v=2027-01-03"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-03"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-04"></script>
+  <script src="assets/ai-providers.js?v=2027-01-04"></script>
+  <script src="assets/studio-store.js?v=2027-01-04"></script>
+  <script src="assets/studio-shell.js?v=2027-01-04"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-04"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-04"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-04"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-04"></script>
+  <script src="assets/openstax-content.js?v=2027-01-04"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-04"></script>
+  <script src="assets/slide-design.js?v=2027-01-04"></script>
+  <script src="assets/course-extras.js?v=2027-01-04"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-04"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -77,6 +77,25 @@
       return out;
     }
     // Relabels pacing, leaving alone any pacing a faculty member typed themselves.
+    // Pairs each new module with the old module that covered mostly the same topics (each old module used
+    // once), so a change in module count carries faculty edits to the module they were written for.
+    function matchModulesByTopic(oldMods, newMods, hasWork = () => false) {
+      const sets = (mods) => mods.map((m) => new Set(m.conceptIds || []));
+      const a = sets(oldMods), b = sets(newMods);
+      const pairs = [];
+      b.forEach((nb, j) => a.forEach((oa, i) => {
+        const inter = [...nb].filter((c) => oa.has(c)).length;
+        const union = new Set([...nb, ...oa]).size;
+        const score = union ? inter / union : (oldMods.length === newMods.length && i === j ? 1 : 0);
+        if (score >= 0.5) pairs.push({ i, j, score, work: hasWork(oldMods[i]) ? 1 : 0, near: -Math.abs(i - j) });
+      }));
+      // Best topic match first; on a tie (two modules merging into one), the one with faculty work wins.
+      pairs.sort((x, y) => y.score - x.score || y.work - x.work || y.near - x.near);
+      const usedOld = new Set(), map = new Map();
+      pairs.forEach((p) => { if (!usedOld.has(p.i) && !map.has(p.j)) { usedOld.add(p.i); map.set(p.j, p.i); } });
+      return map; // new index -> old index
+    }
+
     function applyWeekLabels(mods, weeks) {
       const labels = weekLabels(mods.length, weeks);
       return mods.map((m, i) => {
@@ -2640,6 +2659,18 @@
         return plan;
       };
 
+      // A title counts as the teacher's own only if the app recorded the one it generated and it differs.
+      const titleWasEdited = (m) => Boolean(m.title) && m.autoTitle !== undefined && m.title !== m.autoTitle;
+      // What a teacher has put into a module, in words, or "" if nothing.
+      const moduleWorkLabel = (m) => {
+        const parts = [];
+        if (titleWasEdited(m)) parts.push("title");
+        if (m.activeLearning && m.activeLearning !== m.autoActivity) parts.push("activity");
+        if ((moduleAssessments[m.moduleNumber] || {}).quiz) parts.push("assessments");
+        if ((m.materials || []).length) parts.push("materials");
+        return parts.join(", ");
+      };
+      let lastRebuildDropped = [];
       const rebuildPlan = (overrides = {}) => {
         const ctx = {
           code: studio.courseCode,
@@ -2652,19 +2683,46 @@
           moduleTitles: [],
           weeks: studio.generatedModulePlan?.courseWeeks || null,
           fresh: false, // true for a newly imported course: carry nothing over
+          keepReadings: false, // true when only the schedule changes, so chosen readings stay
           ...overrides
         };
         const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
         plan.courseWeeks = ctx.weeks || null;
-        // Keep what faculty set per module (by module number) and the course's projects.
-        const prev = new Map(ctx.fresh ? [] : modules.map((m) => [m.moduleNumber, m]));
-        plan.modules = plan.modules.map((m) => {
-          const old = prev.get(m.moduleNumber);
+        // Keep what faculty set per module, following each module's topics to its new place, and the course's projects.
+        const countChanged = plan.modules.length !== modules.length;
+        const match = ctx.fresh ? new Map()
+          : countChanged ? matchModulesByTopic(modules, plan.modules, (m) => moduleWorkLabel(m) !== "")
+          : new Map(plan.modules.map((m, j) => [j, j]).filter(([j]) => modules[j]));
+        const moved = {}; // new module number -> old module number
+        plan.modules = plan.modules.map((m, j) => {
+          const old = match.has(j) ? modules[match.get(j)] : null;
           if (!old) return m;
+          moved[m.moduleNumber] = old.moduleNumber;
           const keep = {};
-          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials"].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
+          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials", ...(ctx.keepReadings ? ["oerReadings"] : [])].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
+          if (titleWasEdited(old)) keep.title = old.title;
+          if (old.activeLearning && old.activeLearning !== old.autoActivity) keep.activeLearning = old.activeLearning;
+          if (old.formativeCheck && old.formativeCheck !== old.autoCheck) keep.formativeCheck = old.formativeCheck;
           return { ...m, ...keep };
         });
+        lastRebuildDropped = countChanged && !ctx.fresh
+          ? modules.filter((m, i) => ![...match.values()].includes(i) && moduleWorkLabel(m)).map((m) => "Module " + m.moduleNumber + " (" + moduleWorkLabel(m) + ")")
+          : [];
+        if (!ctx.fresh && countChanged) {
+          // Built assessments and the course reader are stored by module number; move them with their modules.
+          const renumber = (byNum) => {
+            const out = {};
+            Object.entries(moved).forEach(([to, from]) => { if (byNum && byNum[from] !== undefined) out[to] = byNum[from]; });
+            return out;
+          };
+          setModuleAssessments((prevA) => renumber(prevA));
+          if (activeProjectId) {
+            const r = OerRemixCore.loadRemix(activeProjectId);
+            const next = { ...r, remixPlan: renumber(r.remixPlan || {}), synced: renumber(r.synced || {}) };
+            OerRemixCore.saveRemix(activeProjectId, next);
+            setRemixData({ ...next, loadedFor: activeProjectId });
+          }
+        }
         plan.projects = (ctx.fresh ? [] : studio.generatedModulePlan?.projects || []).map((p) => {
           const clamp = (n) => Math.max(1, Math.min(plan.modules.length, Number(n) || 1));
           return { ...p, startModule: clamp(p.startModule), dueModule: clamp(p.dueModule), milestones: (p.milestones || []).map((ms) => ({ ...ms, module: clamp(ms.module) })) };
@@ -2760,7 +2818,9 @@
           desiredModuleCount: studio.desiredModuleCount,
           graph: JSON.parse(JSON.stringify(studio.graph)),
           generatedModulePlan: JSON.parse(JSON.stringify(studio.generatedModulePlan || { modules: [] })),
-          moduleAssessments: JSON.parse(JSON.stringify(moduleAssessments))
+          moduleAssessments: JSON.parse(JSON.stringify(moduleAssessments)),
+          // The course reader is stored by module number too, so it's restored with the plan.
+          remix: activeProjectId ? OerRemixCore.loadRemix(activeProjectId) : null
         });
       };
 
@@ -2775,6 +2835,10 @@
         studio.setGraph(undoSnapshot.graph);
         studio.setGeneratedModulePlan(undoSnapshot.generatedModulePlan);
         setModuleAssessments(undoSnapshot.moduleAssessments);
+        if (undoSnapshot.remix && activeProjectId) {
+          OerRemixCore.saveRemix(activeProjectId, undoSnapshot.remix);
+          setRemixData({ ...undoSnapshot.remix, loadedFor: activeProjectId });
+        }
         studio.setStatusBanner("Restored previous course state (" + undoSnapshot.label + ").");
         setUndoSnapshot(null);
         setBuildConfirmation(null);
@@ -3072,8 +3136,10 @@
         captureUndoSnapshot("before changing schedule to " + count + " modules (" + nextModality + ")");
         studio.setCourseModality?.(nextModality);
         studio.setDesiredModuleCount?.(count);
-        rebuildPlan({ count, modality: nextModality });
-        studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + ") aligned to OER topics.");
+        rebuildPlan({ count, modality: nextModality, keepReadings: true });
+        const dropped = lastRebuildDropped;
+        studio.setStatusBanner("Updated schedule to " + count + " modules (" + nextModality + "). Your edits moved with their topics."
+          + (dropped.length ? " These modules' topics were merged into another module, so their edits weren't kept: " + dropped.join("; ") + ". Undo brings them back." : ""));
       };
 
       const courseWeeks = studio.generatedModulePlan?.courseWeeks || null;
