@@ -67,7 +67,10 @@
     const [aiModel, setAiModel] = useState(() => AI.getModel());
     const [apiKey, setApiKey] = useState(() => AI.getKey());
     const [lastSavedTime, setLastSavedTime] = useState(() => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-    const [statusBanner, setStatusBanner] = useState("");
+    const [statusBanner, setStatusBannerText] = useState("");
+    // An optional button on the banner, e.g. { label: "Try again", run }. A new message clears it.
+    const [statusAction, setStatusAction] = useState(null);
+    const setStatusBanner = useCallback((text, action = null) => { setStatusBannerText(text); setStatusAction(action || null); }, []);
     const [isGenerating, setIsGenerating] = useState(false);
 
     // Save automatically whenever any workspace slice changes
@@ -269,7 +272,7 @@
       assessTargetId, setAssessTargetId, generatedAssessment, setGeneratedAssessment,
       targetCourseCode, setTargetCourseCode, targetCourseTitle, setTargetCourseTitle,
       targetCourseDesc, setTargetCourseDesc,
-      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner,
+      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, statusAction,
       isGenerating, callGeminiJson, callAiJson, syncDownstreamStages,
       aiProvider, aiModel, aiProviderLabel, saveApiConfig,
       handleSelectPreset, handleGenerateGraph,

@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-05"></script>
-  <script src="assets/ai-providers.js?v=2027-01-05"></script>
-  <script src="assets/studio-store.js?v=2027-01-05"></script>
-  <script src="assets/studio-shell.js?v=2027-01-05"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-05"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-05"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-05"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-05"></script>
-  <script src="assets/openstax-content.js?v=2027-01-05"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-05"></script>
-  <script src="assets/slide-design.js?v=2027-01-05"></script>
-  <script src="assets/course-extras.js?v=2027-01-05"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-05"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-06"></script>
+  <script src="assets/ai-providers.js?v=2027-01-06"></script>
+  <script src="assets/studio-store.js?v=2027-01-06"></script>
+  <script src="assets/studio-shell.js?v=2027-01-06"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-06"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-06"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-06"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-06"></script>
+  <script src="assets/openstax-content.js?v=2027-01-06"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-06"></script>
+  <script src="assets/slide-design.js?v=2027-01-06"></script>
+  <script src="assets/course-extras.js?v=2027-01-06"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-06"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -1901,6 +1901,9 @@
       const [moduleAssessments, setModuleAssessments] = useState(() =>
         initialSnapshot ? initialSnapshot.moduleAssessments || {} : readLegacyKey("iai_module_assessments_v1", JSON.parse) || {}
       );
+      // The latest assessments, for actions that run later (e.g. a banner's Try again).
+      const moduleAssessmentsRef = useRef(moduleAssessments);
+      moduleAssessmentsRef.current = moduleAssessments;
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz");
       const [planOpenModNum, setPlanOpenModNum] = useState(null);
@@ -2410,12 +2413,46 @@
         return out;
       };
 
-      // Words in the module's readings, from the coverage check's section data.
+      // Words in each reading, looked up in the book's section data (any section, not only ones the
+      // keyword check matched), so readings picked by the AI review or typed in are counted too.
+      const [readingSizes, setReadingSizes] = useState({}); // reading label -> { words, equations }
+      const readingLabelsSig = modules.flatMap((m) => m.oerReadings || []).join("|") + "#" + safeOerSources.map((x) => x.id).join(",");
+      useEffect(() => {
+        if (!window.OerCoverage) return;
+        let stop = false;
+        const labels = Array.from(new Set(modules.flatMap((m) => m.oerReadings || []))).filter((r) => !(r in readingSizes));
+        (async () => {
+          const found = {};
+          for (const r of labels) {
+            const src = safeOerSources.find((x) => x.title && String(r).startsWith(x.title));
+            if (!src) continue;
+            try {
+              const secs = await window.OerCoverage.sectionsForLabels(src, [r]);
+              const words = secs.reduce((t, x) => t + (x.words || 0), 0);
+              if (words) found[r] = { words, equations: secs.reduce((t, x) => t + (x.equations || 0), 0) };
+            } catch (e) {}
+          }
+          if (!stop && Object.keys(found).length) setReadingSizes((prev) => ({ ...prev, ...found }));
+        })();
+        return () => { stop = true; };
+      }, [readingLabelsSig]);
+
+      // About 6 h/week outside class for a 3-credit course (2 h per credit hour), scaled when a module spans more or less than a week.
+      const moduleTimeBudget = () => {
+        const weeks = studio.generatedModulePlan?.courseWeeks;
+        return 360 * (weeks && modules.length ? weeks / modules.length : 1);
+      };
+      const overBudget = (minutes) => minutes > moduleTimeBudget() * 1.1;
+
       const readingWordsForModule = (mod) => {
         let words = 0;
         let equations = 0;
         const counted = new Set();
         (mod.oerReadings || []).forEach((r) => {
+          if (readingSizes[r]) {
+            if (!counted.has("label:" + r)) { counted.add("label:" + r); words += readingSizes[r].words; equations += readingSizes[r].equations || 0; }
+            return;
+          }
           Object.values(studio.nodeOerAuditMap || {}).forEach((a) => (a?.matches || []).forEach((m) => {
             if (m.words && m.sectionLabel && String(r).endsWith(m.sectionLabel) && !counted.has(m.sourceId + m.sectionLabel)) {
               counted.add(m.sourceId + m.sectionLabel);
@@ -2469,7 +2506,9 @@
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling }));
         };
         const progress = (title, step, from, to, expect) => {}; // replaced by stage()
-        if (!batch && existing && ((existing.quiz || []).length || existing.generatedAt)) {
+        // opts.retryParts: ["questions"] and/or ["written"]: ask the AI again for just those, keep the rest.
+        const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length ? opts.retryParts : null;
+        if (!batch && !retryParts && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
         }
@@ -2517,98 +2556,132 @@
             } : null
           };
 
-          let built = null;
-          let note = "";
-          let aiFailReason = "";
-          if (studio.apiKey) {
-            stage("assess");
-            try {
-              const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
-              const prompt =
-                "Write assessments for one module of a college course, following the instructor's plan exactly.\n" +
-                "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
-                "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
-                "Module outcomes: " + outcomeText.join(" | ") + "\n" +
-                "Assigned reading: " + sectionList + "\n" +
-                (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
-                (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
-                "Only test ideas covered by that reading.\n" +
-                (wanted ? "Quiz: exactly " + wanted + " questions: " + typeLine + ".\n" : "No quiz.\n") +
-                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise don't refer to data students aren't given.\n" : "") +
-                "Also write 3 quick check-in questions (multiple choice, 4 options) on the module's core ideas for students to self-check before the quiz. Make them different from the quiz questions, with a rationale explaining the right answer.\n" +
-                (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
-                (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
-                (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
-                (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "") +
-                'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }]' +
-                ', "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }]' +
-                (plan.include.scenario ? ', "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] } }' : "") +
-                (plan.include.discussion ? ', "discussion": { "prompt": "..." }' : "") +
-                (plan.include.assignment ? ', "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "") +
-                (openPedagogyMode ? ', "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : "") +
-                " }. For true_false use options [\"True\", \"False\"]; for short_answer use options [] and put grading notes in rationale.";
-              const res = await aiCall(prompt);
-              const d = res?.data;
-              if (d && Array.isArray(d.quiz)) {
-                built = {
-                  ...base,
-                  quiz: d.quiz.filter((q) => q && q.question).map((q) => ({
-                    type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
-                    question: q.question,
-                    options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options : []),
-                    correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
-                    rationale: q.rationale || "",
-                    source: "AI-written from " + sectionList
-                  })),
-                  scenario: plan.include.scenario ? normalizeScenario(d.scenario) || templates.scenario : null,
-                  checkIn: (Array.isArray(d.checkIn) ? d.checkIn : []).filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2).slice(0, 5).map((q) => ({
-                    type: "multiple_choice", question: String(q.question), options: q.options.map(String),
-                    correctIndex: Number.isInteger(q.correctIndex) && q.correctIndex < q.options.length ? q.correctIndex : 0, rationale: String(q.rationale || "")
-                  })),
-                  discussion: plan.include.discussion ? (d.discussion || templates.discussion) : null,
-                  assignment: plan.include.assignment ? (d.assignment || templates.assignment) : null,
-                  renewableAssignment: {
-                    ...base.renewableAssignment,
-                    ...(d.renewableAssignment || {}),
-                    enabled: openPedagogyMode,
-                    studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT
-                  },
-                  aiWritten: true
-                };
-                note = "Written by AI from your plan" + (plan.notes ? " and notes" : "") + ". Check every question against the reading before using it.";
-              }
-            } catch (aiErr) {
-              if (aiErr && aiErr.cancelled) throw aiErr;
-              console.warn("AI assessment generation failed; building from the book instead:", aiErr);
-              aiFailReason = String((aiErr && aiErr.message) || "unknown error").slice(0, 200);
-            }
-          }
-
-          if (!built) {
-            if (!studio.apiKey) stage("assess");
-            const aiFailNote = aiFailReason ? "The AI request didn't work (" + aiFailReason.replace(/\.$/, "") + "), so these come from the book. Try Rebuild later. " : "";
+          // Questions built from the book (no AI), used when there's no key or the AI didn't answer.
+          const bookQuestions = () => {
             const { items, shortfall } = window.OerCoverage
               ? window.OerCoverage.buildQuestions(sections, counts, outcomeText)
               : { items: [], shortfall: counts };
-            const missing = shortfall.multiple_choice + shortfall.true_false + shortfall.short_answer;
-            if (wanted) {
-              note = "Built " + items.length + " of " + wanted + " questions from the book's glossary and section learning objectives." +
-                (missing
-                  ? " " + (sections.length ? "The matched sections don't have enough glossary terms or objectives for the rest" : "This module's readings have no section data to build questions from") +
-                    "; " + (studio.apiKey ? "the AI request didn't succeed, so add your own." : "add your own, or set an AI key to have them written.")
-                  : "");
-            }
-            if (aiFailNote) note = aiFailNote + note.replace(/;? ?the AI request didn't succeed, so add your own\./, "; add your own.");
-            if (plan.notes && !studio.apiKey) note += (note ? " " : "") + "Your notes are used when an AI key is set; without one, questions come straight from the book.";
             const quizTexts = new Set(items.map((q) => String(q.question || "").trim().toLowerCase()));
             const checkIn = window.OerCoverage && sections.length
               ? OerCoverage.buildQuestions(sections, { multiple_choice: (counts.multiple_choice || 0) + 3, true_false: 0, short_answer: 0 }, []).items
                 .filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase())).slice(0, 3)
               : [];
+            return { items, checkIn, missing: shortfall.multiple_choice + shortfall.true_false + shortfall.short_answer };
+          };
+          const bookNote = (items, missing, aiFailed) =>
+            wanted
+              ? "Built " + items.length + " of " + wanted + " questions from the book's glossary and section learning objectives." +
+                (missing
+                  ? " " + (sections.length ? "The matched sections don't have enough glossary terms or objectives for the rest" : "This module's readings have no section data to build questions from") +
+                    "; " + (studio.apiKey || aiFailed ? "add your own" : "add your own, or set an AI key to have them written") + "."
+                  : "")
+              : "";
+          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || openPedagogyMode;
+
+          let built = null;
+          let note = "";
+          // What the AI couldn't write this time, in words, for the module note and the banner.
+          const aiMissed = [];
+          if (studio.apiKey) {
+            stage("assess");
+            const context =
+              "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
+              "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
+              "Module outcomes: " + outcomeText.join(" | ") + "\n" +
+              "Assigned reading: " + sectionList + "\n" +
+              (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
+              (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
+              (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
+            const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
+            // Two smaller requests instead of one big one: replies come back faster, and if one
+            // fails the other still counts.
+            const questionsPrompt =
+              "Write quiz and check-in questions for one module of a college course.\n" + context +
+              "Only test ideas covered by that reading.\n" +
+              (wanted ? "Quiz: exactly " + wanted + " questions: " + typeLine + ".\n" : "No quiz.\n") +
+              "Also write 3 quick check-in questions (multiple choice, 4 options) on the module's core ideas for students to self-check before the quiz. Make them different from the quiz questions, with a rationale explaining the right answer.\n" +
+              'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }]' +
+              ', "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }] }' +
+              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale.';
+            const writtenPrompt = wantsWritten
+              ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
+                "Base everything on that reading.\n" +
+                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise don't refer to data students aren't given.\n" : "") +
+                (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
+                (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
+                (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
+                "Return JSON: {" +
+                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] } }' : "",
+                 plan.include.discussion ? ' "discussion": { "prompt": "..." }' : "",
+                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "",
+                 openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
+                " }."
+              : "";
+            const doQ = !retryParts || retryParts.includes("questions");
+            const doW = !retryParts || retryParts.includes("written");
+            const [qRes, wRes] = await Promise.allSettled([
+              doQ ? aiCall(questionsPrompt) : Promise.resolve({ kept: true }),
+              writtenPrompt && doW ? aiCall(writtenPrompt) : Promise.resolve(writtenPrompt ? { kept: true } : null)
+            ]);
+            const keptQ = qRes.status === "fulfilled" && qRes.value && qRes.value.kept;
+            const keptW = wRes.status === "fulfilled" && wRes.value && wRes.value.kept;
+            const cancelled = [qRes, wRes].find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+            if (cancelled) throw cancelled.reason;
+            const why = (r) => String((r.reason && r.reason.message) || "no usable reply").replace(/\.$/, "").slice(0, 160);
+            const qd = keptQ ? { quiz: existing.quiz || [], checkIn: existing.checkIn || [], kept: true }
+              : qRes.status === "fulfilled" && qRes.value && qRes.value.data && Array.isArray(qRes.value.data.quiz) ? qRes.value.data : null;
+            const wd = keptW ? { scenario: existing.scenario, discussion: existing.discussion, assignment: existing.assignment, renewableAssignment: existing.renewableAssignment, kept: true }
+              : writtenPrompt && wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
+            if (!qd) { console.warn("AI questions failed; using the book:", qRes.reason || qRes.value); aiMissed.push({ what: "the quiz and check-in", why: qRes.status === "rejected" ? why(qRes) : "no usable reply", rows: ["assess:quiz", "assess:check"] }); }
+            if (writtenPrompt && !wd) { console.warn("AI written work failed; using templates:", wRes.reason || wRes.value); aiMissed.push({ what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment"].filter(Boolean).join(", ") || "the written work", why: wRes.status === "rejected" ? why(wRes) : "no usable reply", rows: ["assess:case", "assess:disc", "assess:written"] }); }
+            const book = qd ? null : bookQuestions();
+            const quiz = qd && qd.kept ? qd.quiz
+              : qd
+              ? qd.quiz.filter((q) => q && q.question).map((q) => ({
+                  type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
+                  question: q.question,
+                  options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options : []),
+                  correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
+                  rationale: q.rationale || "",
+                  source: "AI-written from " + sectionList
+                }))
+              : book.items;
+            const checkIn = qd && qd.kept ? qd.checkIn
+              : qd
+              ? (Array.isArray(qd.checkIn) ? qd.checkIn : []).filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2).slice(0, 5).map((q) => ({
+                  type: "multiple_choice", question: String(q.question), options: q.options.map(String),
+                  correctIndex: Number.isInteger(q.correctIndex) && q.correctIndex < q.options.length ? q.correctIndex : 0, rationale: String(q.rationale || "")
+                }))
+              : book.checkIn;
             built = {
               ...base,
-              quiz: items,
+              quiz,
               checkIn,
+              scenario: plan.include.scenario ? (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario : null,
+              discussion: plan.include.discussion ? (wd && wd.discussion) || templates.discussion : null,
+              assignment: plan.include.assignment ? (wd && wd.assignment) || templates.assignment : null,
+              renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
+              aiWritten: Boolean(qd || wd),
+              questionsKept: Boolean(qd && qd.kept)
+            };
+            const parts = [];
+            if (qd || wd) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + ". Check every question against the reading before using it.");
+            aiMissed.forEach((m) => parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so " + (m.rows[0] === "assess:quiz" ? "those come from the book" : "you have templates to fill in") + ". Use Try again, now or in a few minutes."));
+            if (book) parts.push(bookNote(book.items, book.missing, true));
+            note = parts.filter(Boolean).join(" ");
+            // Rows the AI didn't write show as not done in the checklist.
+            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : "left a template to fill in."); } }));
+          }
+
+          if (!built) {
+            stage("assess");
+            const book = bookQuestions();
+            note = bookNote(book.items, book.missing, false);
+            if (plan.notes) note += (note ? " " : "") + "Your notes are used when an AI key is set; without one, questions come straight from the book.";
+            built = {
+              ...base,
+              quiz: book.items,
+              checkIn: book.checkIn,
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
@@ -2620,7 +2693,9 @@
           built = {
             ...built,
             // Every built question starts unreviewed, whether AI wrote it or it came from the book.
-            quiz: (built.quiz || []).map((q) => ({ ...q, needsReview: true })),
+            quiz: built.questionsKept ? (built.quiz || []) : (built.quiz || []).map((q) => ({ ...q, needsReview: true })),
+            // Parts the AI didn't write this time, for the module's Try again button.
+            aiMissedParts: aiMissed.map((m) => (m.rows[0] === "assess:quiz" ? "questions" : "written")),
             moduleNumber: mod.moduleNumber,
             targetNodeId: mappedNode.id,
             oerGroundedTo: sectionList,
@@ -2646,7 +2721,7 @@
           const made = [];
           const skipped = [];
           const CEx = window.CourseExtras;
-          for (let k = 0; k < wantMaterials.length; k++) {
+          for (let k = 0; k < (retryParts ? 0 : wantMaterials.length); k++) {
             const kind = wantMaterials[k];
             const lo = 55 + Math.round((40 * k) / wantMaterials.length);
             const hi = 55 + Math.round((40 * (k + 1)) / wantMaterials.length);
@@ -2657,17 +2732,27 @@
           }
           updateModuleFn(mod.moduleNumber, (m) => ({ assessmentPlan: plan, ...(made.length ? { materials: mergeMaterials(m.materials, made) } : {}) }));
           if (skipped.length && !batch) setMaterialNotice({ modNum: mod.moduleNumber, text: "Not built: " + skipped.join("; ") + "." });
-          if (batch) return { built, made, skipped };
-          studio.setStatusBanner(
-            "Built Module " + mod.moduleNumber + " assessments" +
-            (made.length ? " and " + Array.from(new Set(made.map((i) => CEx.typeInfo(i.type).label.toLowerCase()))).join(", ") : "") +
-            " from your plan." + (skipped.length ? " Some materials couldn't be built; see the materials panel." : "")
-          );
-          await completeProgress("Done: Module " + mod.moduleNumber + " is built.");
-          return { built, made, skipped };
+          if (batch) return { built, made, skipped, aiMissed };
+          const madeText = made.length ? " and " + Array.from(new Set(made.map((i) => CEx.typeInfo(i.type).label.toLowerCase()))).join(", ") : "";
+          if (aiMissed.length) {
+            studio.setStatusBanner(
+              "Module " + mod.moduleNumber + " is only partly built: the AI didn't answer for " + aiMissed.map((m) => m.what).join(" or ") +
+                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have.",
+              { label: "Try again", run: () => retryMissingParts(mod) }
+            );
+          } else {
+            studio.setStatusBanner(
+              (retryParts ? "Module " + mod.moduleNumber + ": the AI filled in the missing parts. Review them before using."
+                : "Built Module " + mod.moduleNumber + " assessments" + madeText + " from your plan." + (studio.apiKey ? "" : " Without an AI key, the case, discussion and assignment are templates to fill in."))
+              + (skipped.length ? " Some materials couldn't be built; see the materials panel." : "")
+            );
+          }
+          await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + " is built.");
+          return { built, made, skipped, aiMissed };
         } catch (err) {
           if (batch) throw err;
-          studio.setStatusBanner(err && err.cancelled ? "Cancelled. Module " + mod.moduleNumber + " wasn't changed." : "Building Module " + mod.moduleNumber + " didn't work: " + (err?.message || "unknown error"));
+          if (err && err.cancelled) studio.setStatusBanner("Cancelled. Module " + mod.moduleNumber + " wasn't changed.");
+          else studio.setStatusBanner("Building Module " + mod.moduleNumber + " didn't work: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleGenerateModuleAssessment(mod, plan) });
           return null;
         } finally {
           if (!batch) {
@@ -2983,6 +3068,7 @@
           let createdEdges = [];
           let scheduleHints = [];
           let usedAi = false;
+          let aiFailReason = "";
 
           if (studio.apiKey) {
             try {
@@ -2999,7 +3085,25 @@
                 "Document Text:\n" + syllabusPasteText.slice(0, 9000) + "\n\n" +
                 'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "Full student learning outcome statement", "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
 
-              const res = await aiCall(prompt);
+              // If the AI doesn't answer, ask: try again, or carry on with the basic reader.
+              let res = null;
+              for (;;) {
+                try {
+                  res = await aiCall(prompt);
+                  if (!res?.data?.nodes?.length) throw new Error("The reply had no outcomes in it.");
+                  break;
+                } catch (e) {
+                  if (e && e.cancelled) throw e;
+                  const reason = String((e && e.message) || "no reply").replace(/\.$/, "").slice(0, 200);
+                  const choice = await askAiChoice(
+                    "The AI didn't answer (" + reason + ").",
+                    "Try again now or in a minute, or continue without AI: the basic reader takes outcomes and weeks straight from the text, and they may need editing."
+                  );
+                  if (choice === "cancel") { const c = new Error("Cancelled."); c.cancelled = true; throw c; }
+                  if (choice !== "retry") { aiFailReason = reason; res = null; break; }
+                  setAiProgress((p) => (p ? { ...p, choice: null, retry: null } : p));
+                }
+              }
               if (res?.data?.nodes?.length) {
                 usedAi = true;
                 if (!finalIaiCode && res.data.iaiCode) finalIaiCode = res.data.iaiCode;
@@ -3147,6 +3251,7 @@
             moduleCount: targetCount,
             outcomeCount: createdNodes.length,
             usedAi,
+            aiFailReason,
             weeks: importWeeks || null,
             sampleNote: sampleNote.trim(),
             createdNewProject: importAsNewProject || isDifferentCourse || targetProjId !== activeProjectId
@@ -3257,7 +3362,8 @@
           await completeProgress("Done: milestones placed.");
           return draft;
         } catch (err) {
-          studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error"));
+          if (err && err.cancelled) studio.setStatusBanner("Cancelled.");
+          else studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error") + ". Click ✨ Draft with AI on the project to try again.");
           return null;
         } finally {
           setAiProgress(null);
@@ -3361,26 +3467,47 @@
       const aiCancelRef = useRef({ controller: null, cancelled: false });
       // What the AI provider is doing between attempts, in words. `now` makes waits count down.
       const retryNote = (info, now = Date.now()) => {
-        const { waitSec, reason, model, next, attempt, until } = info || {};
+        const { waitSec, reason, model, next, attempt, until, of } = info || {};
+        if (reason === "queued") return "Waiting its turn: the app sends two AI requests at a time so the provider isn't flooded";
         const left = until ? Math.max(0, Math.ceil((until - now) / 1000)) : waitSec;
-        if (reason === "no reply") return "No reply after 2 minutes; asking again";
-        if (reason === "retrying") return "Asking again" + (attempt ? " (attempt " + attempt + " of 3)" : "") + "…";
+        if (reason === "no reply") { const sec = info.afterSec || 180; return "No reply after " + (sec >= 120 ? Math.round(sec / 60) + " minutes" : sec + " s") + "; asking again"; }
+        if (reason === "retrying") return "Asking again" + (attempt ? " (attempt " + attempt + " of " + (of || 3) + ")" : "") + "…";
         if (reason === "daily limit") return "Today's free limit is used up on " + model + (next ? "; trying " + next + " instead" : "");
         if (reason === "switching model") return model + " is rate-limited" + (next ? "; trying " + next + " instead" : "");
         return (reason === "rate limit" ? "The AI provider's per-minute limit was reached" : "The AI provider is busy") + "; asking again in " + left + " s";
       };
+      // Pauses a running job to ask what to do after an AI failure. Resolves "retry" or "skip".
+      const aiChoiceRef = useRef(null);
+      const askAiChoice = (title, detail) => new Promise((resolve) => {
+        aiChoiceRef.current = resolve;
+        setAiProgress((p) => ({ ...(p || { title: "Working" }), retry: null, choice: { title, detail } }));
+      });
+      const answerAiChoice = (value) => {
+        const r = aiChoiceRef.current;
+        aiChoiceRef.current = null;
+        setAiProgress((p) => (p ? { ...p, choice: null } : p));
+        if (r) r(value);
+      };
       // Every AI request goes through here: Cancel stops it, and retries show once under the checklist.
+      const aiCallSeq = useRef(0);
       const aiCall = (prompt, extra = {}) => {
+        // Each request owns its own wait notice, so one finishing doesn't wipe another's.
+        const callId = ++aiCallSeq.current;
         if (!extra.onRetry) {
-          extra = { ...extra, onRetry: (info) => setAiProgress((p) => (p ? { ...p, retry: { ...info, at: Date.now() } } : p)) };
+          extra = { ...extra, onRetry: (info) => setAiProgress((p) => {
+            if (!p) return p;
+            if (info && info.reason === "sent") return p.retry && p.retry.callId === callId ? { ...p, retry: null } : p;
+            return { ...p, retry: { ...info, at: Date.now(), callId } };
+          }) };
         }
         const st = aiCancelRef.current;
         if (st.cancelled) { const err = new Error("Cancelled."); err.cancelled = true; return Promise.reject(err); }
         if (!st.controller) st.controller = new AbortController();
-        const clear = () => setAiProgress((p) => (p && p.retry ? { ...p, retry: null } : p));
+        const clear = () => setAiProgress((p) => (p && p.retry && p.retry.callId === callId ? { ...p, retry: null } : p));
         return studio.callAiJson(prompt, null, { ...extra, signal: st.controller.signal }).then((r) => { clear(); return r; }, (e) => { clear(); throw e; });
       };
       const cancelAi = () => {
+        if (aiChoiceRef.current) answerAiChoice("cancel");
         aiCancelRef.current.cancelled = true;
         if (aiCancelRef.current.controller) aiCancelRef.current.controller.abort();
         setAiProgress((p) => (p ? { ...p, cancelling: true, step: "Cancelling…" } : p));
@@ -3487,7 +3614,8 @@
           studio.setStatusBanner("Drafted " + items.map((i) => CE.typeInfo(i.type).label.toLowerCase()).join(" and ") + " for Module " + mod.moduleNumber + ".");
           if (studio.apiKey) await completeProgress("Done.");
         } catch (err) {
-          studio.setStatusBanner(err && err.cancelled ? "Cancelled." : "Drafting didn't work: " + (err?.message || "unknown error"));
+          if (err && err.cancelled) studio.setStatusBanner("Cancelled.");
+          else studio.setStatusBanner("Drafting didn't work: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleGenerateMaterial(mod, kind) });
         } finally {
           setAiProgress(null);
           setGeneratingMaterial(null);
@@ -3685,6 +3813,16 @@
         studio.setStatusBanner("Moved " + (node?.label || "outcome") + (fromNum ? " from Module " + fromNum : "") + " to Module " + toNum + ".");
       };
 
+      // The sample course ships with a plan from an older builder (one outcome per module). Rebuild it
+      // once with the current one, while nothing in it has been built yet, so a first visit has no warnings.
+      const sampleFixedRef = useRef(false);
+      useEffect(() => {
+        if (sampleFixedRef.current || !isSampleCourse || !unassignedOutcomes.length) return;
+        if (Object.values(moduleAssessments || {}).some((a) => a && (a.generatedAt || (a.quiz || []).length))) return;
+        sampleFixedRef.current = true;
+        rebuildPlan({ silent: true });
+      }, [isSampleCourse, unassignedOutcomes.length]);
+
       const handleRedistributeOutcomes = () => {
         const ok = window.confirm(
           "Rebuild all " + modules.length + " modules so every outcome is included, in order?\n\n" +
@@ -3880,10 +4018,17 @@
         );
       };
 
+      // Asks the AI again for only the parts it didn't write last time; the rest of the module stays.
+      const retryMissingParts = (mod) => {
+        const cur = modules.find((m) => m.moduleNumber === mod.moduleNumber) || mod;
+        const parts = (moduleAssessmentsRef.current[mod.moduleNumber] || {}).aiMissedParts || [];
+        return handleGenerateModuleAssessment(cur, cur.assessmentPlan, parts.length ? { retryParts: parts } : {});
+      };
+
       // Builds several modules' assessments (and planned materials), two at a time, with a checklist.
       const runModuleBatch = async (items, title) => {
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
-        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: studio.apiKey ? "Two modules at a time. Each step usually takes under a minute; a request with no reply within 2 minutes is tried once more, then reported." : "Building from the book's section data." });
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), step: studio.apiKey ? "Up to two AI requests run at a time, so the provider isn't flooded. Each usually takes under a minute; a request with no reply within 3 minutes is tried once more, then reported." : "Building from the book's section data." });
         const setTask = (id, patch) => { const k = tasks.findIndex((t) => t.id === id); if (k >= 0) tasks[k] = { ...tasks[k], ...patch }; render(); };
         render();
         const results = [];
@@ -3892,7 +4037,10 @@
           setTask(id, { status: "running", since: Date.now(), expect: studio.apiKey ? 40 : 3 });
           try {
             const r = await handleGenerateModuleAssessment(mod, plan, { batch: { report: (step, prog) => setTask(id, { note: step, prog: prog || null }) } });
-            setTask(id, { status: "done", note: r && r.skipped && r.skipped.length ? "Some materials couldn't be built" : "" });
+            const partly = r && r.aiMissed && r.aiMissed.length;
+            setTask(id, partly
+              ? { status: "failed", failLine: "Partly built: the AI didn't answer for " + r.aiMissed.map((m) => m.what).join(" or ") + ". The rest is saved; rebuild later." }
+              : { status: "done", note: r && r.skipped && r.skipped.length ? "Some materials couldn't be built" : "" });
             results.push({ mod, ok: true, r });
           } catch (err) {
             setTask(id, err && err.cancelled ? { status: "cancelled", note: "Cancelled; left as it was" } : { status: "failed", note: err?.message || "failed" });
@@ -3901,11 +4049,11 @@
         };
         try {
           for (let i = 0; i < items.length; i += 2) await Promise.all(items.slice(i, i + 2).map(one));
-          const failed = results.filter((r) => !r.ok && !r.cancelled).length;
+          const failed = results.filter((r) => (!r.ok && !r.cancelled) || (r.r && r.r.aiMissed && r.r.aiMissed.length)).length;
           const cancelled = results.filter((r) => r.cancelled).length;
           await completeProgress(
             cancelled ? "Cancelled. " + (items.length - cancelled - failed) + " of " + items.length + " modules were built; the rest are unchanged."
-              : failed ? "Done, but " + failed + " module" + (failed === 1 ? "" : "s") + " failed; see the list."
+              : failed ? "Done, but " + failed + " module" + (failed === 1 ? " wasn't" : "s weren't") + " fully built; see the list. Rebuild " + (failed === 1 ? "it" : "them") + " in a few minutes."
               : "All " + items.length + " modules built."
           );
         } finally {
@@ -4001,6 +4149,29 @@
           studio.setStatusBanner("Couldn't add that resource: " + (err?.message || "unknown error"));
         }
       };
+      // OpenStax books that fit this course, from the bundled keyword index (title, description, outcomes).
+      const [bookSuggestions, setBookSuggestions] = useState([]);
+      const outcomesSig = (studio.graph.nodes || []).map((n) => n.id).join(",") + "|" + studio.courseTitle + "|" + safeOerSources.map((x) => x.catalogSlug || x.url).join(",");
+      useEffect(() => {
+        if (!window.OerCoverage || !window.OerCoverage.suggestBooks || isSampleCourse) { setBookSuggestions([]); return; }
+        let stop = false;
+        const text = [studio.courseTitle, ...(studio.graph.nodes || []).map((n) => (n.label || "") + " " + (n.description || "")), ...modules.map((m) => m.title || "")].join(" ");
+        const have = safeOerSources.map((x) => x.catalogSlug || (window.OerCoverage.openStaxSlugFromUrl(x.url) || "")).filter(Boolean);
+        window.OerCoverage.suggestBooks(text, { limit: 3, exclude: have }).then((list) => { if (!stop) setBookSuggestions(list); }).catch(() => {});
+        return () => { stop = true; };
+      }, [outcomesSig, isSampleCourse]);
+      const addSuggestedBook = async (slug) => {
+        setLinkCheck({ kind: "checking" });
+        try {
+          const info = await window.OerIngest.analyzeLink("https://openstax.org/details/books/" + slug);
+          if (info && info.kind === "openstax") {
+            runImport("Adding " + info.title, async () => ({ id: "oer_" + Date.now().toString(36), title: info.title, author: "OpenStax", url: info.url, license: info.license, catalogSlug: info.slug, chapters: "" }));
+          } else setLinkCheck(info);
+        } catch (err) {
+          setLinkCheck({ kind: "unreadable", message: "Couldn't add that book: " + (err?.message || "unknown error") });
+        }
+      };
+
       const handleAddCheckedLink = () => {
         const info = linkCheck;
         if (!info) return;
@@ -4096,7 +4267,7 @@
           ...sources.map((src) => ({ id: src.id, label: "Evaluating “" + (src.title || "resource") + "”", status: "pending" })),
           { id: "compare", label: "Comparing resources and choosing the best match", status: "pending" }
         ];
-        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), failedText: "Couldn\u2019t review this one", failedTail: "the others still count", step: "Each resource is reviewed separately, two at a time. Usually under a minute each; a request with no reply within 2 minutes is tried once more, then reported." });
+        const render = () => setAiProgress({ title, tasks: tasks.map((t) => ({ ...t })), failedText: "Couldn\u2019t review this one", failedTail: "the others still count", step: "Each resource is reviewed separately, two at a time. Usually under a minute each; a request with no reply within 3 minutes is tried once more, then reported." });
         const setTask = (id, patch) => {
           const k = tasks.findIndex((t) => t.id === id);
           if (k >= 0) tasks[k] = { ...tasks[k], ...patch };
@@ -4120,7 +4291,7 @@
             'Return JSON {"outcomes":[{"id":"...","coverage":"covered|partial|not_covered","depth":0,"sections":["exact label"],"covers":"...","missing":""}]}';
           try {
             const res = await aiCall(prompt, {
-              onRetry: (info) => setTask(src.id, { note: retryNote(info) })
+              onRetry: (info) => setTask(src.id, info && info.reason === "sent" ? { note: "", since: Date.now() } : { note: retryNote(info) })
             });
             const d = res?.data;
             const list = Array.isArray(d) ? d : Array.isArray(d?.outcomes) ? d.outcomes : Array.isArray(d?.results) ? d.results : [];
@@ -4226,7 +4397,8 @@
           setAiReviewSummary({ at: new Date().toISOString(), reviewed, agree, differ, sources: allTitles, failed });
           await completeProgress(failed.length ? "Done, but " + failed.length + " resource" + (failed.length === 1 ? "" : "s") + " couldn't be reviewed." : "Review complete.");
         } catch (err) {
-          setAiReviewSummary({ error: "The AI review didn't work.", failed: err.failed || [] });
+          if (err && err.cancelled) setAiReviewSummary(null);
+          else setAiReviewSummary({ error: "The AI review didn't work" + (err && err.message ? " (" + String(err.message).replace(/\.$/, "").slice(0, 160) + ")" : "") + ".", failed: err.failed || [] });
         } finally {
           setAiProgress(null);
           setIsAiReviewing(false);
@@ -4456,7 +4628,7 @@
               (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.');
             text = String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
-            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + (e?.message || "unknown error") + ". A starting point was filled in instead.");
+            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + (e?.message || "unknown error") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
           } finally { setSuggestingActivity(null); }
         }
         if (!text) {
@@ -5506,12 +5678,12 @@
                               {(() => {
                                 // Slow only counts time since the latest request was sent, not time spent waiting on a rate limit.
                                 const r = aiProgress.retry;
-                                const waiting = r && r.until && r.until > now;
+                                const waiting = r && ((r.until && r.until > now) || r.reason === "queued");
                                 const sentAt = Math.max(t.since || 0, r && !waiting ? r.at : 0);
                                 return t.status === "running" && t.since && t.expect > 5 && !waiting && (now - sentAt) / 1000 > t.expect * 2
-                                  ? <span className="block text-[11px] text-amber-700">Slower than usual. A request with no reply within 2 minutes is sent once more, then reported.</span> : null;
+                                  ? <span className="block text-[11px] text-amber-700">Slower than usual. A request with no reply within 3 minutes is sent once more, then reported.</span> : null;
                               })()}
-                              {t.status === "failed" ? <span className="block text-[11px]">{aiProgress.failedText || "Didn\u2019t finish"} ({t.note}); {aiProgress.failedTail || "left as it was"}.</span> : null}
+                              {t.status === "failed" ? <span className="block text-[11px]">{t.failLine || ((aiProgress.failedText || "Didn\u2019t finish") + " (" + t.note + "); " + (aiProgress.failedTail || "left as it was") + ".")}</span> : null}
                               {t.status === "cancelled" ? <span className="block text-[11px] text-slate-500">{t.note || "Cancelled"}</span> : null}
                               <span className="sr-only"> ({t.status === "done" ? "done" : t.status === "running" ? "in progress" : t.status === "failed" ? "failed" : t.status === "cancelled" ? "cancelled" : "waiting"})</span>
                               {(() => {
@@ -5533,7 +5705,17 @@
                         ))}
                       </ul>
                     )}
-                    {aiProgress.retry && !aiProgress.done && (
+                    {aiProgress.choice && (
+                      <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-2" role="alert" data-ai-choice>
+                        <p className="text-xs font-semibold">{aiProgress.choice.title}</p>
+                        <p className="text-[11px]">{aiProgress.choice.detail}</p>
+                        <div className="flex gap-2 flex-wrap">
+                          <button type="button" data-ai-choice-retry onClick={() => answerAiChoice("retry")} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Try again</button>
+                          <button type="button" data-ai-choice-skip onClick={() => answerAiChoice("skip")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Continue without AI</button>
+                        </div>
+                      </div>
+                    )}
+                    {aiProgress.retry && !aiProgress.done && !aiProgress.choice && (
                       <p className="text-[11px] p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900" role="status" data-retry-line>
                         {retryNote(aiProgress.retry, now)}
                       </p>
@@ -5557,7 +5739,7 @@
                     )}
                     {w && !aiProgress.done && (
                       <p className="text-[11px] text-slate-500" data-progress-wait>
-                        Waiting for {w.who}: {Math.round(elapsed)} s. Usually under a minute; a request with no reply within 2 minutes is tried once more. The bar is an estimate.
+                        Waiting for {w.who}: {Math.round(elapsed)} s. Usually under a minute; a request with no reply within 3 minutes is tried once more. The bar is an estimate.
                         {slow && <span className="block text-amber-700 font-semibold mt-0.5">This is taking longer than usual. {w.who} may be busy; it will finish or show an error.</span>}
                       </p>
                     )}
@@ -5581,7 +5763,9 @@
                     <strong>{buildConfirmation.moduleCount} {buildConfirmation.modality} modules</strong>
                     {buildConfirmation.weeks && buildConfirmation.weeks !== buildConfirmation.moduleCount ? " over " + buildConfirmation.weeks + " weeks" : ""} from{" "}
                     <strong>{buildConfirmation.outcomeCount} extracted learning outcomes</strong>{" "}
-                    ({buildConfirmation.usedAi ? "AI-assisted" : "structured syllabus parser"}).
+                    ({buildConfirmation.usedAi ? "AI-assisted"
+                      : buildConfirmation.aiFailReason ? "basic reader, because the AI didn't answer; check the outcomes and module titles"
+                      : "basic reader: outcomes and weeks come straight from your text, so check them" + (studio.apiKey ? "" : "; an AI key drafts cleaner ones")}).
                     {buildConfirmation.sampleNote ? " " + buildConfirmation.sampleNote : ""}
                   </span>
                 </div>
@@ -5605,7 +5789,8 @@
             )}
 
             {/* Undo Bar for Schedule Edits */}
-            {!buildConfirmation && undoSnapshot && (
+            {/* Not while an import is running: its own confirmation banner offers the undo. */}
+            {!buildConfirmation && undoSnapshot && !aiProgress && !/^before importing/.test(undoSnapshot.label || "") && (
               <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs">
                 <span className="text-amber-900">Schedule updated ({undoSnapshot.label}).</span>
                 <div className="flex items-center gap-2">
@@ -5649,7 +5834,8 @@
                   )}
 
                   {/* First-Run Quick Start Banner */}
-                  {!isSampleCourse && showQuickStart && (
+                  {/* The Getting started checklist replaces Quick Start while it's showing. */}
+                  {!isSampleCourse && showQuickStart && studio.generatedModulePlan?.gettingStartedDone && (
                     <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-2.5 text-indigo-950">
                         <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold text-[10px] uppercase shrink-0">Quick Start</span>
@@ -5904,7 +6090,7 @@
                     const steps = [
                       { done: true, text: "Start the course (outcomes and modules drafted)" },
                       { done: hasBook, text: "Add a textbook or other open resource", go: () => setActiveTab("oer"), goText: "OER Library" },
-                      { done: hasBook && allReadings, text: "Check each module's readings", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
+                      { done: hasBook && allReadings, text: "Every module has a reading (open them to check)", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
                       { done: allBuilt, text: "Build assessments (and any course materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
                       { done: exported, text: "Export to Canvas (or another LMS)", go: () => setActiveTab("export"), goText: "Export" }
                     ];
@@ -6111,10 +6297,11 @@
                                 </span>
                               )}
                               <span
-                                className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
-                                title={"Estimated out-of-class student time: " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ")}
+                                data-time-badge={overBudget(timeEst.totalMinutes) ? "over" : "ok"}
+                                className={"text-[10px] font-bold px-2 py-0.5 rounded border " + (overBudget(timeEst.totalMinutes) ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-slate-100 text-slate-700 border-slate-200")}
+                                title={"Estimated out-of-class student time: " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ") + (overBudget(timeEst.totalMinutes) ? ". That's more than the ~" + formatHours(moduleTimeBudget()) + " a 3-credit course expects for this module." : "")}
                               >
-                                ⏱ ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} outside class
+                                {overBudget(timeEst.totalMinutes) ? "⚠" : "⏱"} ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} outside class
                               </span>
                               {modAssess && (modAssess.quiz?.length > 0) && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -6195,9 +6382,9 @@
                                       <span className="text-[10px] font-bold uppercase text-indigo-800 mr-2">Learning outcomes</span>
                                       {mappedNodes.length === 0 ? <span className="text-slate-500">None in this module yet</span> : (
                                         <span className="text-slate-700">
-                                          {mappedNodes.length} outcome{mappedNodes.length === 1 ? "" : "s"} · {(mappedNodes.length === 1
+                                          {mappedNodes.length} outcome{mappedNodes.length === 1 ? "" : "s"} · {!safeOerSources.length ? "no book added yet" : (mappedNodes.length === 1
                                             ? [full && "covered by the book", part && "partly covered by the book", gaps && "not found in the book"]
-                                            : [full && full + " covered by the book", part && part + " partly covered", gaps && gaps + " not found"]).filter(Boolean).join(", ") || "not checked yet"}
+                                            : [full && full + " covered by the book", part && part + " partly covered", gaps && gaps + " not found"]).filter(Boolean).join(", ") || (safeOerSources.length ? "not checked yet" : "no book added yet")}
                                         </span>
                                       )}
                                     </span>
@@ -6347,7 +6534,7 @@
                               <div data-time-on-task={mod.moduleNumber}>
                               <Fold
                                 testId={"time-" + mod.moduleNumber}
-                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ Time outside class</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span></span>}
+                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ Time outside class</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a 3-credit course expects</span>}</span>}
                               >
                                 <div className="flex items-center justify-end gap-2 flex-wrap">
                                   <label className="flex items-center gap-1 text-[11px] text-slate-600">
@@ -6604,7 +6791,14 @@
                                 {isAssessDrawerOpen && activeAssessData && (
                                   <div className="p-4 border-t border-indigo-100 space-y-3 bg-white">
                                     {activeAssessData.planNote && (
-                                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950" data-plan-note={mod.moduleNumber}>{activeAssessData.planNote}</div>
+                                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-start justify-between gap-2 flex-wrap" data-plan-note={mod.moduleNumber}>
+                                        <span className="flex-1 min-w-[12rem]">{activeAssessData.planNote}</span>
+                                        {studio.apiKey && (activeAssessData.aiMissedParts || []).length > 0 && (
+                                          <button type="button" data-retry-missing disabled={generatingModNum === mod.moduleNumber} onClick={() => retryMissingParts(mod)} className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-50 whitespace-nowrap">
+                                            Try again for {activeAssessData.aiMissedParts.length === 2 ? "the missing parts" : activeAssessData.aiMissedParts[0] === "questions" ? "the questions" : "the case and prompts"}
+                                          </button>
+                                        )}
+                                      </div>
                                     )}
                                     {!activeAssessData.generatedAt && (
                                       <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700">
@@ -6651,9 +6845,10 @@
                                       <div className="space-y-2.5">
                                         {(() => {
                                           const pending = (activeAssessData.quiz || []).filter((q) => q.needsReview).length;
+                                          const none = !(activeAssessData.quiz || []).length;
                                           return (
-                                            <div className={"flex items-center justify-between gap-2 flex-wrap p-2 rounded-lg text-[11px] " + (pending ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-emerald-50 border border-emerald-200 text-emerald-900")} data-review-bar={mod.moduleNumber}>
-                                              <span>{pending ? pending + " of " + (activeAssessData.quiz || []).length + " questions not reviewed yet. Check each against the reading; built questions can be wrong or too easy." : "All questions reviewed."}</span>
+                                            <div className={"flex items-center justify-between gap-2 flex-wrap p-2 rounded-lg text-[11px] " + (pending || none ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-emerald-50 border border-emerald-200 text-emerald-900")} data-review-bar={mod.moduleNumber}>
+                                              <span>{none ? "This quiz has no questions yet. Add your own below" + (studio.apiKey ? ", or rebuild the module to have the AI write them." : ".") : pending ? pending + " of " + (activeAssessData.quiz || []).length + " questions not reviewed yet. Check each against the reading; built questions can be wrong or too easy." : "All questions reviewed."}</span>
                                               <span className="flex items-center gap-3">
                                                 {pending > 0 && <button type="button" data-review-all className="font-semibold underline" onClick={() => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: activeAssessData.quiz.map((q) => ({ ...q, needsReview: false })) })}>Mark all reviewed</button>}
                                                 <button type="button" className="font-semibold underline text-slate-600" onClick={() => handleDownloadModuleQti(mod)} data-module-qti>Download this quiz (.xml) for another LMS</button>
@@ -7205,7 +7400,7 @@
                         const hasAi = nodes.some((n) => (studio.aiAuditMap || {})[n.id]?.aiReview);
                         return (
                           <p className="text-sm text-slate-800 mt-2" data-coverage-headline>
-                            <strong>{full + part} of {nodes.length}</strong> outcomes have a match in your books ({full} strong, {part} partial, keyword check){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : null}.
+                            <strong>{full + part} of {nodes.length}</strong> outcomes share key words with a section of your books ({full} strongly, {part} partly){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : <>. Shared words suggest a match; open the sections to confirm{studio.apiKey ? ", or run ✨ Review with AI" : ""}</>}.
                           </p>
                         );
                       })()}
@@ -7290,7 +7485,7 @@
                         </table>
                       </div>
                       <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 leading-relaxed">
-                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial match&rdquo; means the AI judged from the book&rsquo;s outline that it covers the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
+                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial word match&rdquo; means the AI judged from the book&rsquo;s outline that it covers the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
                       </div>
                       <p className="leading-relaxed"><strong>Neither check changes your modules.</strong> Suggested reading changes appear above the results; you choose which to apply. Treat both checks as a starting point: open the section and confirm before you assign it.</p>
                     </div>
@@ -7361,7 +7556,22 @@
                       </details>
                       </div>
                       <div className="text-[11px] text-slate-600">
-                        <div className="font-semibold text-slate-700 mb-0.5">Find open textbooks</div>
+                        {bookSuggestions.length > 0 && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-1.5" data-book-suggestions>
+                          <div className="text-[11px] font-bold text-emerald-900">{safeOerSources.length ? "Other OpenStax books that fit this course" : "OpenStax books that fit this course"}</div>
+                          {bookSuggestions.map((b) => (
+                            <div key={b.slug} className="flex items-center justify-between gap-2 text-[11px]" data-book-suggestion={b.slug}>
+                              <span className="text-slate-800">{b.title}</span>
+                              <button type="button" onClick={() => addSuggestedBook(b.slug)} className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold whitespace-nowrap">Add</button>
+                            </div>
+                          ))}
+                          <p className="text-[10px] text-slate-500">Matched on the words in your outcomes. Every OpenStax book is free and openly licensed; open one to check it fits.</p>
+                        </div>
+                      )}
+                      {!bookSuggestions.length && !safeOerSources.length && !isSampleCourse && (studio.graph.nodes || []).length > 0 && (
+                        <p className="text-[11px] text-slate-600 mb-1" data-no-book-suggestion>None of OpenStax&rsquo;s books matches this course&rsquo;s outcomes closely. Try the libraries below; many have books for subjects OpenStax doesn&rsquo;t cover.</p>
+                      )}
+                      <div className="font-semibold text-slate-700 mb-0.5">Find open textbooks</div>
                         <a className="text-indigo-700 hover:underline" href="https://openstax.org/subjects" target="_blank" rel="noreferrer">OpenStax</a>{" · "}
                         <a className="text-indigo-700 hover:underline" href="https://open.umn.edu/opentextbooks" target="_blank" rel="noreferrer">Open Textbook Library</a>{" · "}
                         <a className="text-indigo-700 hover:underline" href="https://pressbooks.directory" target="_blank" rel="noreferrer">Pressbooks Directory</a>{" · "}
@@ -7512,7 +7722,7 @@
                           </div>
                         ) : (
                           <p className="text-xs text-slate-500 italic py-4">
-                            No OER textbooks added yet. Click any OpenStax textbook above or add a custom link on the left.
+                            No textbooks added yet. Add a suggested OpenStax book, paste a link, or upload a book on the left.
                           </p>
                         )}
                       </div>
@@ -7540,7 +7750,12 @@
                         </div>
                         {aiReviewSummary && (
                           <div className={"rounded-lg border p-2.5 text-[11px] space-y-1 " + (aiReviewSummary.error ? "border-rose-200 bg-rose-50 text-rose-900" : "border-indigo-200 bg-indigo-50/60 text-indigo-950")} role="status" data-ai-review-summary>
-                            {aiReviewSummary.error ? <div><strong>{aiReviewSummary.error}</strong></div> : (
+                            {aiReviewSummary.error ? (
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <strong>{aiReviewSummary.error}</strong>
+                                <button type="button" data-retry-review-all disabled={isAiReviewing} onClick={() => handleAiCoverageReview()} className="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold disabled:opacity-50">Try again</button>
+                              </div>
+                            ) : (
                               <div>
                                 <strong>AI review done</strong> for {aiReviewSummary.reviewed} outcomes against {aiReviewSummary.sources.join(", ")}.{" "}
                                 {aiReviewSummary.differ
@@ -7906,12 +8121,14 @@
                       const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
                       const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
                       const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
+                      const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
                       const openQuiz = (n) => { setOpenAssessModNum(n); setInlineAssessTab("quiz"); gotoModule(n); };
                       const items = [
                         { ok: !noReading.length, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
                         { ok: !unbuilt.length, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
                         { ok: !noData.length, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
                         { ok: !templates.length, text: templates.length ? "Template text not edited yet: Module" + (templates.length === 1 ? " " : "s ") + list(templates) : "No unedited templates", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
+                        { ok: !emptyQuiz.length, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
                         { ok: !unreviewed.length, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuiz(unreviewed[0]) : null, fixText: "Review" },
                         { ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
                         { ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }

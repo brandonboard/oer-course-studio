@@ -36,7 +36,8 @@
 
   // fetch with a time limit and an optional cancel signal; turns a browser block (CORS / network)
   // into a plain-language error. ctl: { signal, timeoutMs }.
-  const DEFAULT_TIMEOUT_MS = 120000;
+  // Long JSON replies (a module's questions, a course map) can take a couple of minutes on a busy provider.
+  const DEFAULT_TIMEOUT_MS = 180000;
   async function reach(providerLabel, url, opts, ctl = {}) {
     const ac = new AbortController();
     let why = "";
@@ -116,6 +117,12 @@
     return err;
   }
 
+  // Gemini "thinks" before answering by default, which can make long JSON replies take minutes.
+  // These tasks don't need it, so ask for little thinking; if a model rejects the setting, drop it.
+  const geminiThinking = new Map(); // model -> index into THINKING_OPTIONS that it accepts
+  const THINKING_OPTIONS = [{ thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
+  const isThinkingError = (body) => /thinking/i.test(String(body || ""));
+
   async function callGemini(key, prompt, model, opts = {}) {
     let discovered = geminiModelCache.get(key);
     if (!model && !discovered) {
@@ -139,13 +146,21 @@
     for (let ci = 0; ci < candidates.length; ci++) {
       const m = candidates[ci];
       const another = ci < candidates.length - 1;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const tIdx = geminiThinking.get(m) || 0; // the thinking setting this request uses
         const res = await reach("Google Gemini", GEMINI_BASE + "/" + encodeURIComponent(m) + ":generateContent", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32768 } })
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              maxOutputTokens: 32768,
+              ...(THINKING_OPTIONS[tIdx] ? { thinkingConfig: THINKING_OPTIONS[tIdx] } : {})
+            }
+          })
         }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
-          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m }); return null; }
+          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m, afterSec: Math.round((opts.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS) / 1000) }); return null; }
           throw e;
         });
         if (!res) continue; // timed out: try once more
@@ -160,6 +175,13 @@
         }
         const body = await res.text().catch(() => "");
         lastErr = errorFromBody(m + ": ", res.status, body);
+        // This model doesn't take that thinking setting: try the next form (or none), without using up an attempt.
+        if (res.status === 400 && isThinkingError(body) && tIdx < THINKING_OPTIONS.length - 1) {
+          // Step past the setting this request used (two requests rejected at once step only once).
+          geminiThinking.set(m, Math.max(geminiThinking.get(m) || 0, tIdx + 1));
+          attempt -= 1;
+          continue;
+        }
         if (res.status === 400 || res.status === 401 || res.status === 403) throw lastErr;
         if (res.status === 429 && isDailyQuota(body)) {
           lastErr.daily = true;
@@ -167,17 +189,19 @@
           errors.push(m + ": today's free-tier limit is used up");
           break; // waiting won't help; try the next model
         }
-        if ((res.status === 429 || res.status === 503) && attempt < 2) {
-          const delay = Math.min(60, retryDelaySec(res, body) || (res.status === 503 ? 2 : 8 * (attempt + 1)));
+        // 429 (rate limit) and 503 (busy) get up to three waits; a 500 (server error) gets one.
+        if (((res.status === 429 || res.status === 503) && attempt < 3) || (res.status === 500 && attempt < 1)) {
+          // "Busy" usually clears in seconds to a minute: wait longer each time.
+          const delay = Math.min(60, retryDelaySec(res, body) || (res.status === 429 ? 10 * (attempt + 1) : [5, 15, 30][attempt]));
           // Another model has its own limit: switch instead of sitting out a long wait.
           if (delay > 20 && another) {
             if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "switching model", model: m, next: candidates[ci + 1] });
             errors.push(lastErr.message);
             break;
           }
-          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(delay), until: Date.now() + delay * 1000, reason: res.status === 429 ? "rate limit" : "busy", model: m, attempt: attempt + 2 });
+          if (opts.onRetry) opts.onRetry({ waitSec: Math.round(delay), until: Date.now() + delay * 1000, reason: res.status === 429 ? "rate limit" : "busy", model: m, attempt: attempt + 2, of: 4 });
           await pause(delay * 1000, opts.signal);
-          if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "retrying", model: m, attempt: attempt + 2 });
+          if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "retrying", model: m, attempt: attempt + 2, of: 4 });
           continue;
         }
         errors.push(lastErr.message);
@@ -224,7 +248,7 @@
           headers: anthropicHeaders(key),
           body: JSON.stringify({ model: m, max_tokens: 16000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
         }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
-          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m }); return null; }
+          if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m, afterSec: Math.round((opts.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS) / 1000) }); return null; }
           throw e;
         });
         if (!res) continue;
@@ -368,12 +392,41 @@
     set(modelStorage(provider), String(model || "").trim());
   }
 
+  // At most this many AI requests run at once across the whole page; the rest wait their turn.
+  // Sending many at once is what trips providers' "busy" and per-minute limits.
+  const MAX_AT_ONCE = 2;
+  let running = 0;
+  const waiting = [];
+  function takeSlot(signal) {
+    if (running < MAX_AT_ONCE) { running += 1; return Promise.resolve(); }
+    return new Promise((resolve, reject) => {
+      const entry = { resolve, reject };
+      waiting.push(entry);
+      if (signal) signal.addEventListener("abort", () => {
+        const i = waiting.indexOf(entry);
+        if (i >= 0) { waiting.splice(i, 1); const e = new Error("Cancelled."); e.cancelled = true; reject(e); }
+      }, { once: true });
+    });
+  }
+  function freeSlot() {
+    const next = waiting.shift();
+    if (next) next.resolve(); // the slot passes straight to the next request
+    else running = Math.max(0, running - 1);
+  }
+
   async function callJson(prompt, { provider = getProvider(), key, model, onRetry, signal, timeoutMs } = {}) {
     const p = PROVIDERS[provider] || PROVIDERS.gemini;
     const k = cleanKey(key !== undefined ? key : getKey(p.id));
     if (!k) return null;
     const m = model !== undefined ? String(model || "").trim() : getModel(p.id);
-    return p.call(k, prompt, m, { onRetry, signal, timeoutMs });
+    if (running >= MAX_AT_ONCE && onRetry) onRetry({ waitSec: 0, reason: "queued" });
+    await takeSlot(signal);
+    try {
+      if (onRetry) onRetry({ waitSec: 0, reason: "sent" });
+      return await p.call(k, prompt, m, { onRetry, signal, timeoutMs });
+    } finally {
+      freeSlot();
+    }
   }
 
   // Small round trip to check a key (and that the browser can reach the provider).

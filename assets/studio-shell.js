@@ -324,7 +324,19 @@
         ? h(
             "div",
             { className: "bg-slate-800 text-white px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0" },
-            h("span", null, studio.statusBanner),
+            h("span", { className: "flex-1" }, studio.statusBanner),
+            studio.statusAction
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-banner-action": "",
+                    onClick: () => { const a = studio.statusAction; studio.setStatusBanner(""); a.run(); },
+                    className: "px-2.5 py-0.5 rounded bg-white text-slate-900 font-bold hover:bg-indigo-50 whitespace-nowrap"
+                  },
+                  studio.statusAction.label
+                )
+              : null,
             typeof studio.setStatusBanner === "function"
               ? h(
                   "button",
@@ -359,7 +371,45 @@
               h(
                 "p",
                 { className: "text-slate-700 leading-relaxed" },
-                "Everything in the app works without AI, but functionality is limited. With a key, the app can draft learning outcomes, quiz questions, multi-week projects, lecture slides, study guides and practice problems for you. Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings. It never sees the text of your OER books, and the coverage check runs entirely in your browser."
+                "You can build a whole course without AI; an AI key does more of the drafting for you."
+              ),
+              h(
+                "div",
+                { className: "grid sm:grid-cols-2 gap-3 text-[12px]", "data-ai-compare": "" },
+                h(
+                  "div",
+                  { className: "rounded-lg border border-slate-200 p-3" },
+                  h("div", { className: "font-bold text-slate-800 mb-1" }, "Without AI"),
+                  h(
+                    "ul",
+                    { className: "list-disc pl-4 space-y-0.5 text-slate-600" },
+                    h("li", null, "Outcomes and weeks read straight from your syllabus text (check them)"),
+                    h("li", null, "Coverage check by keywords, and module readings"),
+                    h("li", null, "Quiz questions only from books with glossaries and objectives (most OpenStax books); none for other sources"),
+                    h("li", null, "Case, discussion and assignment as templates you fill in"),
+                    h("li", null, "Slides, notes, study guides and flashcards drafted from the book's headings and terms"),
+                    h("li", null, "Canvas export, course reader and everything else")
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "rounded-lg border border-indigo-200 bg-indigo-50/40 p-3" },
+                  h("div", { className: "font-bold text-indigo-900 mb-1" }, "With an AI key, also"),
+                  h(
+                    "ul",
+                    { className: "list-disc pl-4 space-y-0.5 text-slate-700" },
+                    h("li", null, "Clean outcomes and modules from a syllabus or a course description"),
+                    h("li", null, "A second, meaning-based coverage review"),
+                    h("li", null, "Quiz and check-in questions for any reading"),
+                    h("li", null, "Written cases (with data), discussions and assignments"),
+                    h("li", null, "Practice problems, project drafts and activity ideas")
+                  )
+                )
+              ),
+              h(
+                "p",
+                { className: "text-[12px] text-slate-500 leading-relaxed" },
+                "Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings. It never sees the text of your OER books, and the coverage check runs entirely in your browser."
               ),
               h(
                 "div",
