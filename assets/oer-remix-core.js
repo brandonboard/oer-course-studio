@@ -165,7 +165,7 @@
   function getActiveProjectId() { try { return localStorage.getItem(ACTIVE_PROJECT_KEY) || ""; } catch (e) { return ""; } }
   function readProjectSnapshot(id) { return id ? readJson(PROJECT_DATA_PREFIX + id, null) : null; }
 
-  function emptyRemix() { return { remixPlan: {}, remixSettings: { ...SETTINGS_DEFAULTS }, sources: [], contentAttachments: {} }; }
+  function emptyRemix() { return { remixPlan: {}, remixSettings: { ...SETTINGS_DEFAULTS }, sources: [], contentAttachments: {}, synced: {} }; }
 
   function loadRemix(projectId) {
     if (!projectId) return emptyRemix();
@@ -175,8 +175,91 @@
       remixPlan: rec.remixPlan || {},
       remixSettings: { ...SETTINGS_DEFAULTS, ...(rec.remixSettings || {}) },
       sources: Array.isArray(rec.sources) ? rec.sources : [],
-      contentAttachments: rec.contentAttachments && typeof rec.contentAttachments === "object" ? rec.contentAttachments : {}
+      contentAttachments: rec.contentAttachments && typeof rec.contentAttachments === "object" ? rec.contentAttachments : {},
+      synced: rec.synced && typeof rec.synced === "object" ? rec.synced : {}
     };
+  }
+
+  // ---------- One list of readings per module ----------
+  // The Course Studio keeps each module's readings as "Book title — section" (module.oerReadings); the
+  // course reader keeps them as items with notes, instructions and edits (remixPlan). They describe the
+  // same thing, so they're kept equal. `synced[n]` remembers the Studio list at the last sync, which
+  // tells which side changed since.
+  function readingLabel(item, sources) {
+    if (!item || item.type !== "oer") return null;
+    const src = (sources || []).find((x) => x.id === item.sourceId);
+    const title = (src && src.title) || item.title;
+    if (!title) return null;
+    const section = String(item.section || "").trim();
+    return section ? title + " — " + section : title;
+  }
+  function parseReading(text, sources) {
+    const r = String(text || "");
+    const src = (sources || []).filter((x) => x.title && (r === x.title || r.startsWith(x.title + " — ")))
+      .sort((a, b) => b.title.length - a.title.length)[0];
+    return src ? { src, section: r.slice(src.title.length).replace(/^ — /, "").trim() } : null;
+  }
+  // A new reader item for a source and section, linked to the imported chapter when there is one.
+  function newReaderItem(src, section, extra = {}) {
+    const norm = (t) => stripSectionNumber(String(t || "")).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const s = String(section || "").trim();
+    const ch = s ? (src.contentChapters || []).find((c) => norm(c.title) === norm(s)) : null;
+    return {
+      id: "rx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), type: "oer", sourceId: src.id, section: s, url: "", instructions: "",
+      contentChapterId: ch ? ch.id : "", changes: ch ? INCLUDED_CHANGES : DEFAULT_CHANGES,
+      title: src.title, author: src.author || "", license: src.license || "", ...extra
+    };
+  }
+  // side: "studio" (can change module readings) or "reader" (can only change the reader).
+  // Returns { remix (or null when unchanged), moduleReadings: { n: [labels] } for the Studio to save }.
+  function reconcileReadings(modules, remix, sources, { side = "studio", makeItem = newReaderItem } = {}) {
+    const plan = { ...(remix.remixPlan || {}) };
+    const synced = { ...(remix.synced || {}) };
+    const moduleReadings = {};
+    let changed = false;
+    const labelsOf = (items) => (items || []).map((i) => readingLabel(i, sources)).filter(Boolean);
+    (modules || []).forEach((m) => {
+      const n = m.moduleNumber;
+      const items = plan[n] || [];
+      const fromItems = labelsOf(items);
+      const studio = (m.oerReadings || []).slice();
+      const key = JSON.stringify(studio);
+      const same = fromItems.length === studio.length && fromItems.every((r, k) => r === studio[k]);
+      if (same) {
+        if (side === "studio" && synced[n] !== key) { synced[n] = key; changed = true; }
+        return;
+      }
+      const hasSync = Object.prototype.hasOwnProperty.call(synced, n);
+      // Which side moved: with a sync record, the Studio moved if its list differs from it. Without one
+      // (older courses), a reader that has readings is taken as the curated list.
+      const studioMoved = hasSync ? synced[n] !== key : !fromItems.length;
+      if (studioMoved) {
+        const pool = items.filter((i) => i && i.type === "oer");
+        const wanted = [];
+        studio.forEach((r) => {
+          const k = pool.findIndex((i) => readingLabel(i, sources) === r);
+          if (k >= 0) wanted.push(pool.splice(k, 1)[0]);
+          else { const p = parseReading(r, sources); if (p) wanted.push(makeItem(p.src, p.section)); }
+        });
+        // Notes stay where they were; readings take the Studio's order.
+        const merged = [];
+        items.forEach((i) => { if (!i || i.type !== "oer") merged.push(i); else if (wanted.length) merged.push(wanted.shift()); });
+        merged.push(...wanted);
+        plan[n] = merged;
+        changed = true;
+        const after = labelsOf(merged);
+        if (side === "studio") {
+          synced[n] = JSON.stringify(after);
+          // Readings that don't name a known source (placeholders) can't be reader items; drop them so both match.
+          if (JSON.stringify(after) !== key) moduleReadings[n] = after;
+        }
+      } else if (side === "studio") {
+        moduleReadings[n] = fromItems;
+        synced[n] = JSON.stringify(fromItems);
+        changed = true;
+      }
+    });
+    return { remix: changed ? { ...remix, remixPlan: plan, synced } : null, moduleReadings };
   }
 
   function saveRemix(projectId, data) {
@@ -294,6 +377,7 @@
     getProjectIndex, getActiveProjectId, readProjectSnapshot,
     emptyRemix, loadRemix, saveRemix, hasRemix, deleteRemix, copyRemix, migrateFromSnapshot,
     resolveRemixItem, curatedReadingsHtml, attributionListHtml,
-    buildTaslAttributionHtml, licenseFromPressbooksSlug, pressbooksLicenseSlug, stripModulePrefix, stripSectionNumber
+    buildTaslAttributionHtml, licenseFromPressbooksSlug, pressbooksLicenseSlug, stripModulePrefix, stripSectionNumber,
+    readingLabel, parseReading, newReaderItem, reconcileReadings
   };
 })(window);

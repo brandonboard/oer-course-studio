@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-02"></script>
-  <script src="assets/ai-providers.js?v=2027-01-02"></script>
-  <script src="assets/studio-store.js?v=2027-01-02"></script>
-  <script src="assets/studio-shell.js?v=2027-01-02"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-02"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-02"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-02"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-02"></script>
-  <script src="assets/openstax-content.js?v=2027-01-02"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-02"></script>
-  <script src="assets/slide-design.js?v=2027-01-02"></script>
-  <script src="assets/course-extras.js?v=2027-01-02"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-02"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-03"></script>
+  <script src="assets/ai-providers.js?v=2027-01-03"></script>
+  <script src="assets/studio-store.js?v=2027-01-03"></script>
+  <script src="assets/studio-shell.js?v=2027-01-03"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-03"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-03"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-03"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-03"></script>
+  <script src="assets/openstax-content.js?v=2027-01-03"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-03"></script>
+  <script src="assets/slide-design.js?v=2027-01-03"></script>
+  <script src="assets/course-extras.js?v=2027-01-03"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-03"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -429,8 +429,10 @@
     function moduleActivityText(modality, nodes, reading) {
       const topicPhrase = (nodes || []).length ? nodes.map((n) => n.label).join(", ") : "the module's topics";
       const guardrail = reading ? " (strictly scoped to concepts introduced in " + reading + ")" : "";
-      const activeLearning = (modality || "In-Person") + " guided inquiry and structured problem-solving focused on " + topicPhrase + guardrail + ".";
-      const formativeCheck = "Exit diagnostic & 3-item concept check verifying mastery of " + topicPhrase + " using examples from the assigned OER reading.";
+      // Left blank: faculty write their own or ask for a suggestion (the old generated text read as boilerplate).
+      void topicPhrase; void guardrail;
+      const activeLearning = "";
+      const formativeCheck = "";
       return { activeLearning, formativeCheck, autoActivity: activeLearning, autoCheck: formativeCheck };
     }
 
@@ -1049,6 +1051,84 @@
 
     // Simulation lab: suggests only published PhET simulations that match the module,
     // lets faculty preview them, and nothing is exported until one is chosen.
+    // A module's readings, in order, with instructor notes between them. This is the course reader's list
+    // for the module, the same one Remix & Publish shows.
+    function ModuleReadingsEditor({ moduleNumber, items, sources, suggestions, onChange, remixUrl }) {
+      const [addSource, setAddSource] = useState("");
+      const [addSection, setAddSection] = useState("");
+      const C = window.OerRemixCore;
+      const srcById = (id) => sources.find((x) => x.id === id);
+      const move = (k, d) => { const next = items.slice(); const j = k + d; if (j < 0 || j >= next.length) return; [next[k], next[j]] = [next[j], next[k]]; onChange(next); };
+      const patch = (k, p) => onChange(items.map((it, i) => (i === k ? { ...it, ...p } : it)));
+      const remove = (k) => onChange(items.filter((_, i) => i !== k));
+      const add = (src, section) => { if (!src) return; onChange([...items, C.newReaderItem(src, section)]); setAddSection(""); };
+      const chosenSrc = srcById(addSource) || sources[0];
+      const sectionOptions = chosenSrc
+        ? Array.from(new Set([...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
+        : [];
+      const listId = "sections-" + moduleNumber;
+      return (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-2" data-readings-editor={moduleNumber}>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-[10px] font-bold uppercase text-blue-900">Readings</span>
+            <a href={remixUrl} target="_blank" rel="noopener" className="text-[11px] font-semibold text-blue-700 hover:underline">Edit the text or publish the reader ↗</a>
+          </div>
+          {!items.length && <p className="text-[11px] text-slate-600 italic">No readings yet. Pick a suggestion or add one below.</p>}
+          <ol className="space-y-1.5">
+            {items.map((it, k) => {
+              const src = it.type === "oer" ? srcById(it.sourceId) : null;
+              const resolved = it.type === "oer" ? C.resolveRemixItem(it, sources) : null;
+              return (
+                <li key={it.id || k} className={"flex items-start gap-2 p-2 rounded-md border " + (it.type === "note" ? "bg-white border-indigo-200" : "bg-white border-blue-200")} data-reading-row>
+                  <span className="text-[10px] font-bold text-slate-500 mt-1 w-4 shrink-0">{k + 1}</span>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    {it.type === "note" ? (
+                      <>
+                        <span className="text-[10px] font-bold uppercase text-indigo-700">Instructor note</span>
+                        <textarea rows={2} value={it.text || ""} onChange={(e) => patch(k, { text: e.target.value })} aria-label={"Instructor note " + (k + 1)} className="w-full p-1.5 text-xs border border-slate-300 rounded" placeholder="e.g., Skim section 2 first; we'll work the examples in class." />
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-[11px] font-bold text-slate-800 truncate">
+                          {src ? src.title : (it.title || "Removed source")}
+                          {resolved && resolved.url ? <a href={resolved.url} target="_blank" rel="noopener" className="ml-1.5 font-semibold text-blue-700 hover:underline">open ↗</a> : null}
+                          {resolved && resolved.hasContent ? <span className="ml-1.5 text-[10px] font-semibold text-emerald-700">text included</span> : null}
+                        </div>
+                        <input value={it.section || ""} onChange={(e) => patch(k, { section: e.target.value, contentChapterId: "" })} list={listId} aria-label={"Section for reading " + (k + 1)} placeholder="Section or chapter (blank for the whole book)" className="w-full px-2 py-1 text-xs border border-slate-300 rounded" />
+                      </>
+                    )}
+                  </div>
+                  <span className="flex gap-1 shrink-0">
+                    <button type="button" aria-label="Move up" onClick={() => move(k, -1)} disabled={k === 0} className="px-1.5 py-0.5 text-xs rounded border border-slate-200 disabled:opacity-30">↑</button>
+                    <button type="button" aria-label="Move down" onClick={() => move(k, 1)} disabled={k === items.length - 1} className="px-1.5 py-0.5 text-xs rounded border border-slate-200 disabled:opacity-30">↓</button>
+                    <button type="button" aria-label="Remove" onClick={() => remove(k)} className="px-1.5 py-0.5 text-xs rounded border border-rose-200 text-rose-700">✕</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {suggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" data-reading-suggestions>
+              {suggestions.slice(0, 4).map((x) => (
+                <button key={x.label} type="button" onClick={() => add(x.src, x.section)} className="px-2 py-1 rounded-full border border-emerald-300 bg-emerald-50 text-emerald-900 text-[11px] font-semibold">+ {x.label}</button>
+              ))}
+            </div>
+          )}
+          {sources.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select aria-label="Book or resource" value={chosenSrc ? chosenSrc.id : ""} onChange={(e) => setAddSource(e.target.value)} className="px-2 py-1 text-xs border border-slate-300 rounded bg-white max-w-[220px]">
+                {sources.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+              </select>
+              <input value={addSection} onChange={(e) => setAddSection(e.target.value)} list={listId} placeholder="Section or chapter" aria-label="Section or chapter to add" className="flex-1 min-w-[160px] px-2 py-1 text-xs border border-slate-300 rounded" />
+              <datalist id={listId}>{sectionOptions.map((o) => <option key={o} value={o} />)}</datalist>
+              <button type="button" data-add-reading onClick={() => add(chosenSrc, addSection)} className="px-2.5 py-1 rounded bg-blue-700 text-white text-[11px] font-bold">Add reading</button>
+              <button type="button" onClick={() => onChange([...items, { id: "rx_" + Date.now().toString(36), type: "note", text: "" }])} className="px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 text-[11px] font-bold">+ Note</button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     // Simple CSV reader (quoted fields, commas, newlines in quotes).
     function parseCsv(text) {
       const rows = [];
@@ -1571,7 +1651,7 @@
     }
 
     // ---- Course materials (ancillaries) for one module ----
-    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta }) {
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan }) {
       const CE = window.CourseExtras;
       const [form, setForm] = useState({ type: "video", title: "", url: "", minutes: "" });
       const [viewId, setViewId] = useState(null);
@@ -1597,7 +1677,10 @@
       const viewing = materials.find((m) => m.id === viewId);
       return (
         <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5" data-materials={mod.moduleNumber}>
-          <div className="text-[10px] font-bold uppercase text-slate-700">Course materials &amp; ancillaries</div>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-[10px] font-bold uppercase text-slate-700">Course materials</div>
+            {onOpenPlan && <button type="button" onClick={onOpenPlan} data-choose-materials className="text-[11px] font-semibold text-indigo-700 hover:underline">Choose materials to build…</button>}
+          </div>
           {materials.length > 0 ? (
             <ul className="space-y-1.5">
               {materials.map((m) => (
@@ -1619,13 +1702,14 @@
                     </label>
                     {m.source === "generated" && <button type="button" onClick={() => setViewId(viewId === m.id ? null : m.id)} className="font-semibold text-indigo-700 hover:underline">{viewId === m.id ? "Close" : "View"}</button>}
                     {m.source === "generated" && <button type="button" onClick={() => download(m)} className="font-semibold text-indigo-700 hover:underline">Download{m.slides ? " .pptx" : m.cards ? " .csv" : ""}</button>}
+                    {m.source === "generated" && CE.typeInfo(m.type).generate && <button type="button" disabled={Boolean(generatingKind)} onClick={() => onGenerate(m.type)} className="font-semibold text-indigo-700 hover:underline disabled:opacity-40" data-regenerate={m.type}>{generatingKind === m.type ? "Regenerating…" : "Regenerate"}</button>}
                     <button type="button" aria-label={"Remove " + m.title} onClick={() => onChange(materials.filter((x) => x.id !== m.id))} className="text-rose-600 font-bold">×</button>
                   </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-[11px] text-slate-500">No materials yet. Link what you have, or generate drafts from this module&rsquo;s reading.</p>
+            <p className="text-[11px] text-slate-500">No materials yet. Choose drafts to build with this module&rsquo;s assessments (Plan &amp; Build Assessments), or add links to what you have below.</p>
           )}
 
           {viewing && (
@@ -1650,9 +1734,10 @@
             </div>
           )}
 
-          <div className="space-y-1.5">
+          <details className="space-y-1.5" data-quick-draft>
+            <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Make one draft now</summary>
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="text-[10px] font-bold uppercase text-slate-500">Generate a draft</div>
+              <div className="text-[10px] font-bold uppercase text-slate-500">Draft from this module&rsquo;s reading</div>
               {onEditStyle && (
                 <button type="button" onClick={onEditStyle} data-edit-slide-style className="text-[11px] font-semibold text-indigo-700 hover:underline">
                   🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
@@ -1680,7 +1765,7 @@
                 : "Without an AI key, drafts are built from the book's own section titles, objectives, headings and glossary. Set an AI key for fuller drafts and practice problems."}{" "}
               Drafts of an openly licensed book carry its license and attribution; review before sharing.
             </p>
-          </div>
+          </details>
 
           <div className="space-y-1.5">
             <div className="text-[10px] font-bold uppercase text-slate-500">Add something you have</div>
@@ -1970,7 +2055,7 @@
       // Keep the read-only reader data current when remix.html (often in another tab) saves changes.
       useEffect(() => {
         if (!activeProjectId) return undefined;
-        const refresh = () => setRemixData(OerRemixCore.loadRemix(activeProjectId));
+        const refresh = () => setRemixData({ ...OerRemixCore.loadRemix(activeProjectId), loadedFor: activeProjectId });
         refresh();
         const onStorage = (e) => { if (!e.key || e.key === OerRemixCore.REMIX_PREFIX + activeProjectId) refresh(); };
         window.addEventListener("storage", onStorage);
@@ -1993,9 +2078,40 @@
         } catch (e) {}
       };
 
-      const handleStartNewCourseProject = () => {
-        setImportAsNewProject(true);
-        openImportModal("syllabus");
+      // Student preview: the module as it will look in Canvas after export (same grouping as the cartridge).
+      const [previewModNum, setPreviewModNum] = useState(null);
+      const studentViewFor = (mod) => {
+        const n = mod.moduleNumber;
+        const a = (mod.assessmentMode === "own" || mod.assessmentMode === "none") ? null : moduleAssessments[n];
+        const graded = (studio.generatedModulePlan?.lmsSchedule || {}).gradedItems !== false;
+        const LEARN = new Set(["slides", "notes", "video"]);
+        const mats = (mod.materials || []).filter((x) => !x.instructorOnly && (x.source === "generated" || x.url));
+        const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
+        const learn = [{ icon: "📄", title: "Module " + n + " Readings" }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title }))];
+        const practice = [
+          ...(a || mod.formativeCheck ? [{ icon: "🧩", title: "Module " + n + " Check-in" }] : []),
+          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title }))
+        ];
+        const gradedItems = [];
+        if (graded) {
+          courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title })));
+          if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : "") });
+          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", title: a.assignment.title || "Module " + n + " written assignment" });
+          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", title: "Module " + n + " discussion" });
+        }
+        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", title: "Module " + n + " Quiz" });
+        return { learn, practice, graded: gradedItems };
+      };
+
+      // "+ New course": one place to start a course, whichever way faculty have the information.
+      const [newCourseChooser, setNewCourseChooser] = useState(null); // { replaceSample }
+      const handleStartNewCourseProject = () => setNewCourseChooser({ replaceSample: false });
+      const startCourseFrom = (kind) => {
+        const replace = Boolean(newCourseChooser && newCourseChooser.replaceSample);
+        setNewCourseChooser(null);
+        if (kind === "copy") { handleDuplicateProject(activeProjectId); return; }
+        setImportAsNewProject(!replace);
+        openImportModal(kind === "description" ? "iai" : "syllabus");
       };
 
       const handleDuplicateProject = (sourceId) => {
@@ -2197,7 +2313,7 @@
           .map((cid) => studio.graph.nodes.find((n) => n.id === cid))
           .filter(Boolean);
         if (!safeOerSources.length) {
-          return { status: "no_oer", label: "No OER Attached", mappedNodes, verifiedReading: "" };
+          return { status: "no_oer", label: "No textbook added", mappedNodes, verifiedReading: "" };
         }
         const verifiedReading = (mod.oerReadings && mod.oerReadings[0]) || (safeOerSources[0].title + " — Core Section");
         const uncovered = mappedNodes.filter((n) => {
@@ -2207,7 +2323,7 @@
         if (uncovered.length > 0) {
           return {
             status: "gap",
-            label: uncovered.length + " Unaddressed Topic" + (uncovered.length > 1 ? "s" : ""),
+            label: uncovered.length + (uncovered.length > 1 ? " outcomes" : " outcome") + " not covered",
             mappedNodes,
             uncoveredNodes: uncovered,
             verifiedReading
@@ -2462,7 +2578,12 @@
             readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
           };
-          setModuleAssessments((prev) => ({ ...prev, [mod.moduleNumber]: built }));
+          // The version being replaced is kept (one level) so a rebuild can be undone.
+          setModuleAssessments((prev) => {
+            const old = prev[mod.moduleNumber];
+            const keep = old && (old.generatedAt || (old.quiz || []).length) ? (({ previous, ...rest }) => rest)(old) : null;
+            return { ...prev, [mod.moduleNumber]: keep ? { ...built, previous: keep } : built };
+          });
           if (!batch) {
             studio.setGeneratedAssessment(built);
             setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
@@ -2583,6 +2704,46 @@
       const getResolvedRemixItems = (modNum) =>
         (remixData.remixPlan[modNum] || []).map((i) => OerRemixCore.resolveRemixItem(
           i && i.type === "oer" && !i.sectionUrl && i.section ? { ...i, sectionUrl: sectionUrlFromAudit(i.sourceId, i.section) } : i, remixSources));
+      // Saves a module's reading list in the course reader and the module together, so both stay equal.
+      const setModuleReaderItems = (modNum, items) => {
+        const labels = items.map((i) => OerRemixCore.readingLabel(i, remixSources)).filter(Boolean);
+        const next = { ...remixData, remixPlan: { ...remixData.remixPlan, [modNum]: items }, synced: { ...(remixData.synced || {}), [modNum]: JSON.stringify(labels) } };
+        OerRemixCore.saveRemix(activeProjectId, next);
+        setRemixData(next);
+        updateModuleFn(modNum, { oerReadings: labels });
+      };
+      // Coverage-check matches for a module that aren't in its list yet.
+      const readingSuggestionsFor = (mod) => {
+        const have = new Set((remixData.remixPlan[mod.moduleNumber] || []).map((i) => OerRemixCore.readingLabel(i, remixSources)));
+        const out = [];
+        (mod.conceptIds || []).forEach((cid) => readingCandidates((studio.aiAuditMap || {})[cid], safeOerSources, mod.partOf ? mod.partOf.part - 1 : 0).forEach((r) => {
+          if (have.has(r) || out.some((x) => x.label === r)) return;
+          const p = OerRemixCore.parseReading(r, remixSources);
+          if (p) out.push({ label: r, src: p.src, section: p.section });
+        }));
+        return out;
+      };
+      // Keep the module's readings and the course reader's list equal, whichever was changed.
+      const readingsSig = modules.map((m) => m.moduleNumber + ":" + (m.oerReadings || []).join("|")).join("~");
+      const readerSig = JSON.stringify(remixData.remixPlan) + JSON.stringify(remixData.synced || {}) + remixSources.map((x) => x.id + x.title).join(",");
+      useEffect(() => {
+        // Only once this course's reader data has loaded; before that it looks empty.
+        if (!activeProjectId || !modules.length || remixData.loadedFor !== activeProjectId) return;
+        // Work from the saved copy: the reader page may have saved since this tab last loaded it.
+        const latest = OerRemixCore.loadRemix(activeProjectId);
+        const res = OerRemixCore.reconcileReadings(modules, latest, remixSources, {
+          side: "studio",
+          makeItem: (src, section) => OerRemixCore.newReaderItem(src, section, sectionUrlFromAudit(src.id, section) ? { sectionUrl: sectionUrlFromAudit(src.id, section) } : {})
+        });
+        if (res.remix) { OerRemixCore.saveRemix(activeProjectId, res.remix); setRemixData({ ...res.remix, loadedFor: activeProjectId }); }
+        const ups = res.moduleReadings;
+        if (Object.keys(ups).length) {
+          studio.setGeneratedModulePlan((prev) => (prev && Array.isArray(prev.modules)
+            ? { ...prev, modules: prev.modules.map((m) => (ups[m.moduleNumber] ? { ...m, oerReadings: ups[m.moduleNumber] } : m)) }
+            : prev));
+        }
+      }, [readingsSig, readerSig, activeProjectId, remixData.loadedFor]);
+
       const allRemixItems = modules.flatMap((m) => getResolvedRemixItems(m.moduleNumber));
       const remixOerItems = allRemixItems.filter((i) => i.type === "oer");
       const remixPageUrl = "remix.html" + (activeProjectId ? "?course=" + encodeURIComponent(activeProjectId) : "");
@@ -2874,7 +3035,7 @@
             });
             sampleNote = " The sample calculus course was removed.";
           } else if (sampleIds.length) {
-            sampleNote = " The sample calculus course is still available under Manage Courses.";
+            sampleNote = " The sample calculus course is still available under Manage courses at the top.";
           }
           setModuleAssessments({});
           OerRemixCore.deleteRemix(targetProjId);
@@ -4046,7 +4207,7 @@
           lines.push("<h2>Project work this module</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
             "<li>" + escapeXml(project.title) + ": " + escapeXml(milestone.title) + (milestone.deliverable ? " — " + escapeXml(milestone.deliverable) : "") + "</li>").join("") + "</ul>");
         }
-        lines.push("<h2>In class</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
+        if (activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) lines.push("<h2>In class</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
         if (mod.assessmentMode === "own" && mod.ownAssessment?.description) {
           lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
         }
@@ -4175,6 +4336,34 @@
         if (linkedNow.length) notes.push("Not reproduced in Canvas (linked instead): " + linkedNow.join("; ") + ".");
         (book.warnings || []).forEach((w) => notes.push(w));
         return { pages, files, notes, a11y: book.a11y };
+      };
+
+      // An in-class activity for a module: AI-written when a key is set, otherwise a plain starting point.
+      const [suggestingActivity, setSuggestingActivity] = useState(null);
+      const suggestActivity = async (mod) => {
+        const outs = (mod.conceptIds || []).map((cid) => (studio.graph.nodes || []).find((n) => n.id === cid)).filter(Boolean);
+        const topic = outs.map((o) => o.label).join(", ") || OerRemixCore.stripModulePrefix(mod.title);
+        const reading = (mod.oerReadings || [])[0] || "the module's reading";
+        const modality = studio.courseModality || "In-Person";
+        let text = "";
+        if (studio.apiKey) {
+          setSuggestingActivity(mod.moduleNumber);
+          try {
+            const res = await aiCall("Suggest one active-learning activity for a " + modality + " college class session.\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
+              "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReading: " + reading +
+              "\nWrite 2-3 plain sentences an instructor can use as-is: what students do, in what groups, and what they produce. Avoid jargon." +
+              (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.');
+            text = String((res && res.data && res.data.activity) || "").trim();
+          } catch (e) {
+            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + (e?.message || "unknown error") + ". A starting point was filled in instead.");
+          } finally { setSuggestingActivity(null); }
+        }
+        if (!text) {
+          text = modality === "Online (Asynchronous)"
+            ? "In a discussion thread, each student posts one worked example of " + topic + " from " + reading + " and explains each step; then replies to a classmate's example with a question or a different approach."
+            : "In pairs, students work two problems on " + topic + " from " + reading + ", then explain one solution to another pair and note where they disagreed. Close with a two-minute write-up of the step that was hardest.";
+        }
+        handleUpdateSingleModule(mod.moduleNumber, { activeLearning: text });
       };
 
       // Writes the data an existing applied case needs (for cases built before datasets were included).
@@ -4526,6 +4715,7 @@
           zip.file("imsmanifest.xml", manifest);
           const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.ims.imsccv1p1" });
           downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Course.imscc", blob, "application/vnd.ims.imsccv1p1");
+          if (!studio.generatedModulePlan?.exportedOnce) studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, exportedOnce: true } : prev));
           setCanvasDialog(null);
           studio.setStatusBanner("Exported the Canvas cartridge: modules with Canvas pages, readings linking to " + destLabel + ", materials, check-ins, assignments and quizzes. In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
             (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
@@ -4608,8 +4798,8 @@
           htmlLines.push("</p>");
           }
 
-          htmlLines.push("<p><strong>Active Learning Activity:</strong> " + escapeXml(activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) + "</p>");
-          htmlLines.push("<p><strong>Formative Check:</strong> " + escapeXml(m.formativeCheck || "") + "</p>");
+          if (activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) htmlLines.push("<p><strong>In-class activity:</strong> " + escapeXml(activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) + "</p>");
+          if (m.formativeCheck) htmlLines.push("<p><strong>Check-in:</strong> " + escapeXml(m.formativeCheck) + "</p>");
           if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
             htmlLines.push("<div class='op-box'>");
             htmlLines.push("<strong>Renewable Open Pedagogy Assignment (" + escapeXml(assess.renewableAssignment.artifactType) + "):</strong> ");
@@ -4661,8 +4851,8 @@
           } else {
             lines.push("- **OER Readings:** " + ((m.oerReadings || []).join("; ") || "Aligned OER chapters"));
           }
-          lines.push("- **Activity:** " + activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources));
-          lines.push("- **Formative Check:** " + (m.formativeCheck || ""));
+          if (activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) lines.push("- **In-class activity:** " + activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources));
+          if (m.formativeCheck) lines.push("- **Check-in:** " + m.formativeCheck);
           if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
             lines.push("- **Renewable Open Pedagogy Artifact (" + assess.renewableAssignment.artifactType + "):** " + assess.renewableAssignment.prompt);
           }
@@ -5027,6 +5217,81 @@
               );
             })()}
 
+            {previewModNum != null && (() => {
+              const mod = modules.find((m) => m.moduleNumber === previewModNum);
+              if (!mod) return null;
+              const v = studentViewFor(mod);
+              const outs = (mod.conceptIds || []).map((cid) => (studio.graph.nodes || []).find((x) => x.id === cid)).filter(Boolean);
+              const reads = getResolvedRemixItems(mod.moduleNumber);
+              const group = (label, items) => items.length ? (
+                <div>
+                  <div className="px-3 py-1.5 bg-slate-100 text-[11px] font-bold text-slate-700 border-t border-slate-200">{label}</div>
+                  {items.map((it, i) => <div key={i} className="pl-8 pr-3 py-2 border-t border-slate-100 text-[13px] text-slate-800 flex items-center gap-2"><span aria-hidden="true">{it.icon}</span>{it.title}</div>)}
+                </div>
+              ) : null;
+              return (
+                <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4" onClick={(e) => { if (e.target === e.currentTarget) setPreviewModNum(null); }}>
+                  <div role="dialog" aria-modal="true" aria-labelledby="preview-title" className="bg-white rounded-xl max-w-3xl w-full shadow-xl max-h-[92vh] overflow-y-auto" data-student-preview>
+                    <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Student preview (as it will look in Canvas)</div>
+                        <h3 id="preview-title" className="text-base font-bold text-slate-900">Module {mod.moduleNumber}: {OerRemixCore.stripModulePrefix(mod.title)}</h3>
+                      </div>
+                      <button type="button" onClick={() => setPreviewModNum(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Close</button>
+                    </div>
+                    <div className="p-4 grid md:grid-cols-2 gap-4">
+                      <div className="border border-slate-200 rounded-lg overflow-hidden text-xs" data-preview-module>
+                        <div className="px-3 py-2 font-bold text-slate-900 bg-slate-50">Module {mod.moduleNumber}: {OerRemixCore.stripModulePrefix(mod.title)}</div>
+                        <div className="px-3 py-2 border-t border-slate-100 text-[13px] flex items-center gap-2"><span aria-hidden="true">📄</span>Module {mod.moduleNumber} Overview</div>
+                        {group("Learn", v.learn)}
+                        {group("Practice (optional, ungraded)", v.practice)}
+                        {group("Graded work", v.graded)}
+                      </div>
+                      <div className="text-[13px] text-slate-800 space-y-2" data-preview-overview>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Overview page</div>
+                        {mod.pacing && <p><strong>When:</strong> {mod.pacing}</p>}
+                        {outs.length > 0 && <><h4 className="font-bold">Learning outcomes</h4><ul className="list-disc pl-5">{outs.map((o) => <li key={o.id}>{o.description || o.label}</li>)}</ul></>}
+                        <h4 className="font-bold">Readings</h4>
+                        <ol className="list-decimal pl-5 space-y-0.5">
+                          {reads.map((r, i) => r.type === "note"
+                            ? <li key={i} className="list-none -ml-5 text-slate-600 italic">Note: {r.text}</li>
+                            : <li key={i}>{r.url ? <a href={r.url} target="_blank" rel="noopener" className="text-blue-700 underline">{r.section || r.title}</a> : (r.section || r.title)} <span className="text-slate-500">— {r.title}</span></li>)}
+                          {!reads.length && <li className="list-none -ml-5 text-amber-700">No readings yet.</li>}
+                        </ol>
+                        {baseActivity(mod) && <><h4 className="font-bold">In class</h4><p>{activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)}</p></>}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {newCourseChooser && (
+              <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4" onClick={(e) => { if (e.target === e.currentTarget) setNewCourseChooser(null); }}>
+                <div role="dialog" aria-modal="true" aria-labelledby="new-course-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs" data-new-course-chooser>
+                  <h3 id="new-course-title" className="text-base font-bold text-slate-900">Start a new course</h3>
+                  <p className="text-slate-600">Choose what you have. Either way you&rsquo;ll confirm the course number and title, then the app drafts outcomes and modules you can change.</p>
+                  <div className="space-y-2">
+                    <button type="button" data-start="syllabus" onClick={() => startCourseFrom("syllabus")} className="w-full text-left p-3 rounded-lg border-2 border-indigo-300 hover:bg-indigo-50">
+                      <strong className="text-sm text-slate-900">📄 A syllabus</strong>
+                      <span className="block text-slate-600">Upload a Word file or PDF, or paste its text. Outcomes and the schedule are read from it.</span>
+                    </button>
+                    <button type="button" data-start="description" onClick={() => startCourseFrom("description")} className="w-full text-left p-3 rounded-lg border border-slate-300 hover:bg-slate-50">
+                      <strong className="text-sm text-slate-900">📝 A course description</strong>
+                      <span className="block text-slate-600">Paste a catalog or IAI course description; outcomes are drafted from it.</span>
+                    </button>
+                    {!newCourseChooser.replaceSample && (
+                      <button type="button" data-start="copy" onClick={() => startCourseFrom("copy")} className="w-full text-left p-3 rounded-lg border border-slate-300 hover:bg-slate-50">
+                        <strong className="text-sm text-slate-900">⧉ A copy of this course</strong>
+                        <span className="block text-slate-600">Same outcomes, modules, readings and assessments, to adapt for another section or term.</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex justify-end"><button type="button" onClick={() => setNewCourseChooser(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button></div>
+                </div>
+              </div>
+            )}
+
             {readingDialog && (
               <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4">
                 <div role="dialog" aria-modal="true" aria-labelledby="reading-dialog-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs" data-reading-dialog>
@@ -5160,45 +5425,7 @@
               );
             })()}
 
-            {/* Persistent Top Action Bar with Auto-Save Status */}
-            <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap z-10">
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={() => { setImportAsNewProject(false); openImportModal("syllabus"); }}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
-                >
-                  📄 Import Syllabus (.docx / .pdf)
-                </button>
-                <button
-                  onClick={() => { setImportAsNewProject(false); openImportModal("iai"); }}
-                  className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold flex items-center gap-1.5"
-                >
-                  📝 Start from a Course Description
-                </button>
-                <button
-                  onClick={() => { setConfirmDeleteProjectId(""); setShowProjectManager(true); }}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5"
-                >
-                  📚 Manage Courses ({projects.length})
-                </button>
-              </div>
 
-              <div className="flex items-center gap-3 text-xs">
-                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                  ✓ Saved ({lastSavedTime})
-                </span>
-                <span className="text-slate-500 hidden lg:inline">
-                  Stage: <strong className="text-slate-800">
-                    {activeTab === "modules" ? "1. Syllabus & Modules"
-                      : activeTab === "graph" ? "Advanced: Concept Map"
-                      : activeTab === "oer" ? "2. OER Library"
-                      : activeTab === "assessments" ? "Advanced: Assessment Bank"
-                      : activeTab === "alignment" ? "Advanced: Transfer Alignment (IAI)"
-                      : "3. Export & LMS Packages"}
-                  </strong>
-                </span>
-              </div>
-            </div>
 
             {/* Clear Build Confirmation Banner with 1-Click Undo */}
             {buildConfirmation && (
@@ -5267,15 +5494,15 @@
                           Sample Demo Course
                         </span>
                         <span>
-                          This workspace is pre-populated with a sample <strong>Calculus I</strong> course so you can explore the studio right away. Click <strong>📄 Import Syllabus</strong> or <strong>📝 Start from a Course Description</strong> above to replace it with your own course.
+                          This is a sample <strong>Calculus I</strong> course to explore. When you&rsquo;re ready, start your own from a syllabus or a course description.
                         </span>
                       </div>
                       <button
                         type="button"
-                        onClick={() => { setImportAsNewProject(false); openImportModal("syllabus"); }}
+                        onClick={() => setNewCourseChooser({ replaceSample: true })}
                         className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
                       >
-                        Replace with My Course →
+                        Start my course →
                       </button>
                     </div>
                   )}
@@ -5323,7 +5550,7 @@
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div className="flex-1 min-w-[260px]">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Course Structure &amp; OER-Grounded Delivery</span>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600" data-course-settings>Course settings</span>
                         {isSampleCourse && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
                             Sample Course
@@ -5402,9 +5629,6 @@
                         </div>
                       )}
 
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Every module’s readings, activities, quizzes, and virtual labs are scoped strictly to topics addressed in your attached OER text.
-                      </p>
                     </div>
 
                     <div className="flex items-center flex-wrap gap-3 text-xs">
@@ -5451,6 +5675,20 @@
                         />
                       </div>
 
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="first-day">First day of class</label>
+                        <input id="first-day" type="date" data-first-day value={lmsSchedule.firstDay || ""} onChange={(e) => setLmsSchedule({ firstDay: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="due-day">Work due</label>
+                        <span className="flex items-center gap-1">
+                          <select id="due-day" aria-label="Day work is due each week" value={lmsSchedule.dueWeekday ?? 0} onChange={(e) => setLmsSchedule({ dueWeekday: Number(e.target.value) })} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800">
+                            {["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"].map((d, i) => <option key={d} value={i}>{d}</option>)}
+                          </select>
+                          <input type="time" aria-label="Time work is due" value={lmsSchedule.dueTime || "23:59"} onChange={(e) => setLmsSchedule({ dueTime: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                        </span>
+                      </div>
+
                       {/* Open Pedagogy Toggle with Hover/Focus Explanation Popover */}
                       <div
                         className="relative"
@@ -5481,7 +5719,7 @@
                               : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-teal-50")
                           }
                         >
-                          <span>{openPedagogyMode ? "🌱 Co-Creation: ON" : "🌱 Co-Creation: Off"}</span>
+                          <span>{openPedagogyMode ? "🌱 Student co-creation: On" : "🌱 Student co-creation: Off"}</span>
                         </button>
 
                         {showOpenPedTooltip && (
@@ -5507,6 +5745,81 @@
                       </div>
                     </div>
                   </div>
+
+                  {/* First-run guide for a new course; ticks itself off and can be hidden. */}
+                  {!isSampleCourse && !studio.generatedModulePlan?.gettingStartedDone && modules.length > 0 && (() => {
+                    const hasBook = safeOerSources.length > 0;
+                    const allReadings = modules.every((m) => getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") || (m.oerReadings || []).some((r) => !isGenericReading(r)));
+                    const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
+                    const allBuilt = needs.every((m) => { const a = moduleAssessments[m.moduleNumber]; return a && (a.generatedAt || (a.quiz || []).length); });
+                    const exported = Boolean(studio.generatedModulePlan?.exportedOnce);
+                    const steps = [
+                      { done: true, text: "Start the course (outcomes and modules drafted)" },
+                      { done: hasBook, text: "Add a textbook or other open resource", go: () => setActiveTab("oer"), goText: "OER Library" },
+                      { done: hasBook && allReadings, text: "Check each module's readings", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
+                      { done: allBuilt, text: "Build assessments (and any course materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
+                      { done: exported, text: "Export to Canvas (or another LMS)", go: () => setActiveTab("export"), goText: "Export" }
+                    ];
+                    const next = steps.findIndex((x) => !x.done);
+                    return (
+                      <div className="bg-white border-2 border-indigo-200 rounded-xl p-4 shadow-sm" data-getting-started>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-slate-900">Getting started</h3>
+                          <button type="button" onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), gettingStartedDone: true })} className="text-[11px] font-semibold text-slate-500 hover:text-slate-800">Hide</button>
+                        </div>
+                        <ol className="mt-2 space-y-1.5">
+                          {steps.map((x, i) => (
+                            <li key={i} className="flex items-center justify-between gap-2 text-[12px]">
+                              <span className={x.done ? "text-slate-500 line-through" : i === next ? "text-slate-900 font-semibold" : "text-slate-700"}>
+                                <span aria-hidden="true" className={"inline-flex w-5 h-5 mr-2 rounded-full items-center justify-center text-[10px] font-bold " + (x.done ? "bg-emerald-600 text-white" : i === next ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")}>{x.done ? "✓" : i + 1}</span>
+                                {x.text}<span className="sr-only">{x.done ? " (done)" : ""}</span>
+                              </span>
+                              {!x.done && x.go && <button type="button" onClick={x.go} className={"shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold " + (i === next ? "bg-indigo-600 text-white" : "border border-slate-300 text-slate-700")}>{x.goText}</button>}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Where the course stands, with the next useful step. */}
+                  {modules.length > 0 && (() => {
+                    const n = modules.length;
+                    const hasReading = (m) => getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") || (m.oerReadings || []).some((r) => !isGenericReading(r));
+                    const withReading = modules.filter(hasReading).length;
+                    const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
+                    const isBuilt = (m) => { const a = moduleAssessments[m.moduleNumber]; return Boolean(a && (a.generatedAt || (a.quiz || []).length)); };
+                    const built = needs.filter(isBuilt).length;
+                    const mats = modules.reduce((t, m) => t + (m.materials || []).length, 0);
+                    const firstUnbuilt = needs.find((m) => !isBuilt(m));
+                    const stat = (label, have, total, key) => (
+                      <div className="min-w-[120px]" data-progress-stat={key}>
+                        <div className="text-[11px] text-slate-600"><strong className="text-slate-900 text-sm">{have}</strong>{total != null ? " / " + total : ""} {label}</div>
+                        {total != null && <div className="h-1.5 mt-1 bg-slate-100 rounded-full overflow-hidden" aria-hidden="true"><div className={"h-full rounded-full " + (have >= total ? "bg-emerald-500" : "bg-indigo-500")} style={{ width: (total ? Math.round((have / total) * 100) : 0) + "%" }} /></div>}
+                      </div>
+                    );
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4" data-progress-strip>
+                        <div className="flex flex-wrap items-center gap-5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Course progress</div>
+                          {stat("modules with readings", withReading, n, "readings")}
+                          {stat("with assessments", built, needs.length, "assessments")}
+                          {stat(mats === 1 ? "course material" : "course materials", mats, null, "materials")}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {firstUnbuilt && (
+                            <button type="button" data-build-rest onClick={() => setBuildAllDialog({ plan: normalizePlan(firstUnbuilt.assessmentPlan), fromMod: firstUnbuilt.moduleNumber, skipBuilt: true })}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">
+                              Build the rest ({needs.length - built})…
+                            </button>
+                          )}
+                          {!firstUnbuilt && withReading === n && (
+                            <button type="button" onClick={() => setActiveTab("export")} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Ready to export →</button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <ProjectsPanel
                     projects={courseProjects}
@@ -5606,7 +5919,7 @@
                               <div className="min-w-0">
                                 <div className="text-base font-bold text-slate-900 truncate">{mod.title}</div>
                                 <div className="text-[11px] text-slate-500 truncate">
-                                  {mod.pacing}{mod.partOf ? " • Part " + mod.partOf.part + " of " + mod.partOf.of : ""} • 📖 {oerLinks[0] ? oerLinks[0].chapter + (oerLinks.length > 1 ? " +" + (oerLinks.length - 1) + " more" : "") : "No reading yet"}
+                                  {mod.pacing}{mod.partOf ? " • Part " + mod.partOf.part + " of " + mod.partOf.of : ""} • 📖 {(() => { const rs = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer"); return rs.length ? (rs[0].section || rs[0].title) + (rs.length > 1 ? " +" + (rs.length - 1) + " more" : "") : "No reading yet"; })()}
                                 </div>
                                 {!isExpanded && (
                                   <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2" data-module-summary={mod.moduleNumber}>
@@ -5616,13 +5929,13 @@
                                         assessMode === "none" ? "No assessments"
                                         : assessMode === "own" ? "Using your own assessments"
                                         : modAssess ? "Assessments built"
-                                        : "Assessments not built yet";
+                                        : "No assessments yet";
                                       return (
                                         <>
                                           <span className="font-semibold text-slate-700">{outs.length} outcome{outs.length === 1 ? "" : "s"}:</span>{" "}
                                           {outs.length ? outs.map((o) => o.label).join("; ") : "none assigned"}
                                           <span className="text-slate-400"> • </span>
-                                          <span className={modAssess || assessMode !== "build" ? "text-slate-600" : "text-amber-700"}>{assessText}</span>
+                                          <span className="text-slate-600">{assessText}</span>
                                         </>
                                       );
                                     })()}
@@ -5642,7 +5955,7 @@
                                     : "bg-slate-100 text-slate-600 border-slate-200")
                                 }
                               >
-                                {oerCheck.status === "verified" ? "✓ OER Grounded" : oerCheck.label}
+                                {oerCheck.status === "verified" ? "✓ Reading chosen" : oerCheck.label}
                               </span>
                               {modMilestones.length > 0 && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200" title={modMilestones.map(({ project, milestone }) => project.title + ": " + milestone.title).join("; ")}>
@@ -5653,7 +5966,7 @@
                                 className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
                                 title={"Estimated out-of-class student time: " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ")}
                               >
-                                ⏱ ≈ {formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""}
+                                ⏱ ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} outside class
                               </span>
                               {modAssess && (modAssess.quiz?.length > 0) && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -5681,9 +5994,12 @@
                                 </div>
                               )}
 
+                              <div className="flex justify-end">
+                                <button type="button" data-preview-student={mod.moduleNumber} onClick={() => setPreviewModNum(mod.moduleNumber)} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold">👁 Preview as a student</button>
+                              </div>
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                                 <div className="md:col-span-2">
-                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Module Title</label>
+                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Module title</label>
                                   <input
                                     value={mod.title}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { title: e.target.value })}
@@ -5710,33 +6026,14 @@
                                 </div>
                               )}
 
-                              <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-1.5">
-                                <div className="flex items-center justify-between flex-wrap gap-2">
-                                  <span className="text-[10px] font-bold uppercase text-blue-900">
-                                    Verified OER Reading Anchor (Exported with Live Hyperlinks)
-                                  </span>
-                                  {oerLinks[0] && (
-                                    <a
-                                      href={oerLinks[0].url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="text-[11px] font-bold text-blue-700 hover:underline"
-                                    >
-                                      Open {oerLinks[0].title} ↗
-                                    </a>
-                                  )}
-                                </div>
-                                <input
-                                  value={(mod.oerReadings || []).join("; ")}
-                                  onChange={(e) =>
-                                    handleUpdateSingleModule(mod.moduleNumber, {
-                                      oerReadings: e.target.value.split(";").map((s) => s.trim()).filter(Boolean)
-                                    })
-                                  }
-                                  placeholder="e.g., OpenStax Introductory Statistics (2e) — Ch. 2 Descriptive Statistics"
-                                  className="w-full px-2.5 py-1.5 border border-blue-300 rounded-md bg-white text-xs font-medium"
-                                />
-                              </div>
+                              <ModuleReadingsEditor
+                                moduleNumber={mod.moduleNumber}
+                                items={remixData.remixPlan[mod.moduleNumber] || []}
+                                sources={remixSources}
+                                suggestions={readingSuggestionsFor(mod)}
+                                onChange={(next) => setModuleReaderItems(mod.moduleNumber, next)}
+                                remixUrl={remixPageUrl}
+                              />
 
                               <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5">
                                 <div className="text-[10px] font-bold uppercase text-indigo-800">Aligned Learning Outcomes</div>
@@ -5808,12 +6105,19 @@
 
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                                    OER-Grounded Active Learning Activity ({studio.courseModality || "In-Person"})
-                                  </label>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="block text-[10px] font-bold uppercase text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
+                                      In-class activity ({studio.courseModality || "In-Person"})
+                                    </label>
+                                    <button type="button" data-suggest-activity={mod.moduleNumber} disabled={suggestingActivity === mod.moduleNumber} onClick={() => suggestActivity(mod)} className="text-[11px] font-semibold text-indigo-700 hover:underline disabled:opacity-50">
+                                      {suggestingActivity === mod.moduleNumber ? "Suggesting…" : baseActivity(mod) ? "Suggest another" : "Suggest one"}
+                                    </button>
+                                  </div>
                                   <textarea
+                                    id={"activity-" + mod.moduleNumber}
                                     rows={3}
                                     value={baseActivity(mod)}
+                                    placeholder="What students do together in class (or live online) this week."
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: e.target.value })}
                                     className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed"
                                   />
@@ -5824,15 +6128,20 @@
                                   )}
                                 </div>
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase text-amber-800 mb-1">
-                                    Formative Diagnostic Check
-                                  </label>
-                                  <textarea
-                                    rows={3}
-                                    value={mod.formativeCheck || ""}
-                                    onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { formativeCheck: e.target.value })}
-                                    className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed"
-                                  />
+                                  <div className="block text-[10px] font-bold uppercase text-emerald-800 mb-1">Check-in (ungraded)</div>
+                                  {(() => {
+                                    const ci = (moduleAssessments[mod.moduleNumber] && moduleAssessments[mod.moduleNumber].checkIn) || [];
+                                    return ci.length ? (
+                                      <div className="p-2 rounded-md border border-emerald-200 bg-emerald-50/50 text-[11px] text-slate-700" data-checkin-summary={mod.moduleNumber}>
+                                        <ol className="list-decimal pl-4 space-y-0.5">{ci.map((q, i) => <li key={i}>{q.question}</li>)}</ol>
+                                        <p className="mt-1 text-slate-500">In Canvas: &ldquo;Module {mod.moduleNumber} Check-in&rdquo;, a practice quiz students can retake. Edit the questions under the assessments&rsquo; Quiz tab.</p>
+                                      </div>
+                                    ) : (
+                                      <p className="p-2 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-600" data-checkin-summary={mod.moduleNumber}>
+                                        Three quick questions are written when this module&rsquo;s assessments are built. They become an ungraded practice quiz in Canvas so students can check their understanding.
+                                      </p>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 
@@ -5860,6 +6169,7 @@
                                 onEditStyle={() => setShowSlideStyle(true)}
                                 notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
                                 deckMeta={deckMetaFor(mod)}
+                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
                                 suggestions={window.CourseExtras.findSuggestions({
                                   topic: mappedNodes[0]?.label || mod.title,
                                   openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
@@ -5913,6 +6223,14 @@
                                         </button>
                                       ))}
                                     </div>
+                                    {moduleAssessments[mod.moduleNumber] && moduleAssessments[mod.moduleNumber].previous && (
+                                      <div className="text-[11px] text-slate-600" data-restore-previous={mod.moduleNumber}>
+                                        Rebuilt. <button type="button" className="underline font-semibold text-indigo-700" onClick={() => {
+                                          if (!window.confirm("Put back Module " + mod.moduleNumber + "'s previous assessments? The current ones are kept as the previous version, so you can switch back.")) return;
+                                          setModuleAssessments((prev) => { const cur = prev[mod.moduleNumber]; const { previous, ...rest } = cur; return { ...prev, [mod.moduleNumber]: { ...previous, previous: rest } }; });
+                                        }}>Restore the previous version{moduleAssessments[mod.moduleNumber].previous.generatedAt ? " (" + new Date(moduleAssessments[mod.moduleNumber].previous.generatedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ")" : ""}</button>
+                                      </div>
+                                    )}
                                     {assessMode === "build" && (
                                     <div className="text-[11px] text-slate-600" data-plan-summary={mod.moduleNumber}>
                                       Plan: {[
@@ -5954,7 +6272,7 @@
                                       }}
                                       className="px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-800 font-bold"
                                     >
-                                      {isAssessDrawerOpen ? "Hide Editor ▴" : "Edit Inline ▾"}
+                                      {isAssessDrawerOpen ? "Hide questions" : "Edit questions"}
                                     </button>
                                   </div>
                                   )}
@@ -6066,6 +6384,9 @@
                                       />
                                     </div>
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
+<details className="relative" data-apply-all-menu>
+                                        <summary className="cursor-pointer list-none px-3 py-1.5 rounded-lg border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50">Apply to all modules</summary>
+                                        <div className="absolute z-20 bottom-full mb-1 left-0 w-72 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -6076,18 +6397,22 @@
                                           commitPlan({ ...studio.generatedModulePlan, modules: modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m)) });
                                           studio.setStatusBanner("Applied Module " + mod.moduleNumber + "'s assessment plan to every module.");
                                         }}
-                                        className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                                        className="block w-full text-left px-3 py-2 hover:bg-indigo-50 text-[11px] font-semibold text-slate-800"
                                       >
                                         Use this plan for every module
+                                        <span className="block font-normal text-slate-500">Saves it as each module&rsquo;s plan; nothing is built yet.</span>
                                       </button>
                                       <button
                                         type="button"
                                         data-build-all
                                         onClick={() => setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: true })}
-                                        className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                                        className="block w-full text-left px-3 py-2 hover:bg-indigo-50 text-[11px] font-semibold text-slate-800 border-t border-slate-100"
                                       >
                                         Use this plan and build every module…
+                                        <span className="block font-normal text-slate-500">Saves it and builds every module, two at a time.</span>
                                       </button>
+                                        </div>
+                                      </details>
                                       <button
                                         type="button"
                                         onClick={() => handleGenerateModuleAssessment(mod, modPlan)}
@@ -6487,6 +6812,15 @@
                       Read it like a path: left → right, then down and back. Arrows point from a concept to what it leads to.
                     </span>
                   </div>
+                  <details className="text-[11px] text-slate-600 px-1" data-map-legend>
+                    <summary className="cursor-pointer font-semibold text-slate-700">How to read the map</summary>
+                    <ul className="mt-1 space-y-0.5 list-disc pl-5">
+                      <li>Read it like a path: left to right, then down and back. Arrows point from a concept to what it leads to.</li>
+                      <li><span className="px-1 rounded bg-slate-800 text-white text-[9px] font-bold">OUTCOME</span> a course learning outcome; <span className="px-1 rounded bg-violet-100 text-violet-800 text-[9px] font-bold">TOPIC</span> a lesson topic inside one (dashed border).</li>
+                      <li><span className="px-1 rounded bg-emerald-600 text-white text-[9px] font-bold">OER FULL</span> your books match it strongly; <span className="px-1 rounded bg-amber-500 text-white text-[9px] font-bold">OER PART</span> partly; no badge, no match yet.</li>
+                      <li>Card colors follow the &ldquo;Color by&rdquo; choice above: the unit it belongs to, or its thinking level (Bloom&rsquo;s).</li>
+                    </ul>
+                  </details>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button onClick={() => setShowAddNodeModal(true)} className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold">+ Add Concept</button>
@@ -6672,11 +7006,24 @@
                 <div className="max-w-5xl mx-auto space-y-5">
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Zero-Cost Textbook &amp; OER Alignment</div>
-                      <h2 className="text-lg font-bold text-slate-900">OER Library &amp; Outcome Coverage Check</h2>
+                      <h2 className="text-lg font-bold text-slate-900">OER Library and coverage</h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Attach open textbooks, then see which book and section discusses each course outcome, with the evidence so you can check it.
+                        Add open textbooks, then see which book and section covers each course outcome, with the evidence.
                       </p>
+                      {(() => {
+                        const nodes = studio.graph.nodes || [];
+                        if (!nodes.length || !safeOerSources.length) return null;
+                        const st = (n) => (studio.nodeOerAuditMap[n.id] || {}).status;
+                        const full = nodes.filter((n) => st(n) === "full").length;
+                        const part = nodes.filter((n) => st(n) === "partial").length;
+                        const ai = nodes.filter((n) => { const r = (studio.aiAuditMap || {})[n.id]?.aiReview; return r && r.verdict === "covered"; }).length;
+                        const hasAi = nodes.some((n) => (studio.aiAuditMap || {})[n.id]?.aiReview);
+                        return (
+                          <p className="text-sm text-slate-800 mt-2" data-coverage-headline>
+                            <strong>{full + part} of {nodes.length}</strong> outcomes have a match in your books ({full} strong, {part} partial, keyword check){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : null}.
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -6763,33 +7110,12 @@
                     </div>
                   )}
 
-                  <div className="bg-gradient-to-r from-indigo-50 to-white border border-indigo-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                    <div className="max-w-2xl">
-                      <div className="text-xs font-bold text-indigo-900">📚 Build a Course Reader from These Sources</div>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        Pick exact sections per module, import EPUB or Word textbooks with their images, check license compatibility,
-                        and publish an EPUB (for Pressbooks or e-readers) or a free website on GitHub Pages.
-                        {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} curated so far.</strong>}
-                      </p>
-                    </div>
-                    <a href={remixPageUrl} target="_blank" rel="noopener" className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs whitespace-nowrap">
-                      Open Remix &amp; Publish ↗
-                    </a>
-                  </div>
+
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add a Textbook or Resource</h3>
-                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
-                        <div className="font-bold text-slate-800">How deep the keyword check goes</div>
-                        <ul className="space-y-0.5">
-                          <li><strong>OpenStax link:</strong> each section&rsquo;s objectives, key terms, headings and the words of its teaching text.</li>
-                          <li><strong>Pressbooks link:</strong> the full text of every chapter.</li>
-                          <li><strong>Uploaded PDF, EPUB or Word file:</strong> the full text. <em>Use this for any other book.</em></li>
-                          <li><strong>Other links:</strong> chapter titles only, a high-level check. Upload the file instead if you can.</li>
-                        </ul>
-                        <p className="text-slate-600">The optional AI review reads only each section&rsquo;s outline (title, objectives, headings, key terms), not the chapter text, for every kind of source.</p>
-                      </div>
+
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
                         <div className="flex gap-1.5">
@@ -6837,6 +7163,16 @@
                           className="w-full text-[11px]"
                         />
                         <p className="text-[10px] text-slate-500 mt-1">The text stays in this browser. PDFs work best when they have bookmarks for chapters and sections. If you pasted a link above, it&rsquo;s kept as the book&rsquo;s link.</p>
+                      <details className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
+                        <summary className="cursor-pointer font-bold text-slate-800">Which kind of source to add (how deep the check goes)</summary>
+                        <ul className="space-y-0.5">
+                          <li><strong>OpenStax link:</strong> each section&rsquo;s objectives, key terms, headings and the words of its teaching text.</li>
+                          <li><strong>Pressbooks link:</strong> the full text of every chapter.</li>
+                          <li><strong>Uploaded PDF, EPUB or Word file:</strong> the full text. <em>Use this for any other book.</em></li>
+                          <li><strong>Other links:</strong> chapter titles only, a high-level check. Upload the file instead if you can.</li>
+                        </ul>
+                        <p className="text-slate-600">The optional AI review reads only each section&rsquo;s outline (title, objectives, headings, key terms), not the chapter text, for every kind of source.</p>
+                      </details>
                       </div>
                       <div className="text-[11px] text-slate-600">
                         <div className="font-semibold text-slate-700 mb-0.5">Find open textbooks</div>
@@ -7161,68 +7497,53 @@
             {/* ===================================================================== */}
             {activeTab === "assessments" && (
               <div className="flex-1 overflow-y-auto p-6">
-                <div className="max-w-5xl mx-auto space-y-4">
+                <div className="max-w-6xl mx-auto space-y-4">
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Course-Wide Assessment &amp; Open Pedagogy Rollup</div>
-                      <h2 className="text-lg font-bold text-slate-900">All OER-Grounded Module Quizzes, Labs &amp; Renewable Artifacts</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Every quiz and lab below is strictly scoped to concepts covered in your attached OER readings.
-                      </p>
+                      <h2 className="text-lg font-bold text-slate-900">Course overview</h2>
+                      <p className="text-xs text-slate-500 mt-0.5">Every module at a glance. Select a module to open it.</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadAllModulesQti("Course")}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
-                    >
-                      ⬇ Export Full-Course QTI 1.2 (.xml)
-                    </button>
+                    <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">⬇ All quiz questions (QTI 1.2)</button>
                   </div>
-
-                  <div className="space-y-2.5">
-                    {modules.map((mod) => {
-                      const assess = getOrCreateModuleAssessment(mod);
-                      const isCustomized = Boolean(moduleAssessments[mod.moduleNumber]);
-                      return (
-                        <div key={mod.moduleNumber} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4 text-xs">
-                          <div className="space-y-1 max-w-2xl">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">Module {mod.moduleNumber}</span>
-                              <span className="font-bold text-slate-900 text-sm">{mod.title}</span>
-                              <span className={"text-[10px] font-bold px-2 py-0.5 rounded " + (isCustomized ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600")}>
-                                {isCustomized ? "✓ Built" : "Not built yet"}
-                              </span>
-                            </div>
-                            <div className="text-slate-600">
-                              <strong>OER Anchor:</strong> {assess?.oerGroundedTo || (mod.oerReadings && mod.oerReadings[0]) || "Attached OER"} •{" "}
-                              <strong>Quiz:</strong> {assess?.quiz?.length || 0} QTI items •{" "}
-                              <strong>Simulation lab:</strong> {assess?.virtualLab?.simUrl ? assess.virtualLab.toolName : "none chosen"}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadModuleQti(mod)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700"
-                            >
-                              ⬇ QTI (.xml)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setExpandedModNum(mod.moduleNumber);
-                                setOpenAssessModNum(mod.moduleNumber);
-                                setActiveTab("modules");
-                              }}
-                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
-                            >
-                              Edit in Module {mod.moduleNumber} →
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+                    <table className="w-full text-left text-xs" data-course-overview>
+                      <caption className="sr-only">Modules with their readings, assessments, materials and time</caption>
+                      <thead className="bg-slate-50 text-[11px] text-slate-600">
+                        <tr>
+                          <th scope="col" className="p-2.5">Module</th>
+                          <th scope="col" className="p-2.5">When</th>
+                          <th scope="col" className="p-2.5">Readings</th>
+                          <th scope="col" className="p-2.5">Assessments</th>
+                          <th scope="col" className="p-2.5">Check-in</th>
+                          <th scope="col" className="p-2.5">Materials</th>
+                          <th scope="col" className="p-2.5 text-right">Outside class</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {modules.map((mod) => {
+                          const a = moduleAssessments[mod.moduleNumber];
+                          const mode = mod.assessmentMode || "build";
+                          const reads = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer");
+                          const parts = a ? [((a.quiz || []).length ? (a.quiz.length + "-question quiz") : ""), a.scenario && a.include?.scenario !== false ? "case" : "", a.discussion && a.include?.discussion !== false ? "discussion" : "", a.assignment && a.include?.assignment !== false ? "written" : ""].filter(Boolean) : [];
+                          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess: a, readingWords: readingWordsForModule(mod), mode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
+                          return (
+                            <tr key={mod.moduleNumber} className="align-top hover:bg-slate-50">
+                              <th scope="row" className="p-2.5 font-semibold">
+                                <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => { setActiveTab("modules"); setExpandedMods((p) => (p.includes(mod.moduleNumber) ? p : [...p, mod.moduleNumber])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + mod.moduleNumber + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 150); }}>
+                                  {mod.moduleNumber}. {OerRemixCore.stripModulePrefix(mod.title)}
+                                </button>
+                              </th>
+                              <td className="p-2.5 text-slate-600 whitespace-nowrap">{mod.pacing}</td>
+                              <td className="p-2.5 text-slate-700">{reads.length ? reads.map((r) => r.section || r.title).join("; ") : <span className="text-amber-700">none yet</span>}</td>
+                              <td className="p-2.5 text-slate-700">{mode === "own" ? "your own" : mode === "none" ? "none" : parts.length ? parts.join(", ") : <span className="text-amber-700">not built</span>}</td>
+                              <td className="p-2.5 text-slate-700">{a && (a.checkIn || []).length ? a.checkIn.length + " questions" : "—"}</td>
+                              <td className="p-2.5 text-slate-700">{(mod.materials || []).length ? (mod.materials || []).map((x) => window.CourseExtras.typeInfo(x.type).label).join(", ") : "—"}</td>
+                              <td className="p-2.5 text-right text-slate-700 whitespace-nowrap">{est.totalMinutes ? "~" + formatHours(est.totalMinutes) : "—"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>
@@ -7384,26 +7705,52 @@
             {activeTab === "export" && (
               <div className="flex-1 overflow-y-auto p-6">
                 <div className="max-w-5xl mx-auto space-y-6">
-                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-readiness>
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Multi-LMS &amp; Common Cartridge Portability</div>
-                      <h2 className="text-lg font-bold text-slate-900 mt-0.5">Export {studio.courseCode}: {studio.courseTitle}</h2>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Every export embeds <strong>live clickable hyperlinks</strong> to all {safeOerSources.length} attached OER source{safeOerSources.length === 1 ? "" : "s"}, module pages, and OER-grounded assessments.
-                      </p>
+                      <h2 className="text-lg font-bold text-slate-900">Export {studio.courseCode}: {studio.courseTitle}</h2>
+                      <p className="text-xs text-slate-500 mt-0.5">Download the course for your LMS, share documents, or keep a backup.</p>
                     </div>
-                    <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      ✓ {safeOerSources.length} Live OER Link{safeOerSources.length === 1 ? "" : "s"} Ready
-                    </span>
+                    {(() => {
+                      const gotoModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+                      const list = (nums) => nums.slice(0, 8).join(", ") + (nums.length > 8 ? " and " + (nums.length - 8) + " more" : "");
+                      const noReading = modules.filter((m) => !getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") && !(m.oerReadings || []).some((r) => !isGenericReading(r))).map((m) => m.moduleNumber);
+                      const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
+                      const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
+                      const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
+                      const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
+                      const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
+                      const items = [
+                        { ok: !noReading.length, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
+                        { ok: !unbuilt.length, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
+                        { ok: !noData.length, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
+                        { ok: !templates.length, text: templates.length ? "Template text not edited yet: Module" + (templates.length === 1 ? " " : "s ") + list(templates) : "No unedited templates", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
+                        { ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
+                        { ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
+                      ];
+                      const open = items.filter((x) => !x.ok && !x.soft).length;
+                      return (
+                        <div className={"rounded-lg border p-3 " + (open ? "border-amber-200 bg-amber-50/50" : "border-emerald-200 bg-emerald-50/50")}>
+                          <div className="text-xs font-bold text-slate-900 mb-1.5">{open ? "Before you export: " + open + " thing" + (open === 1 ? "" : "s") + " to check" : "Ready to export"}</div>
+                          <ul className="space-y-1">
+                            {items.map((x, i) => (
+                              <li key={i} className="flex items-center justify-between gap-2 text-[12px]" data-readiness-item={x.ok ? "ok" : x.soft ? "info" : "todo"}>
+                                <span className={x.ok ? "text-slate-600" : "text-slate-900"}><span aria-hidden="true" className={"mr-1.5 font-bold " + (x.ok ? "text-emerald-600" : x.soft ? "text-slate-500" : "text-amber-600")}>{x.ok ? "✓" : x.soft ? "ℹ" : "!"}</span>{x.text}</span>
+                                {x.fix && <button type="button" onClick={x.fix} className="shrink-0 px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold hover:bg-slate-50">{x.fixText}</button>}
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="text-[11px] text-slate-500 mt-1.5">These are checks, not requirements: you can export at any time.</p>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="bg-gradient-to-r from-indigo-50 to-white border border-indigo-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
                     <div className="max-w-2xl">
-                      <div className="text-xs font-bold text-indigo-900">📚 Build a Course Reader from These Sources</div>
+                      <div className="text-xs font-bold text-indigo-900">📚 Course reader: Pressbooks, EPUB or a website</div>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        Pick exact sections per module, import EPUB or Word textbooks with their images, check license compatibility,
-                        and publish an EPUB (for Pressbooks or e-readers) or a free website on GitHub Pages.
-                        {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} curated so far.</strong>}
+                        Publishes the readings you chose for each module as one book, with license checks and attributions. You can also edit or adapt the readings&rsquo; text there.
+                        {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} so far.</strong>}
                       </p>
                     </div>
                     <a href={remixPageUrl} target="_blank" rel="noopener" className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs whitespace-nowrap">
@@ -7413,7 +7760,7 @@
 
                   <div className="space-y-3">
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
-                      1. Learning Management System (LMS) Packages
+                      Canvas and other LMSs
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="bg-white border-2 border-indigo-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
@@ -7431,23 +7778,12 @@
                               <span><strong>Include graded items.</strong> Project milestones, applied cases and written assignments become Canvas assignments with points; discussion prompts become discussions. Assignments arrive unpublished so you can review them.</span>
                             </label>
                             {lmsSchedule.gradedItems !== false && (
-                              <div className="flex flex-wrap items-end gap-2">
-                                <label>
-                                  <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">First day of class</span>
-                                  <input type="date" data-first-day value={lmsSchedule.firstDay || ""} onChange={(e) => setLmsSchedule({ firstDay: e.target.value })} className="px-2 py-1 border border-slate-300 rounded bg-white" />
-                                </label>
-                                <label>
-                                  <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Due each week on</span>
-                                  <select value={lmsSchedule.dueWeekday ?? 0} onChange={(e) => setLmsSchedule({ dueWeekday: Number(e.target.value) })} className="px-2 py-1 border border-slate-300 rounded bg-white">
-                                    {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}
-                                  </select>
-                                </label>
-                                <label>
-                                  <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">at</span>
-                                  <input type="time" value={lmsSchedule.dueTime || "23:59"} onChange={(e) => setLmsSchedule({ dueTime: e.target.value })} className="px-2 py-1 border border-slate-300 rounded bg-white" />
-                                </label>
-                                <span className="text-[10px] text-slate-500 basis-full">{lmsSchedule.firstDay ? "Due dates follow each module's week, counted from the first day of class (your computer's time zone)." : "Leave the date blank to import without due dates and set them in Canvas."}</span>
-                              </div>
+                              <p className="text-[11px] text-slate-600" data-schedule-summary>
+                                {lmsSchedule.firstDay
+                                  ? <>Due dates: each module&rsquo;s week from {new Date(lmsSchedule.firstDay + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}, work due {["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][lmsSchedule.dueWeekday ?? 0]} at {lmsSchedule.dueTime || "23:59"}.</>
+                                  : <>No first day of class set, so items import without due dates.</>}{" "}
+                                <button type="button" onClick={() => setActiveTab("modules")} className="underline font-semibold text-indigo-700">Change in Course settings</button>
+                              </p>
                             )}
                           </div>
                         </div>
@@ -7476,7 +7812,7 @@
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Brightspace D2L &amp; Blackboard Ultra</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Common Cartridge / QTI 1.2 &amp; Linked HTML</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Both D2L Brightspace and Blackboard Ultra natively import <code>.imscc</code> Common Cartridges, or you can import the standalone QTI 1.2 Question Library and hyperlinked HTML module pages below.
+                            Import the quiz questions (QTI 1.2) into the course&rsquo;s question library, and the module pages as HTML. The Canvas cartridge above uses Canvas&rsquo;s own format, so it isn&rsquo;t the best fit for these systems.
                           </p>
                         </div>
                         <div className="flex flex-col sm:flex-row gap-2">
@@ -7535,7 +7871,7 @@
 
                   <div className="space-y-3">
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
-                      2. Syllabus Documents, IAI Report &amp; Portable Backup
+                      Documents and backup
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
@@ -7957,7 +8293,7 @@
                           </label>
                           <label className="flex items-start gap-2">
                             <input type="radio" name="sample-choice" value="keep" checked={sampleChoice === "keep"} onChange={() => setSampleChoice("keep")} className="mt-0.5" />
-                            <span><strong>Keep it as a reference.</strong> You can open or delete it later from Manage Courses.</span>
+                            <span><strong>Keep it as a reference.</strong> You can open or delete it later from Manage courses at the top.</span>
                           </label>
                         </fieldset>
                       )}
