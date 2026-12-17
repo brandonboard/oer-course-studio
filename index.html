@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-22"></script>
-  <script src="assets/ai-providers.js?v=2027-01-22"></script>
-  <script src="assets/studio-store.js?v=2027-01-22"></script>
-  <script src="assets/studio-shell.js?v=2027-01-22"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-22"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-22"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-22"></script>
-  <script src="assets/openstax-content.js?v=2027-01-22"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-22"></script>
-  <script src="assets/slide-design.js?v=2027-01-22"></script>
-  <script src="assets/course-extras.js?v=2027-01-22"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-22"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-23"></script>
+  <script src="assets/ai-providers.js?v=2027-01-23"></script>
+  <script src="assets/studio-store.js?v=2027-01-23"></script>
+  <script src="assets/studio-shell.js?v=2027-01-23"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-23"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-23"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-23"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-23"></script>
+  <script src="assets/openstax-content.js?v=2027-01-23"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-23"></script>
+  <script src="assets/slide-design.js?v=2027-01-23"></script>
+  <script src="assets/course-extras.js?v=2027-01-23"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-23"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -8890,62 +8890,40 @@
                                 </div>
                               )}
 
-                              <MaterialsPanel
-                                mod={mod}
-                                materials={mod.materials || []}
-                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
-                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
-                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
-                                job={materialJobs[mod.moduleNumber] || null}
-                                onStopJob={() => stopMaterialJob(mod.moduleNumber)}
-                                onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}
-                                describeRetry={(info, now) => retryNote(info, now)}
-                                hasAi={Boolean(studio.apiKey)}
-                                downloadFile={downloadFile}
-                                slideStyle={slideStyle}
-                                onEditStyle={() => setShowSlideStyle(true)}
-                                notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
-                                deckMeta={deckMetaFor(mod)}
-                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
-                                suggestions={window.CourseExtras.findSuggestions({
-                                  topic: mappedNodes[0]?.label || mod.title,
-                                  openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
-                                })}
-                              />
-
-                              <div data-time-on-task={mod.moduleNumber}>
-                              <Fold
-                                testId={"time-" + mod.moduleNumber}
-                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
-                              >
-                                <div className="flex items-center justify-end gap-2 flex-wrap">
-                                  <label className="flex items-center gap-1 text-[11px] text-slate-600">
-                                    Reading:
-                                    <select value={modPlan.readingPurpose} onChange={(e) => updatePlan({ readingPurpose: e.target.value })} className="border border-slate-300 rounded px-1 py-0.5 bg-white text-[11px]">
-                                      {Object.entries(READING_PURPOSES).map(([k, v]) => <option key={k} value={k}>{v.label} ({v.wpm} wpm)</option>)}
-                                    </select>
-                                  </label>
-                                </div>
-                                <ul className="text-[11px] text-slate-600 space-y-0.5">
-                                  {timeEst.items.map((it, i) => (
-                                    <li key={i} className="flex justify-between gap-3">
-                                      <span><strong className="text-slate-800">{it.label}:</strong> {it.basis}</span>
-                                      <span className="font-semibold text-slate-800 shrink-0">{it.unknown ? "?" : formatHours(it.minutes)}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
-                                  <label className="flex items-center gap-1">
-                                    Reading length override (pages):
-                                    <input type="number" min="0" step="1" value={modPlan.readingPagesOverride} onChange={(e) => updatePlan({ readingPagesOverride: e.target.value })} className="w-16 border border-slate-300 rounded px-1 py-0.5 bg-white" placeholder="auto" />
-                                  </label>
-                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. {isAsyncCourse()
-                                    ? " With no class meetings, a " + creditHours() + "-credit online course expects about " + formatHours(creditHours() * 180) + "/week of student work (about 3 h per credit hour), lecture included. Lecture slides and notes don't count unless they're for students."
-                                    : " A " + creditHours() + "-credit course expects about " + formatHours(creditHours() * 120) + "/week outside class (2 h per credit hour). Lecture slides and notes are delivered in class, so they don't count unless you mark them for students."}</span>
-                                </div>
-                              </Fold>
-                              </div>
-
+                              <div className="bg-white border-2 border-indigo-200 rounded-xl overflow-hidden shadow-xs" data-module-work={mod.moduleNumber}>
+                                {(() => {
+                                  // What students get in this module, grouped as in Canvas, with the time it adds up to.
+                                  const v = studentViewFor(mod);
+                                  const over = overBudget(timeEst.totalMinutes);
+                                  const groups = [["Learn", v.learn], ["Practice (optional)", v.practice], ["Graded work", v.graded], ["Before you move on", v.last]].filter(([, list]) => list.length);
+                                  return (
+                                    <div className="px-3.5 py-2.5 bg-indigo-50/70 border-b border-indigo-100 space-y-2" data-module-work-outline={mod.moduleNumber}>
+                                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">Module {mod.moduleNumber} work</span>
+                                        <span className={"text-[11px] font-semibold px-2 py-0.5 rounded border " + (over ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-white text-slate-700 border-slate-200")} data-module-work-time>
+                                          {over ? "⚠" : "⏱"} about {formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()} · {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                        {groups.map(([label, list]) => (
+                                          <div key={label} className="bg-white rounded-md border border-slate-200 p-2" data-work-group={label}>
+                                            <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">{label}</div>
+                                            <ul className="space-y-0.5">
+                                              {list.map((it, i) => (
+                                                <li key={i}>
+                                                  <button type="button" onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} title="See it as a student"
+                                                    className="text-left text-[11px] text-blue-800 hover:underline"><span aria-hidden="true">{it.icon} </span>{it.title}</button>
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          </div>
+                                        ))}
+                                        {!groups.some(([l]) => l !== "Learn") && <p className="text-[11px] text-slate-600 sm:col-span-3">Nothing for students to do yet beyond the reading: choose assessments or supporting materials below.</p>}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                                <div className="p-3 space-y-3">
                               <div className="bg-white border border-indigo-200 rounded-xl overflow-hidden shadow-xs">
                                 <div className="px-3.5 py-2.5 bg-indigo-50/70 flex items-center justify-between gap-2 flex-wrap">
                                   <div className="space-y-0.5">
@@ -9616,6 +9594,64 @@
                                     )}
                                   </div>
                                 )}
+                              </div>
+                              <MaterialsPanel
+                                mod={mod}
+                                materials={mod.materials || []}
+                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
+                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
+                                job={materialJobs[mod.moduleNumber] || null}
+                                onStopJob={() => stopMaterialJob(mod.moduleNumber)}
+                                onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}
+                                describeRetry={(info, now) => retryNote(info, now)}
+                                hasAi={Boolean(studio.apiKey)}
+                                downloadFile={downloadFile}
+                                slideStyle={slideStyle}
+                                onEditStyle={() => setShowSlideStyle(true)}
+                                notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
+                                deckMeta={deckMetaFor(mod)}
+                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
+                                suggestions={window.CourseExtras.findSuggestions({
+                                  topic: mappedNodes[0]?.label || mod.title,
+                                  openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
+                                })}
+                              />
+
+                              <div data-time-on-task={mod.moduleNumber}>
+                              <Fold
+                                testId={"time-" + mod.moduleNumber}
+                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
+                              >
+                                <div className="flex items-center justify-end gap-2 flex-wrap">
+                                  <label className="flex items-center gap-1 text-[11px] text-slate-600">
+                                    Reading:
+                                    <select value={modPlan.readingPurpose} onChange={(e) => updatePlan({ readingPurpose: e.target.value })} className="border border-slate-300 rounded px-1 py-0.5 bg-white text-[11px]">
+                                      {Object.entries(READING_PURPOSES).map(([k, v]) => <option key={k} value={k}>{v.label} ({v.wpm} wpm)</option>)}
+                                    </select>
+                                  </label>
+                                </div>
+                                <ul className="text-[11px] text-slate-600 space-y-0.5">
+                                  {timeEst.items.map((it, i) => (
+                                    <li key={i} className="flex justify-between gap-3">
+                                      <span><strong className="text-slate-800">{it.label}:</strong> {it.basis}</span>
+                                      <span className="font-semibold text-slate-800 shrink-0">{it.unknown ? "?" : formatHours(it.minutes)}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                                  <label className="flex items-center gap-1">
+                                    Reading length override (pages):
+                                    <input type="number" min="0" step="1" value={modPlan.readingPagesOverride} onChange={(e) => updatePlan({ readingPagesOverride: e.target.value })} className="w-16 border border-slate-300 rounded px-1 py-0.5 bg-white" placeholder="auto" />
+                                  </label>
+                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. {isAsyncCourse()
+                                    ? " With no class meetings, a " + creditHours() + "-credit online course expects about " + formatHours(creditHours() * 180) + "/week of student work (about 3 h per credit hour), lecture included. Lecture slides and notes don't count unless they're for students."
+                                    : " A " + creditHours() + "-credit course expects about " + formatHours(creditHours() * 120) + "/week outside class (2 h per credit hour). Lecture slides and notes are delivered in class, so they don't count unless you mark them for students."}</span>
+                                </div>
+                              </Fold>
+                              </div>
+
+                                </div>
                               </div>
                             </div>
                           )}
