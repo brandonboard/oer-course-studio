@@ -83,9 +83,10 @@
     if (ctl.signal) { if (ctl.signal.aborted) onCancel(); else ctl.signal.addEventListener("abort", onCancel, { once: true }); }
     try {
       const res = await fetch(url, { ...opts, signal: ac.signal });
-      if (ctl.paced) paceAfter(res.status);
       // Read the body inside the time limit too (a reply can stall midway).
       const text = await res.text();
+      // A day's quota used up isn't helped by slowing down, so only per-minute limits widen the gap.
+      if (ctl.paced) paceAfter(res.status === 429 && /PerDay|per day|daily/i.test(text) ? 0 : res.status);
       return {
         ok: res.ok, status: res.status, headers: res.headers,
         text: async () => text,

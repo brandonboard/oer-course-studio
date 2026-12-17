@@ -3451,11 +3451,12 @@
         if (!studio.apiKey) return [];
         const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts" };
         return modules.map((m) => {
-          const a = moduleAssessments[m.moduleNumber];
-          if ((m.assessmentMode || "build") !== "build" || !a) return null;
-          const parts = (a.aiMissedParts || []).filter(Boolean);
+          // Materials count whether or not the module's assessments are built; missing parts need assessments.
+          const a = (m.assessmentMode || "build") === "build" ? moduleAssessments[m.moduleNumber] : null;
+          const parts = ((a && a.aiMissedParts) || []).filter(Boolean);
           const failedMats = (m.materials || []).filter((x) => x.source === "generated" && x.aiFailed).map((x) => x.type);
-          const planned = Object.entries(normalizePlan(m.assessmentPlan).materials || {}).filter(([k, on]) => on && window.CourseExtras.typeInfo(k).generate).map(([k]) => k);
+          // Planned materials only count once the module was built with that plan.
+          const planned = !a ? [] : Object.entries(normalizePlan(m.assessmentPlan).materials || {}).filter(([k, on]) => on && window.CourseExtras.typeInfo(k).generate).map(([k]) => k);
           const missingMats = planned.filter((k) => !(m.materials || []).some((x) => x.type === k) && !(((materialJobs[m.moduleNumber] || {}).items || []).some((it) => it.kind === k && (it.status === "running" || it.status === "pending"))));
           const mats = [...new Set([...failedMats, ...missingMats])];
           if (!parts.length && !mats.length) return null;
@@ -5938,7 +5939,7 @@
               (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.', callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
             text = String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
-            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + (e?.message || "unknown error") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
+            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + String(e?.message || "unknown error").replace(/[.\s]+$/, "") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
           } finally { setSuggestingActivity(null); }
         }
         if (!text) {
