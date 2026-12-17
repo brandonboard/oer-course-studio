@@ -256,6 +256,14 @@
 
     const delay = options.paced ? Math.max(30, Math.min(150, Math.round(1600 / Math.max(1, outcomes.length)))) : 0;
 
+    const inStrongField = (m) => m.fieldsHit.has("title") || m.fieldsHit.has("objectives") || m.fieldsHit.has("terms");
+    const isPartial = (m) => m.matched.length >= 1 &&
+      ((m.coverage >= 0.2 && (inStrongField(m) || m.fieldsHit.has("headings") || m.coverage >= 0.5)) || (m.phraseHits > 0 && m.coverage >= 0.12));
+    const keyOf = (m) => m.book.src.id + "|" + m.section.label;
+    // The course's own subject ("calculus" in a calculus course) isn't a topic word for any one outcome.
+    const courseWords = new Set(tokens(options.courseTitle || "", OUTCOME_STOP));
+    const work = [];
+
     for (let i = 0; i < outcomes.length; i++) {
       const n = outcomes[i];
       if (onProgress) onProgress(i, outcomes.length, n.label);
@@ -283,13 +291,36 @@
       }));
       scored.forEach((m) => { m.rank = m.score * (0.5 + m.coverage); });
       scored.sort((a, b) => b.rank - a.rank);
+      work.push({ n, outcomeText, outcomeTerms, show, top: scored.filter(isPartial).slice(0, 6) });
+    }
 
-      const inStrongField = (m) => m.fieldsHit.has("title") || m.fieldsHit.has("objectives") || m.fieldsHit.has("terms");
-      const isStrong = (m) => m.matched.length >= 2 && m.coverage >= 0.45 && (inStrongField(m) || m.phraseHits > 0);
-      const isPartial = (m) => m.matched.length >= 1 &&
-        ((m.coverage >= 0.2 && (inStrongField(m) || m.fieldsHit.has("headings") || m.coverage >= 0.5)) || (m.phraseHits > 0 && m.coverage >= 0.12));
+    // A general section (a writing guide's "The Writing Process", say) can be the best word match for most
+    // outcomes. Past a fair share, it stays first only where it's clearly the best; elsewhere the outcome's
+    // next good match goes first.
+    const limit = Math.max(2, Math.ceil(outcomes.length / 6));
+    const firsts = {};
+    work.forEach((w) => { if (w.top[0]) (firsts[keyOf(w.top[0])] = firsts[keyOf(w.top[0])] || []).push(w); });
+    Object.values(firsts).filter((ws) => ws.length > limit).forEach((ws) => {
+      const lead = (w) => w.top[0].rank / ((w.top[1] && w.top[1].rank) || 1e-6);
+      ws.sort((a, b) => lead(b) - lead(a)).slice(limit).forEach((w) => {
+        if (w.top[1] && w.top[1].rank >= w.top[0].rank * 0.5) { const [hub, next] = w.top; w.top = [next, hub, ...w.top.slice(2)]; w.demoted = true; }
+      });
+    });
 
-      const top = scored.filter(isPartial).slice(0, 3);
+    work.forEach(({ n, outcomeText, outcomeTerms, show, top: top6, demoted }) => {
+      // The outcome's topic word: the most distinctive word in its short title. A match without it is weak
+      // (an architecture chapter matched to "Cubism" only through "modern art", say).
+      // Only distinctive words count (not abbreviations or words most sections use), and a match is weak only
+      // when it misses the main one and most of the others.
+      const labelTerms = new Set(tokens(n.label, OUTCOME_STOP));
+      const distinct = outcomeTerms.filter((t) => labelTerms.has(t) && t.length >= 5 && !courseWords.has(t) && (!(df[t] > 0) || idf(t) > 1.5)).sort((a, b) => idf(b) - idf(a));
+      const keyTerm = distinct[0] || "";
+      const keyInBooks = keyTerm && (df[keyTerm] || 0) > 0;
+      // An abbreviation counts as found when the section has the full word ("trig" in "trigonometric").
+      const has = (m, t) => m.matched.some((x) => x === t || x.startsWith(t) || t.startsWith(x));
+      const weakOf = (m) => Boolean(keyTerm && !has(m, keyTerm) && distinct.filter((t) => has(m, t)).length / distinct.length < 0.5);
+      const isStrong = (m) => m.matched.length >= 2 && m.coverage >= 0.45 && (inStrongField(m) || m.phraseHits > 0) && !weakOf(m);
+      const top = top6.slice(0, 5);
       const best = top[0];
       const status = best ? (isStrong(best) ? "full" : "partial") : "uncovered";
       const matches = top.map((m) => {
@@ -305,6 +336,7 @@
           url: m.section.url || m.book.src.url || "",
           evidenceLevel: m.book.evidence,
           strength: isStrong(m) ? "strong" : "partial",
+          weak: weakOf(m),
           matchedTerms: Array.from(new Set(m.matched)).map(show),
           matchedIn: via,
           snippet: bestSnippet(m.section, m.matched, idf),
@@ -325,6 +357,22 @@
           matches[0].matchedTerms.slice(0, 5).join(", ") + (matches[0].matchedIn.length ? " in its " + matches[0].matchedIn.join(", ") : "") + "." +
           (missing.length ? " Not found there: " + missing.join(", ") + "." : "");
       }
+      if (best && weakOf(best)) {
+        rationale += keyInBooks
+          ? " It doesn't use “" + show(keyTerm) + "”, the outcome's topic, so check that it fits."
+          : " None of the attached resources uses “" + show(keyTerm) + "”, the outcome's topic, so this is probably not the right reading.";
+      }
+      if (demoted) rationale += " (A section that matches many outcomes was moved down the list for this one.)";
+      // Two-part outcomes ("Compare Northern and Italian realism"): a second match covering the other part.
+      let pairIndex = -1;
+      const halves = String(n.description || n.label).split(/\s+(?:and|&|versus|vs\.?)\s+/i);
+      if (best && halves.length === 2) {
+        const left = new Set(tokens(halves[0], OUTCOME_STOP)), right = new Set(tokens(halves[1], OUTCOME_STOP));
+        const onlyL = [...left].filter((t) => !right.has(t)), onlyR = [...right].filter((t) => !left.has(t));
+        const covers = (m, side) => side.some((t) => m.matched.includes(t));
+        const missingSide = !covers(best, onlyL) ? onlyL : !covers(best, onlyR) ? onlyR : null;
+        if (missingSide && missingSide.length) pairIndex = top.findIndex((m, k) => k > 0 && covers(m, missingSide) && !weakOf(m));
+      }
       if (best && best.book.evidence === "titles") {
         rationale += " (Only chapter titles were available for this resource, so this is a weak signal.)";
       }
@@ -342,9 +390,11 @@
         missingTerms: missing,
         matchedSourceId: matches[0]?.sourceId || "",
         matchedChapter: matches[0]?.sectionLabel || "",
-        matchedUrl: matches[0]?.url || ""
+        matchedUrl: matches[0]?.url || "",
+        weak: Boolean(best && weakOf(best)),
+        pairIndex
       };
-    }
+    });
     if (onProgress) onProgress(outcomes.length, outcomes.length, "");
     return result;
   }
