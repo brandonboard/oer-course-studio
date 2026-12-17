@@ -356,7 +356,9 @@
   // them): flip, previous/next, shuffle, and "Got it" / "Review again" piles. Keyboard: Space or Enter flips,
   // arrows move. Respects reduced motion.
   function flashcardsDeckHtml(item) {
-    const cards = (item.cards || []).map(([f, b]) => ({ f: String(f || ""), b: String(b || "") }));
+    // The deck file stands alone (no math library), so math shows as readable text (x², ¾).
+    const pm = (t) => (global.CourseExtras && global.CourseExtras.plainMath ? global.CourseExtras.plainMath(t) : t);
+    const cards = (item.cards || []).map(([f, b]) => ({ f: String(pm(f) || ""), b: String(pm(b) || "") }));
     const data = JSON.stringify(cards).replace(/</g, "\\u003c");
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -494,7 +496,10 @@
         return { ...base, type: "numerical", exact: Number(p.answer), margin: Number(p.tolerance) || 0, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
       }
       if (p.answerType === "short_answer" && (p.accepted || []).length) {
-        return { ...base, type: "short_answer", accepted: p.accepted, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
+        // Each accepted answer with its other common spellings (x², x^2, x2), since students type them differently.
+        const av = global.CourseExtras && global.CourseExtras.answerVariants;
+        const accepted = [...new Set(p.accepted.flatMap((a) => (av ? av(a) : [a])))];
+        return { ...base, type: "short_answer", accepted, correctFeedback: "Correct. " + sol, incorrectFeedback: "Not quite. " + sol };
       }
       return { ...base, type: "essay", generalFeedback: sol || "Compare your work with the course materials." };
     });

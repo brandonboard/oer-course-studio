@@ -14,9 +14,11 @@
   // Pull the JSON object out of a reply that may be wrapped in a code fence or prose.
   // LaTeX commands whose first letter makes a valid JSON escape (\frac → form feed + "rac", \times → tab…):
   // keep their backslash. Only whole command names, so ordinary escaped newlines and tabs are left alone.
-  const LATEX_ESCAPES = /\\(?=(?:frac|forall|beta|bar|binom|bmatrix|boxed|big|times|theta|tan|tau|text|textbf|tilde|neq|nu|nabla|newline|right|rightarrow|rho|rangle|rm)(?![A-Za-z]))/g;
+  // A run of backslashes before the command: an odd run means the last one would be read as an escape,
+  // so it gets one more (a correctly written "\\\\frac" is left as it is).
+  const LATEX_ESCAPES = /(\\+)(?=(?:frac|forall|flat|beta|bar|begin|binom|bmatrix|boxed|big|bigg|bullet|because|bot|times|theta|tan|tau|text|textbf|textit|textrm|tfrac|tilde|to|top|triangle|therefore|neq|nu|nabla|newline|neg|not|notin|right|rightarrow|rightleftharpoons|rho|rangle|rm|rfloor|rceil|rbrace|rvert)(?![A-Za-z]))/g;
   function parseJsonReply(text) {
-    const t = String(text || "").trim().replace(LATEX_ESCAPES, "\\\\");
+    const t = String(text || "").trim().replace(LATEX_ESCAPES, (run) => (run.length % 2 ? run + "\\" : run));
     try { return JSON.parse(t); } catch (e) {}
     const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fenced) { try { return JSON.parse(fenced[1]); } catch (e) {} }
@@ -26,7 +28,8 @@
     // Math written as LaTeX (\sqrt, \frac, \cdot) leaves backslashes JSON doesn't allow: double any
     // backslash that doesn't start a valid escape, and try once more.
     const body = first >= 0 && last > first ? t.slice(first, last + 1) : t;
-    const repaired = body.replace(/\\(?!["\\/bfnrtu])/g, "\\\\").replace(/\\u(?![0-9a-fA-F]{4})/g, "\\\\u");
+    // Read escapes left to right, so a correctly doubled "\\\\(" stays as it is and a lone "\\(" is doubled.
+    const repaired = body.replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (m, c) => (c.length === 5 || '"\\/bfnrt'.includes(c) ? m : "\\\\" + c));
     if (repaired !== body) { try { return JSON.parse(repaired); } catch (e) {} }
     const err = new Error("The AI reply wasn't valid JSON; it was probably cut off partway.");
     err.badJson = true;
@@ -492,8 +495,9 @@
     await takeSlot(signal);
     try {
       if (onRetry) onRetry({ waitSec: 0, reason: "sent" });
-      // LaTeX can't be shown in LMS quiz text and its backslashes break JSON replies: ask for plain-text math.
-      const withMath = prompt + "\nWrite any math as plain text (x^2, sqrt(x), 3/4, pi, <=), never LaTeX or backslashes.";
+      // Math as LaTeX between \( and \): Canvas and the app typeset it (readable by screen readers). Backslashes
+      // must be doubled inside JSON strings; parseJsonReply repairs replies that don't.
+      const withMath = prompt + "\nWrite any math or chemical formula as LaTeX between \\( and \\), for example \\(x^{2}\\), \\(\\frac{3}{4}\\), \\(\\text{H}_2\\text{O}\\); inside JSON strings write each backslash twice (\"\\\\(x^{2}\\\\)\"). Ordinary numbers and units stay plain text. A typed answer a student enters (\"accepted\", \"answer\") is always plain text, like x^2 or 0.75.";
       return await p.call(k, withMath, m, { onRetry, signal, timeoutMs });
     } finally {
       freeSlot();

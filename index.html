@@ -11,21 +11,34 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-19"></script>
-  <script src="assets/ai-providers.js?v=2027-01-19"></script>
-  <script src="assets/studio-store.js?v=2027-01-19"></script>
-  <script src="assets/studio-shell.js?v=2027-01-19"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-19"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-19"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-19"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-19"></script>
-  <script src="assets/openstax-content.js?v=2027-01-19"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-19"></script>
-  <script src="assets/slide-design.js?v=2027-01-19"></script>
-  <script src="assets/course-extras.js?v=2027-01-19"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-19"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-21"></script>
+  <script src="assets/ai-providers.js?v=2027-01-21"></script>
+  <script src="assets/studio-store.js?v=2027-01-21"></script>
+  <script src="assets/studio-shell.js?v=2027-01-21"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-21"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-21"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-21"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-21"></script>
+  <script src="assets/openstax-content.js?v=2027-01-21"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-21"></script>
+  <script src="assets/slide-design.js?v=2027-01-21"></script>
+  <script src="assets/course-extras.js?v=2027-01-21"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-21"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+    /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
+    .rich-text { font-size: 13px; line-height: 1.6; color: #1e293b; max-width: 72ch; }
+    .rich-text h1 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .6em; color: #1e1b4b; }
+    .rich-text h2 { font-size: 1.02rem; font-weight: 700; margin: 1.4em 0 .4em; color: #1e1b4b; }
+    .rich-text h3 { font-size: .92rem; font-weight: 700; margin: 1.1em 0 .3em; }
+    .rich-text p { margin: .55em 0; }
+    .rich-text ul { list-style: disc; padding-left: 1.4em; margin: .5em 0; }
+    .rich-text ol { list-style: decimal; padding-left: 1.6em; margin: .5em 0; }
+    .rich-text li { margin: .25em 0; }
+    .rich-text dt { margin-top: .6em; }
+    .rich-text dd { margin-left: 1.2em; }
+    .rich-text a { color: #1d4ed8; text-decoration: underline; }
+    .rich-text > :first-child { margin-top: 0; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
@@ -890,7 +903,7 @@
     ];
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
-      { id: "checkin", label: "Check-in (3 ungraded self-check questions at the end of Practice)" },
+      { id: "checkin", label: "Check-in (3 ungraded self-check questions as the module's last item)" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
@@ -903,7 +916,7 @@
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
       include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
-      // Course materials to generate together with the assessments.
+      // Supporting materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
       activity: null,
@@ -1175,10 +1188,33 @@
       const move = (k, d) => { const next = items.slice(); const j = k + d; if (j < 0 || j >= next.length) return; [next[k], next[j]] = [next[j], next[k]]; onChange(next); };
       const patch = (k, p) => onChange(items.map((it, i) => (i === k ? { ...it, ...p } : it)));
       const remove = (k) => onChange(items.filter((_, i) => i !== k));
-      const add = (src, section) => { if (!src) return; onChange([...items, C.newReaderItem(src, section)]); setAddSection(""); };
       const chosenSrc = srcById(addSource) || sources[0];
+      // An OpenStax book lists every section (not only the ones the coverage check matched), plus each whole chapter.
+      const [bookSecs, setBookSecs] = useState({}); // slug -> [{ number, title, chapter }]
+      const slug = chosenSrc && window.OerCoverage && OerCoverage.catalogSlugForSource ? OerCoverage.catalogSlugForSource(chosenSrc) : "";
+      useEffect(() => {
+        if (!slug || bookSecs[slug]) return;
+        OerCoverage.loadOpenStaxBook(slug).then((b) => setBookSecs((p) => ({ ...p, [slug]: ((b && b.sections) || []).map((x) => ({ number: x.number, title: x.title, chapter: x.chapter || "" })) })), () => {});
+      }, [slug]);
+      const secs = (slug && bookSecs[slug]) || [];
+      const chapterNum = (x) => String(x.number || "").split(".")[0];
+      const chapters = [];
+      secs.forEach((x) => { const n = chapterNum(x); if (n && !chapters.some((c) => c.n === n)) chapters.push({ n, name: String(x.chapter || "").replace(new RegExp("^" + n + "\\s*"), ""), count: secs.filter((y) => chapterNum(y) === n).length }); });
+      const chapterLabel = (c) => "Chapter " + c.n + (c.name ? " " + c.name : "") + " (all " + c.count + " sections)";
+      // "Chapter 24 …", "chapter 24" or "ch 24" adds each of the chapter's sections, in order.
+      const wholeChapter = (text) => {
+        const m = String(text || "").trim().match(/^(?:chapter|ch\.?)\s*(\d+)\b/i);
+        return m && secs.some((x) => chapterNum(x) === m[1]) ? m[1] : null;
+      };
+      const add = (src, section) => {
+        if (!src) return;
+        const ch = src === chosenSrc ? wholeChapter(section) : null;
+        const added = ch ? secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title)) : [C.newReaderItem(src, section)];
+        onChange([...items, ...added]);
+        setAddSection("");
+      };
       const sectionOptions = chosenSrc
-        ? Array.from(new Set([...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
+        ? Array.from(new Set([...chapters.map(chapterLabel), ...secs.map((x) => x.number + " " + x.title), ...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
         : [];
       const listId = "sections-" + moduleNumber;
       return (
@@ -1237,9 +1273,9 @@
               <select aria-label="Book or resource" value={chosenSrc ? chosenSrc.id : ""} onChange={(e) => setAddSource(e.target.value)} className="px-2 py-1 text-xs border border-slate-300 rounded bg-white max-w-[220px]">
                 {sources.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
               </select>
-              <input value={addSection} onChange={(e) => setAddSection(e.target.value)} list={listId} placeholder="Section or chapter" aria-label="Section or chapter to add" className="flex-1 min-w-[160px] px-2 py-1 text-xs border border-slate-300 rounded" />
+              <input value={addSection} onChange={(e) => setAddSection(e.target.value)} list={listId} placeholder={secs.length ? "Section, or a whole chapter (e.g. Chapter 24)" : "Section or chapter"} aria-label="Section or chapter to add" data-add-section className="flex-1 min-w-[160px] px-2 py-1 text-xs border border-slate-300 rounded" />
               <datalist id={listId}>{sectionOptions.map((o) => <option key={o} value={o} />)}</datalist>
-              <button type="button" data-add-reading onClick={() => add(chosenSrc, addSection)} className="px-2.5 py-1 rounded bg-blue-700 text-white text-[11px] font-bold">Add reading</button>
+              <button type="button" data-add-reading onClick={() => add(chosenSrc, addSection)} className="px-2.5 py-1 rounded bg-blue-700 text-white text-[11px] font-bold">{wholeChapter(addSection) ? "Add the chapter's " + secs.filter((x) => chapterNum(x) === wholeChapter(addSection)).length + " sections" : "Add reading"}</button>
               <button type="button" onClick={() => onChange([...items, { id: "rx_" + Date.now().toString(36), type: "note", text: "" }])} className="px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 text-[11px] font-bold">+ Note</button>
             </div>
           )}
@@ -1768,7 +1804,7 @@
       );
     }
 
-    // ---- Course materials (ancillaries) for one module ----
+    // ---- Supporting materials (ancillaries) for one module ----
     // A section that shows a one-line summary and opens on click. forceOpen opens it (e.g. while something in it is working).
     function Fold({ summary, children, forceOpen, testId, className = "" }) {
       const [open, setOpen] = useState(false);
@@ -1804,7 +1840,7 @@
       return (
         <div className="border border-indigo-200 bg-indigo-50/60 rounded-md px-2.5 py-2 space-y-1 text-[11px]" data-material-job role="status" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-indigo-900">{active ? "Building course materials, one at a time" : "Course materials"}
+            <span className="font-bold text-indigo-900">{active ? "Building supporting materials, one at a time" : "Supporting materials"}
               {active && <span className="block font-normal text-indigo-800" data-keep-open>This runs in your browser: keep this tab open. Finished materials are saved.</span>}
             </span>
             {active
@@ -1835,6 +1871,28 @@
       );
     }
 
+    // Text that may hold math written as LaTeX between \( and \): typeset with KaTeX (which includes MathML,
+    // so screen readers read it as math). Until KaTeX loads, or if it can't, the math shows as plain text (x²).
+    function useKatexFor(text) {
+      const CE = window.CourseExtras;
+      const need = CE.hasMath(text) && !window.katex;
+      const [, setReady] = useState(false);
+      useEffect(() => { if (need) CE.loadKatex().then(() => setReady(true), () => {}); }, [need]);
+    }
+    function MathText({ text, as = "span", className }) {
+      const t = text == null ? "" : String(text);
+      useKatexFor(t);
+      if (!window.CourseExtras.hasMath(t)) return React.createElement(as, { className }, t);
+      return React.createElement(as, { className, dangerouslySetInnerHTML: { __html: window.CourseExtras.mathHtml(t) } });
+    }
+    // A notes or study-guide page: paragraphs made readable, math typeset, styled by .rich-text.
+    function RichHtml({ html }) {
+      const CE = window.CourseExtras;
+      const h = CE.readableHtml(html || "");
+      useKatexFor(h);
+      return <div className="rich-text" data-rich-text dangerouslySetInnerHTML={{ __html: CE.mathInHtml(h) }} />;
+    }
+
     // Student preview: questions students can answer. withFeedback shows right/wrong per question (check-ins,
     // practice); without it, answers are scored together at the end (the graded quiz).
     function PreviewQuestions({ questions, withFeedback }) {
@@ -1854,7 +1912,7 @@
             const opts = q.type === "true_false" && !(q.options || []).length ? ["True", "False"] : (q.options || []);
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
-                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.question}</legend>
+                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. <MathText text={q.question} /></legend>
                 {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
                 {q.type === "matching" ? (
                   <div className="space-y-1 mt-1" data-preview-matching>
@@ -1864,12 +1922,12 @@
                       const mark = shown(i) ? (ans[i] && ans[i][k] === p.right ? " text-emerald-800" : " text-rose-700") : "";
                       return (
                         <label key={k} className={"flex items-center gap-2 text-[13px]" + mark}>
-                          <span className="flex-1">{p.left}</span>
-                          <select aria-label={"Match for " + p.left} disabled={shown(i)} value={(ans[i] && ans[i][k]) || ""} onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [k]: e.target.value } })} className="px-1.5 py-1 border border-slate-300 rounded">
+                          <MathText className="flex-1" text={p.left} />
+                          <select aria-label={"Match for " + window.CourseExtras.plainMath(p.left)} disabled={shown(i)} value={(ans[i] && ans[i][k]) || ""} onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [k]: e.target.value } })} className="px-1.5 py-1 border border-slate-300 rounded">
                             <option value="">Choose…</option>
-                            {shuffled.map((r) => <option key={r} value={r}>{r}</option>)}
+                            {shuffled.map((r) => <option key={r} value={r}>{window.CourseExtras.plainMath(r)}</option>)}
                           </select>
-                          {shown(i) && !(ans[i] && ans[i][k] === p.right) && <span className="text-[11px] text-emerald-800">({p.right})</span>}
+                          {shown(i) && !(ans[i] && ans[i][k] === p.right) && <span className="text-[11px] text-emerald-800">(<MathText text={p.right} />)</span>}
                         </label>
                       );
                     })}
@@ -1883,7 +1941,7 @@
                       return (
                         <label key={k} className={"flex items-start gap-2 px-2 py-1 rounded border border-transparent text-[13px]" + mark}>
                           <input type="radio" name={"pq-" + i} checked={ans[i] === k} disabled={shown(i)} onChange={() => setAns({ ...ans, [i]: k })} className="mt-1" />
-                          <span>{o}</span>
+                          <MathText text={o} />
                         </label>
                       );
                     })}
@@ -1895,7 +1953,7 @@
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
                     {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite. </strong> : <strong>Sample answer: </strong>}
-                    {q.rationale}
+                    <MathText text={q.rationale} />
                   </p>
                 )}
               </fieldset>
@@ -1919,7 +1977,7 @@
         <div className="space-y-2" data-preview-flashcards>
           <button type="button" data-preview-card onClick={() => setFlipped(!flipped)} aria-label={flipped ? "Show the front" : "Show the back"}
             className={"w-full min-h-[140px] p-4 rounded-xl border-2 text-center text-[15px] " + (flipped ? "border-emerald-300 bg-emerald-50" : "border-indigo-300 bg-white font-semibold")}>
-            {flipped ? back : front}
+            <MathText text={flipped ? back : front} />
           </button>
           <div className="flex items-center justify-between text-[12px]">
             <button type="button" data-preview-prev onClick={() => go(-1)} className="px-2 py-1 rounded border border-slate-300">← Previous</button>
@@ -1938,17 +1996,22 @@
         const a = ans[i];
         if (p.answerType === "numeric") { const x = parseFloat(a); return Number.isFinite(x) && Math.abs(x - Number(p.answer)) <= (Number(p.tolerance) || 0) + 1e-9; }
         if (p.answerType === "multiple_choice") return a === (p.correct || 0);
-        if (p.answerType === "short_answer") return (p.accepted || []).some((x) => String(x).trim().toLowerCase() === String(a || "").trim().toLowerCase());
+        if (p.answerType === "short_answer") {
+          // x², x^2 and x2 count as the same typed answer.
+          const norm = (x) => String(x).trim().toLowerCase().replace(/\s+/g, "");
+          const typed = window.CourseExtras.answerVariants(a || "").map(norm);
+          return (p.accepted || []).some((x) => window.CourseExtras.answerVariants(x).map(norm).some((v) => typed.includes(v)));
+        }
         return null;
       };
       return (
         <ol className="space-y-3" data-preview-practice>
           {problems.map((p, i) => (
             <li key={i} className="border border-slate-200 rounded-lg p-3 text-[13px]">
-              <p className="font-semibold">{i + 1}. {p.problem}</p>
+              <p className="font-semibold">{i + 1}. <MathText text={p.problem} /></p>
               {p.answerType === "multiple_choice" ? (
                 <div className="space-y-1 mt-1">{(p.choices || []).map((c, k) => (
-                  <label key={k} className="flex gap-2"><input type="radio" name={"pp-" + i} checked={ans[i] === k} disabled={checked[i]} onChange={() => setAns({ ...ans, [i]: k })} />{c}</label>))}</div>
+                  <label key={k} className="flex gap-2"><input type="radio" name={"pp-" + i} checked={ans[i] === k} disabled={checked[i]} onChange={() => setAns({ ...ans, [i]: k })} /><MathText text={c} /></label>))}</div>
               ) : p.answerType ? (
                 <input aria-label={"Answer to problem " + (i + 1)} value={ans[i] || ""} disabled={checked[i]} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} className="mt-1 px-2 py-1 border border-slate-300 rounded w-48" />
               ) : null}
@@ -1957,7 +2020,7 @@
                 : <div className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
                     {verdict(p, i) === true && <strong className="text-emerald-700">Correct. </strong>}
                     {verdict(p, i) === false && <strong className="text-rose-700">Not quite. </strong>}
-                    <strong>Solution:</strong> {p.solution}
+                    <strong>Solution:</strong> <MathText text={p.solution} />
                   </div>}
             </li>
           ))}
@@ -2028,12 +2091,12 @@
                       </>
                     ) : (
                       <>
-                        <p className="text-[13px] font-semibold text-slate-900">{q.question}{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
+                        <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
                         {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
                         {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
                           <>
-                            <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => <li key={k} className={(q.correctIndex || 0) === k ? "text-emerald-800 font-semibold" : "text-slate-700"}>{o}{(q.correctIndex || 0) === k ? " ✓" : ""}</li>)}</ol>
-                            {q.rationale && <p className="text-slate-600"><strong>Why:</strong> {q.rationale}</p>}
+                            <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => <li key={k} className={(q.correctIndex || 0) === k ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{(q.correctIndex || 0) === k ? " ✓" : ""}</li>)}</ol>
+                            {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
                           </>
                         )}
                         <div className="flex gap-2">
@@ -2088,8 +2151,8 @@
                 <ol className="space-y-1 list-decimal pl-5">
                   {g.items.map((q, i) => (
                     <li key={i} className="pl-1" data-bank-q>
-                      <span>{q.question}</span>
-                      <span className="block text-[11px] text-emerald-800">{answer(q)}</span>
+                      <MathText text={q.question} />
+                      <MathText as="span" className="block text-[11px] text-emerald-800" text={answer(q)} />
                       <span className="flex gap-3 text-[11px]">
                         <button type="button" data-bank-add onClick={() => onAddToQuiz(q)} className="font-semibold text-indigo-700 hover:underline">Move to the quiz</button>
                         <button type="button" data-bank-remove onClick={() => onChange(bank.filter((x) => x !== q))} className="font-semibold text-rose-700 hover:underline">Remove</button>
@@ -2201,7 +2264,21 @@
       );
     }
 
-    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry }) {
+    // Where slides and lecture notes are chosen: the lecture they're written for. Blank uses the course setting.
+    function LectureLengthField({ mod, courseMinutes, isAsync, onChange }) {
+      return (
+        <label className="flex items-center gap-1.5 text-[11px] text-slate-600" data-lecture-for={mod.moduleNumber}
+          title={"Slides and lecture notes are sized to fit. Leave blank to use the course setting (" + courseMinutes + " min)."}>
+          Slides and notes for a
+          <input type="number" min="5" max="600" step="5" data-module-lecture={mod.moduleNumber} aria-label={"Lecture length for Module " + mod.moduleNumber + ", in minutes"}
+            value={mod.lectureMinutes ?? ""} placeholder={String(courseMinutes)} onChange={(e) => onChange(e.target.value)}
+            className="w-14 px-1.5 py-0.5 border border-slate-300 rounded" />
+          min {isAsync ? "lecture video" : "lecture"}
+        </label>
+      );
+    }
+
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry, lectureField }) {
       const CE = window.CourseExtras;
       const busy = ((job && job.items) || []).filter((it) => it.status === "running" || it.status === "pending").map((it) => it.kind);
       const [confirmRemove, setConfirmRemove] = useState(null); // material id waiting for "Delete?" to be answered
@@ -2222,7 +2299,7 @@
         } else if (m.cards) {
           downloadFile(name + ".csv", CE.flashcardsCsv(m.cards), "text/csv;charset=utf-8");
         } else {
-          const body = m.problems ? "<h1>" + CE.esc(m.title) + "</h1>" + CE.practiceHtml(m.problems, m.type === "answer_key") : m.html;
+          const body = m.problems ? "<h1>" + CE.esc(m.title) + "</h1>" + CE.practiceHtml(m.problems, m.type === "answer_key") : CE.readableHtml(m.html);
           downloadFile(name + ".html", CE.pageHtml(m.title, body), "text/html;charset=utf-8");
         }
       };
@@ -2234,7 +2311,7 @@
         <Fold
           testId={"materials-" + mod.moduleNumber}
           forceOpen={Boolean(notice)}
-          summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">Course materials</span>
+          summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">Supporting materials</span>
             {materials.length ? <span className="text-slate-700">{materials.length}: {kinds.join(", ")}</span> : <span className="text-slate-500">None yet</span>}</span>}
         >
           <p className="text-[11px] text-slate-500">Slides, notes, study guides, flashcards and links for this module.</p>
@@ -2293,7 +2370,7 @@
                   {pr.answerType === "multiple_choice" && Array.isArray(pr.choices) && <ol type="A" className="list-[upper-alpha] pl-5">{pr.choices.map((c, k) => <li key={k}>{c}</li>)}</ol>}
                   {viewing.type === "answer_key" && <div className="text-slate-600">{pr.answerType && <div><strong>Answer:</strong> {pr.answerType === "numeric" ? pr.answer + (pr.tolerance ? " (±" + pr.tolerance + ")" : "") : pr.answerType === "multiple_choice" ? (pr.choices || [])[pr.correct || 0] : (pr.accepted || []).join(" / ")}</div>}<strong>Solution:</strong> {pr.solution}</div>}</li>)}</ol>
               ) : (
-                <div className="prose-sm" dangerouslySetInnerHTML={{ __html: viewing.html || "" }} />
+                <RichHtml html={viewing.html} />
               )}
             </div>
           )}
@@ -2321,6 +2398,7 @@
                   🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
                 </button>
               )}
+              {lectureField}
               {onOpenPlan && <button type="button" onClick={onOpenPlan} data-choose-materials className="font-semibold text-indigo-700 hover:underline" title="Pick materials to build together with this module's assessments">Build several with the assessments…</button>}
             </div>
             {notice && <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" role="status" data-material-notice>{notice}</p>}
@@ -2673,8 +2751,9 @@
         const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
         const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" } }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))];
         const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
-        const practice = [
-          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } })),
+        const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }));
+        // The check-in is the module's last item: a final self-check once everything else is done.
+        const last = [
           ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
@@ -2686,7 +2765,7 @@
           if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
         if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
-        return { learn, practice, graded: gradedItems };
+        return { learn, practice, graded: gradedItems, last };
       };
 
       // "+ New course": one place to start a course, whichever way faculty have the information.
@@ -2986,10 +3065,11 @@
         return weeks && modules.length ? weeks / modules.length : 1;
       };
       const moduleTimeBudget = () => creditHours() * (isAsyncCourse() ? 180 : 120) * weeksPerModule();
-      // Lecture length: the course default (50 min per credit hour per week, unless set), or the module's own.
+      // Lecture length: the course's average lecture (or lecture video), 50 min unless set; a module can set its own
+      // where its slides or notes are chosen. Slides and notes are written for one lecture of this length.
       const courseLectureMinutes = () => {
         const set = parseFloat(studio.generatedModulePlan?.lectureMinutes);
-        return set > 0 ? set : Math.round(creditHours() * 50 * weeksPerModule());
+        return set > 0 ? set : 50;
       };
       const lectureMinutesFor = (mod) => {
         const own = parseFloat(mod && mod.lectureMinutes);
@@ -3028,7 +3108,7 @@
       const handleGenerateModuleAssessment = async (mod, planArg = null, opts = {}) => {
         if (!mod) return null;
         const batch = opts.batch || null;
-        if (!batch && busyElsewhere()) return null;
+        if (!batch && await busyElsewhere("Build Module " + mod.moduleNumber, () => handleGenerateModuleAssessment(mod, planArg, opts))) return null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
         // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
@@ -3474,14 +3554,14 @@
             setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
           }
 
-          // Course materials are built afterwards, in the background (runMaterialJob), so the
+          // Supporting materials are built afterwards, in the background (runMaterialJob), so the
           // assessments can be used right away and a slow material can't hold them up.
           const materialKinds = retryParts ? [] : wantMaterials;
           updateModuleFn(mod.moduleNumber, { assessmentPlan: plan });
           // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
           if (!retryParts && !baseActivity(mod) && (plan.activity === true || plan.activity == null)) {
             if (batch) batch.report("Writing the in-class activity");
-            await suggestActivity(mod, { capMs: PART_CAP_MS });
+            await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true });
           }
           if (batch) return { built, aiMissed, materialKinds, sections };
           const CEx = window.CourseExtras;
@@ -3505,13 +3585,13 @@
             await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
             return { built, aiMissed, materialKinds };
           }
-          // The same window carries on with the course materials, then stays open with one summary.
+          // The same window carries on with the supporting materials, then stays open with one summary.
           setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
             tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)),
-            step: "Assessments done; now building course materials. The module's Course materials panel shows the same progress." } : p));
+            step: "Assessments done; now building supporting materials. The module's Supporting materials panel shows the same progress." } : p));
           const mr = await runMaterialJob(mod, materialKinds, sections, { quiet: true });
           const matIssues = mr ? [...mr.partly.map((x) => x.label + " " + x.why), ...mr.notBuilt.map((x) => x.label + " not built")] : [];
-          const message = assessLine + (mr ? " Course materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
+          const message = assessLine + (mr ? " Supporting materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
           const retryParts2 = aiMissed.map((m) => m.part).filter(Boolean);
           const matRedo = mr ? mr.redo : [];
           const retryCount = aiMissed.length || matRedo.length ? 1 : 0;
@@ -4554,6 +4634,7 @@
           basis: m.title + " (your estimate)"
         }));
       const handleAiDraftProject = async (p) => {
+        if (await busyElsewhere("Drafting the project", () => handleAiDraftProject(p))) return null;
         const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
         const prompt =
           "Draft a multi-week college course project.\nCourse: " + studio.courseCode + " - " + studio.courseTitle + "\n" +
@@ -4587,7 +4668,7 @@
         }
       };
 
-      // ---- Course materials (per module) ----
+      // ---- Supporting materials (per module) ----
       const [generatingMaterial, setGeneratingMaterial] = useState(null); // "modNum:kind"
       const [progressTick, setProgressTick] = useState(0);
       useEffect(() => {
@@ -4743,7 +4824,7 @@
               const res = prompt ? await call(prompt) : null;
               const d = res?.data;
               if ((kind === "notes" || kind === "study_guide") && d?.html) {
-                return { items: [{ ...base, aiWritten: true, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.cleanHtml(d.html) + credit }] };
+                return { items: [{ ...base, aiWritten: true, title: (kind === "notes" ? "Lecture notes" : "Study guide") + ": Module " + mod.moduleNumber, html: CE.readableHtml(CE.cleanHtml(d.html)) + credit }] };
               }
             }
             aiFailed = "the AI's reply couldn't be used";
@@ -4774,11 +4855,13 @@
         return [...(existing || []).filter((m) => !(m.source === "generated" && kinds.has(m.type))), ...newItems];
       };
 
-      // ---- Course materials, built in the background, one at a time per module ----
+      // ---- Supporting materials, built in the background, one at a time per module ----
       // The module's assessments are usable right away; each material appears as soon as it's ready,
       // and one slow or failed material never holds up the quiz or the other materials.
       // materialJobs[modNum] = { items: [{ kind, label, status, since, step, retry, note, aiFailed }] }
       const [materialJobs, setMaterialJobs] = useState({});
+      const materialJobsRef = useRef({});
+      materialJobsRef.current = materialJobs;
       const materialJobCtl = useRef({}); // modNum -> AbortController of its running job
       const MATERIAL_TIMEOUT_MS = 90000; // a material request with no reply in 90 s is sent once more, then shown as not built
       const setJobItem = (n, kind, patch) => setMaterialJobs((p) => {
@@ -4949,14 +5032,60 @@
       const [progressMinimized, setProgressMinimized] = useState(false);
       const aiProgressRef = useRef(null);
       aiProgressRef.current = aiProgress;
-      // One job at a time in the progress window: a second one waits for the first to be closed.
-      const busyElsewhere = () => {
-        if (!aiProgressRef.current) return false;
-        setProgressMinimized(false);
-        studio.setStatusBanner("Another job is still in the progress window. Close it (or wait for it to finish), then try again.");
+      // Starting AI work while another job is still running (often minimized to the corner chip) asks first.
+      // Window jobs (building modules, coverage checks…) run one at a time: the new one can wait its turn and
+      // start once the running one's window is closed. Smaller AI requests (an activity, a dataset, one
+      // material) can run alongside, but share the key's rate limit, so they ask "Start anyway?".
+      const [busyAsk, setBusyAsk] = useState(null); // { what, running, kind: "window"|"done"|"side", canQueue }
+      const busyAskRef = useRef(null);
+      const askBusy = (ask) => new Promise((resolve) => { busyAskRef.current = resolve; setBusyAsk(ask); });
+      const answerBusy = (v) => { const r = busyAskRef.current; busyAskRef.current = null; setBusyAsk(null); if (r) r(v); };
+      const queuedJobRef = useRef(null); // { what, start }
+      const [queuedJob, setQueuedJob] = useState(null); // its label, shown in the window
+      const dropQueuedJob = () => { queuedJobRef.current = null; setQueuedJob(null); };
+      const runningMaterialWork = () => {
+        const e = Object.entries(materialJobsRef.current || {}).find(([, j]) => ((j && j.items) || []).some((it) => it.status === "running" || it.status === "pending"));
+        return e ? "Supporting materials for Module " + e[0] : "";
+      };
+      // what: the new job, in a few words ("Build Module 4"). again: starts it (to run it later).
+      // Resolves true when the new job shouldn't start now.
+      const busyElsewhere = async (what = "this", again = null) => {
+        const p = aiProgressRef.current;
+        if (!p) return false;
+        if (p.done) {
+          const v = await askBusy({ what, running: p.title || "the last job", kind: "done" });
+          if (v !== "start") return true;
+          if (batchEndRef.current) answerBatchEnd("close"); else { setAiProgress(null); aiProgressRef.current = null; }
+          for (let i = 0; i < 40 && aiProgressRef.current; i++) await new Promise((r) => setTimeout(r, 50));
+          await new Promise((r) => setTimeout(r, 80)); // the cancel state resets once the window is gone
+          return Boolean(aiProgressRef.current);
+        }
+        const v = await askBusy({ what, running: p.title || "Another AI job", kind: "window", canQueue: Boolean(again) });
+        if (v === "queue") { queuedJobRef.current = { what, start: again }; setQueuedJob(what); }
+        if (v === "show") setProgressMinimized(false);
         return true;
       };
+      // For smaller AI requests: true to go ahead.
+      const okToStartAi = async (what) => {
+        const p = aiProgressRef.current;
+        const running = p && !p.done ? (p.title || "An AI job") : runningMaterialWork();
+        if (!running) return true;
+        return (await askBusy({ what, running, kind: "side" })) === "start";
+      };
       useEffect(() => { if (!aiProgress) setProgressMinimized(false); }, [Boolean(aiProgress)]);
+      // A job that was waiting its turn starts once the window is closed (and stays closed: a "Try again"
+      // started from the summary goes first).
+      useEffect(() => {
+        if (aiProgress || !queuedJobRef.current) return;
+        const t = setTimeout(() => {
+          const q = queuedJobRef.current;
+          if (!q || aiProgressRef.current) return;
+          dropQueuedJob();
+          q.start();
+        }, 300);
+        return () => clearTimeout(t);
+      }, [Boolean(aiProgress)]);
+      useEffect(() => { dropQueuedJob(); }, [activeProjectId]);
       const PART_CAP_MS = window.__partCapMsForTests || 240000; // one part of a module's assessments: 4 minutes, then it comes from the book
       const cancelAi = () => {
         if (aiChoiceRef.current) answerAiChoice("cancel");
@@ -5064,14 +5193,16 @@
 
       const aiWait = (title, step, from, to, expectSec) =>
         setAiProgress({ title, step, percent: from, wait: { since: Date.now(), from, to, expect: expectSec, who: studio.aiProviderLabel || "the AI" } });
-      // One material from the module's Course materials panel: built in the background like the rest.
-      const handleGenerateMaterial = (mod, kind) => {
+      // One material from the module's Supporting materials panel: built in the background like the rest.
+      const handleGenerateMaterial = async (mod, kind) => {
+        if (!(await okToStartAi(window.CourseExtras.typeInfo(kind).label + " for Module " + mod.moduleNumber))) return;
         setMaterialNotice(null);
         runMaterialJob(mod, [kind]);
       };
 
       // --- Concept Map Handlers ---
       const handleExpandSubconcepts = async (singleNode = null) => {
+        if (await busyElsewhere("Breaking down an outcome", () => handleExpandSubconcepts(singleNode))) return;
         setIsExpandingSubconcepts(true);
         const target = singleNode || selectedNode || studio.graph.nodes.find((n) => n.origin !== "subconcept") || studio.graph.nodes[0];
         setAiProgress({
@@ -5486,7 +5617,7 @@
       const batchEndRef = useRef(null);
       const answerBatchEnd = (v) => { const r = batchEndRef.current; batchEndRef.current = null; if (r) r(v); };
       const runModuleBatch = async (items, title, extraMaterials = []) => {
-        if (busyElsewhere()) return [];
+        if (await busyElsewhere(title, () => runModuleBatch(items, title, extraMaterials))) return [];
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
         const render = () => setAiProgress((p) => ({ title, tasks: tasks.map((t) => ({ ...t })), cancelling: p && p.cancelling,
           step: studio.apiKey ? "Two modules are built at a time; each usually takes a minute or two. This window stays open at the end with what happened to each module." : "Building from the book's section data.",
@@ -5520,7 +5651,7 @@
           const needAgain = results.filter((r) => !r.cancelled && (!r.ok || r.missedParts.length));
           const cancelled = results.filter((r) => r.cancelled).length;
           const fully = results.filter((r) => r.ok && !r.missedParts.length).length;
-          // Course materials follow in the same window, once every module's assessments are in.
+          // Supporting materials follow in the same window, once every module's assessments are in.
           const mats = cancelled ? [] : [
             ...results.filter((x) => x.ok && x.r && x.r.materialKinds && x.r.materialKinds.length).map((x) => ({ mod: x.mod, kinds: x.r.materialKinds, sections: x.r.sections })),
             ...extraMaterials
@@ -5528,7 +5659,7 @@
           let matResults = [];
           if (mats.length) {
             setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: mats.map((x) => x.mod.moduleNumber),
-              step: (items.length ? "Assessments done; now building course materials. " : "Building course materials. ") + "Each module's Course materials panel shows the same progress." } : p));
+              step: (items.length ? "Assessments done; now building supporting materials. " : "Building supporting materials. ") + "Each module's Supporting materials panel shows the same progress." } : p));
             matResults = (await Promise.all(mats.map((x) => runMaterialJob(x.mod, x.kinds, x.sections, { quiet: true })))).filter(Boolean);
           }
           const matRedo = matResults.filter((r) => r.redo.length);
@@ -5541,7 +5672,7 @@
             : cancelled ? "Cancelled. " + fully + " of " + items.length + " modules were built; the rest are unchanged."
             : needAgain.length ? fully + " of " + items.length + " modules' assessments fully built; " + needAgain.length + " need" + (needAgain.length === 1 ? "s" : "") + " another try (see the list)."
             : items.length === 1 ? "Module " + items[0].mod.moduleNumber + "'s assessments are built." : "All " + items.length + " modules' assessments are built.";
-          const matPart = !matResults.length ? "" : " Course materials: " + matMade + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + ".";
+          const matPart = !matResults.length ? "" : " Supporting materials: " + matMade + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + ".";
           const message = (assessPart + matPart).trim();
           const retryItems = needAgain.map((x) => ({ mod: x.mod, plan: x.plan, retryParts: x.ok ? x.missedParts : null }));
           const retryMats = matRedo.map((r) => ({ mod: r.mod, kinds: r.redo }));
@@ -5623,14 +5754,20 @@
         await attachSource(added);
       };
 
-      // With an AI key, the AI review of a newly added book runs on its own once the keyword check is done.
-      const [pendingReviewSource, setPendingReviewSource] = useState(null);
+      // Books added since the last AI coverage check. The check doesn't start on its own (adding several books
+      // would start several); once the keyword check is done, a note offers to check the new ones together.
+      const unreviewedRef = useRef([]);
+      const [unreviewedTick, setUnreviewedTick] = useState(0);
+      const setPendingReviewSource = (id) => { if (id && !unreviewedRef.current.includes(id)) unreviewedRef.current = [...unreviewedRef.current, id]; setUnreviewedTick((t) => t + 1); };
+      useEffect(() => { unreviewedRef.current = []; }, [activeProjectId]);
       useEffect(() => {
-        if (!pendingReviewSource || isAuditingOer || aiProgress || isAiReviewing) return;
-        const id = pendingReviewSource;
-        setPendingReviewSource(null);
-        if (studio.apiKey && safeOerSources.some((x) => x.id === id)) handleAiCoverageReview([id]);
-      }, [pendingReviewSource, isAuditingOer, Boolean(aiProgress), isAiReviewing]);
+        const ids = unreviewedRef.current.filter((id) => safeOerSources.some((x) => x.id === id));
+        if (!unreviewedTick || !ids.length || isAuditingOer || aiProgress || isAiReviewing || !studio.apiKey) return;
+        const names = ids.map((id) => safeOerSources.find((x) => x.id === id).title);
+        studio.setStatusBanner((ids.length === 1 ? "Added “" + names[0] + "”." : ids.length + " books added since the last AI coverage check.") +
+          " The keyword check is done; the AI coverage check (more accurate, uses your AI key) hasn't looked at " + (ids.length === 1 ? "it" : "them") + " yet.",
+          { label: ids.length === 1 ? "Check it with AI" : "Check these " + ids.length + " with AI", run: () => { unreviewedRef.current = []; handleAiCoverageReview(ids); } });
+      }, [unreviewedTick, isAuditingOer, Boolean(aiProgress), isAiReviewing]);
       // Adds a source to the course, checks coverage and updates module readings.
       const attachSource = async (added) => {
         const nextSources = [...safeOerSources, added];
@@ -5662,6 +5799,7 @@
         }
       };
       const runImport = async (label, work) => {
+        if (await busyElsewhere(label, () => runImport(label, work))) return;
         setAiProgress({ title: label, step: "Starting…", percent: 3 });
         try {
           const added = await work((step, percent) => setAiProgress({ title: label, step, percent }));
@@ -5699,6 +5837,7 @@
         }
       };
 
+      const [linkManual, setLinkManual] = useState({ title: "", license: "", topics: "" });
       const handleAddCheckedLink = () => {
         const info = linkCheck;
         if (!info) return;
@@ -5788,7 +5927,8 @@
       // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
       const handleAiCoverageReview = async (onlySourceIds = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
-        if (busyElsewhere()) return;
+        if (await busyElsewhere("The coverage check", () => handleAiCoverageReview(onlySourceIds))) return;
+        if (!onlySourceIds) unreviewedRef.current = [];
         const outs = studio.graph.nodes;
         const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
         if (!sources.length) return;
@@ -5997,14 +6137,14 @@
         const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
         const learn = ["<li>" + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>",
           ...(L.materials || []).filter((x) => x.cat === "learn").map(li)];
-        const practice = [...(L.materials || []).filter((x) => x.cat !== "learn").map(li),
-          ...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding before the graded work</li>"] : [])];
+        const practice = (L.materials || []).filter((x) => x.cat !== "learn").map(li);
         const graded = (L.graded || []).map((x) => "<li>" + a(x.link, x.title) + "</li>");
         const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
         lines.push("<h2>This module</h2>");
         lines.push("<h3>Learn</h3><ul>" + learn.join("") + "</ul>");
         if (practice.length) lines.push("<h3>Practice (optional, ungraded)</h3><ul>" + practice.join("") + "</ul>");
         if (graded.length) lines.push("<h3>Graded work</h3><ul>" + graded.join("") + "</ul>");
+        if (L.checkIn) lines.push("<h3>Before you move on</h3><ul><li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick, ungraded questions to check your understanding once you've finished everything else</li></ul>");
         if (!L.checkIn && mod.formativeCheck) lines.push("<h2>Check your understanding</h2><p>" + escapeXml(mod.formativeCheck) + "</p>");
         if (msThisWeek.length && !(L.graded || []).length) {
           lines.push("<h2>Project work this module</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
@@ -6151,6 +6291,7 @@
         const reading = (mod.oerReadings || [])[0] || "the module's reading";
         const modality = studio.courseModality || "In-Person";
         let text = "";
+        if (studio.apiKey && !callOpts.noAsk && !(await okToStartAi("An in-class activity for Module " + mod.moduleNumber))) return null;
         if (studio.apiKey) {
           setSuggestingActivity(mod.moduleNumber);
           try {
@@ -6173,6 +6314,7 @@
 
       // Writes the data an existing applied case needs (for cases built before datasets were included).
       const writeCaseDataset = async (mod, assess) => {
+        if (!(await okToStartAi("A dataset for Module " + mod.moduleNumber + "'s case"))) return null;
         const sc = assess.scenario || {};
         const sections = await moduleSections(mod);
         const prompt =
@@ -6529,15 +6671,13 @@
               { id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id },
               ...matItems.filter((it) => it.cat === "learn")
             ]);
-            // The check-in comes last in Practice: a final self-check after the readings and practice, before the graded work.
-            section("practice", "Practice (optional, ungraded)", [
-              ...matItems.filter((it) => it.cat === "practice"),
-              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : [])
-            ]);
+            section("practice", "Practice (optional, ungraded)", matItems.filter((it) => it.cat === "practice"));
             section("graded", "Graded work", [
               ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
               ...(modQuiz ? [{ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id }] : [])
             ]);
+            // The check-in is the module's last item for students: a final self-check once everything else is done.
+            section("last", "Before you move on", checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []);
             section("instructor", "Instructor only (hidden from students)", matItems.filter((it) => it.cat === "instructor"), { published: false });
             canvasModules.push(cm);
           }
@@ -7144,6 +7284,7 @@
                         {group("Learn", v.learn)}
                         {group("Practice (optional, ungraded)", v.practice)}
                         {group("Graded work", v.graded)}
+                        {group("Before you move on", v.last)}
                       </div>
                       {previewItem ? (() => {
                         const o = previewItem.open || {};
@@ -7185,7 +7326,7 @@
                                   {m.slides.map((sl, i) => <div key={i} dangerouslySetInnerHTML={{ __html: window.SlideDesign.previewHtml(sl, m.theme || studio.generatedModulePlan?.slideStyle, i, m.slides.length) }} />)}
                                 </div>
                               )
-                              : <div className="prose-sm" dangerouslySetInnerHTML={{ __html: m.html || "" }} />
+                              : <RichHtml html={m.html} />
                             )}
                           </div>
                         );
@@ -7506,6 +7647,26 @@
                 </div>
               );
             })()}
+            {busyAsk && (
+              <div className="fixed inset-0 z-[80] bg-slate-900/55 flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) answerBusy("no"); }}>
+                <div role="alertdialog" onKeyDown={(e) => { if (e.key === "Escape") answerBusy("no"); }} aria-modal="true" aria-labelledby="busy-title" aria-describedby="busy-detail" className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3 text-sm" data-busy-ask={busyAsk.kind}>
+                  <h3 id="busy-title" className="font-bold text-slate-900">{busyAsk.kind === "done" ? "The last job\u2019s window is still open" : "Another AI job is still running"}</h3>
+                  <p id="busy-detail" className="text-slate-700 text-[13px]">
+                    {busyAsk.kind === "done"
+                      ? <>The summary for <strong>{busyAsk.running}</strong> is still open{progressMinimized ? " (the green chip in the corner)" : ""}. Close it and start <strong>{busyAsk.what}</strong>?</>
+                      : busyAsk.kind === "window"
+                        ? <><strong>{busyAsk.running}</strong> is still running{progressMinimized ? " (it\u2019s the chip in the corner)" : ""}. AI jobs like this run one at a time, so <strong>{busyAsk.what}</strong> can\u2019t start yet.{busyAsk.canQueue ? " It can start on its own as soon as this one is done." : ""}</>
+                        : <><strong>{busyAsk.running}</strong> is still running. <strong>{busyAsk.what}</strong> can start now, but both will share your AI key{window.AiProviders && window.AiProviders.isFreeTier && window.AiProviders.isFreeTier() ? ", whose free tier allows only about 10 requests a minute," : ""} so each will take longer.</>}
+                  </p>
+                  <div className="flex flex-wrap gap-2 justify-end">
+                    {busyAsk.kind === "window" && busyAsk.canQueue && <button type="button" data-busy-queue autoFocus onClick={() => answerBusy("queue")} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start it when this one finishes</button>}
+                    {busyAsk.kind === "window" && <button type="button" data-busy-show onClick={() => answerBusy("show")} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Show the running job</button>}
+                    {busyAsk.kind !== "window" && <button type="button" data-busy-start autoFocus onClick={() => answerBusy("start")} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">{busyAsk.kind === "done" ? "Close it and start" : "Start anyway"}</button>}
+                    <button type="button" data-busy-no onClick={() => answerBusy("no")} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">{busyAsk.kind === "window" ? "Never mind" : "Not now"}</button>
+                  </div>
+                </div>
+              </div>
+            )}
             {aiProgress && (() => {
               const w = aiProgress.wait;
               const now = Date.now();
@@ -7521,6 +7682,7 @@
                     title="Show the progress window" data-progress-tick={progressTick}>
                     {aiProgress.done ? <span aria-hidden="true">✓</span> : <span className="w-3 h-3 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />}
                     {aiProgress.done ? "Done: see what happened" : (aiProgress.phase === "materials" ? "Building materials" : aiProgress.title) + " · " + Math.round(percent) + "%"}
+                    {queuedJob && <span className={"font-normal " + (aiProgress.done ? "text-emerald-50" : "text-slate-500")} data-queued-chip>· next: {queuedJob}</span>}
                   </button>
                 );
               }
@@ -7594,7 +7756,7 @@
                     )}
                     {aiProgress.phase === "materials" && (aiProgress.materialMods || []).length > 0 && (
                       <div className="border-t border-slate-100 pt-2 space-y-1.5 text-xs" data-progress-materials aria-live="polite">
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Course materials</div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Supporting materials</div>
                         {(aiProgress.materialMods || []).map((n) => {
                           const items = (materialJobs[n] || {}).items || [];
                           return (
@@ -7627,6 +7789,12 @@
                           <button type="button" data-ai-choice-skip onClick={() => answerAiChoice("skip")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Continue without AI</button>
                         </div>
                       </div>
+                    )}
+                    {queuedJob && (
+                      <p className="text-[11px] px-2 py-1.5 rounded bg-indigo-50 text-indigo-900" data-queued-job>
+                        <strong>Next:</strong> {queuedJob} starts when {aiProgress.done ? "you close this window" : "this job is done and its window is closed"}.{" "}
+                        <button type="button" data-queued-drop onClick={dropQueuedJob} className="underline font-semibold">Don&rsquo;t start it</button>
+                      </p>
                     )}
                     {aiProgress.done && aiProgress.batchEnd && (
                       <div className="flex items-center justify-end gap-2 flex-wrap pt-1 border-t border-slate-100" data-batch-end>
@@ -7977,13 +8145,13 @@
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="lecture-minutes">Lecture per module</label>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="lecture-minutes">{isAsyncCourse() ? "Average lecture video" : "Average lecture"}</label>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                           <input id="lecture-minutes" data-lecture-minutes type="number" min="5" max="600" step="5"
                             value={studio.generatedModulePlan?.lectureMinutes ?? ""}
                             placeholder={String(courseLectureMinutes())}
                             onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), lectureMinutes: e.target.value })}
-                            title="How long the lecture is in each module. Sizes the slides and lecture notes; counted as student time only in online asynchronous courses."
+                            title={isAsyncCourse() ? "How long your average lecture video is. Slides and lecture notes are sized to fit, and the video counts as student time. A module can use a different length where its slides or notes are chosen." : "How long your average lecture is. Slides and lecture notes are sized to fit. A module can use a different length where its slides or notes are chosen."}
                             className="w-20 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
                           min
                         </div>
@@ -8093,7 +8261,7 @@
                       { done: !isPlaceholderCourse(), text: "Start the course (outcomes and modules drafted)", go: () => setNewCourseChooser({ replaceSample: true }), goText: "Import a syllabus" },
                       { done: hasBook, text: "Add a textbook or other open resource", go: () => setActiveTab("oer"), goText: "OER Library" },
                       { done: hasBook && allReadings, text: "Every module has a reading (open them to check)", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
-                      { done: allBuilt, text: "Build assessments (and any course materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
+                      { done: allBuilt, text: "Build assessments (and any supporting materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
                       { done: exported, text: "Export to Canvas (or another LMS)", go: () => setActiveTab("export"), goText: "Export" },
                       { done: Boolean(lastBackupAt), text: "Download a backup: your work is saved only in this browser, so clearing its data or using another computer loses it", go: handleDownloadCourseJsonBackup, goText: "⬇ Back up", key: "backup" }
                     ];
@@ -8141,7 +8309,7 @@
                           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Course progress</div>
                           {stat("modules with readings", withReading, n, "readings")}
                           {stat("with assessments", built, needs.length, "assessments")}
-                          {stat(mats === 1 ? "course material" : "course materials", mats, null, "materials")}
+                          {stat(mats === 1 ? "supporting material" : "supporting materials", mats, null, "materials")}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {firstUnbuilt && (
@@ -8493,14 +8661,6 @@
                                     <label className="block text-[10px] font-bold uppercase text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
                                       In-class activity ({studio.courseModality || "In-Person"})
                                     </label>
-                                    <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-600" title="This module's lecture length; sizes its slides and notes. Leave blank to use the course setting.">
-                                      Lecture
-                                      <input type="number" min="5" max="600" step="5" data-module-lecture={mod.moduleNumber}
-                                        value={mod.lectureMinutes ?? ""} placeholder={String(courseLectureMinutes())}
-                                        onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: e.target.value })}
-                                        className="w-16 px-1.5 py-0.5 border border-slate-300 rounded" />
-                                      min
-                                    </label>
                                     <button type="button" data-suggest-activity={mod.moduleNumber} disabled={suggestingActivity === mod.moduleNumber} onClick={() => suggestActivity(mod)} className="text-[11px] font-semibold text-indigo-700 hover:underline disabled:opacity-50">
                                       {suggestingActivity === mod.moduleNumber ? "Suggesting…" : baseActivity(mod) ? "Suggest another" : "Suggest one"}
                                     </button>
@@ -8538,6 +8698,7 @@
                                 materials={mod.materials || []}
                                 onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
                                 onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
                                 job={materialJobs[mod.moduleNumber] || null}
                                 onStopJob={() => stopMaterialJob(mod.moduleNumber)}
                                 onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}
@@ -8760,7 +8921,7 @@
                                     </div>
                                     <div data-plan-materials={mod.moduleNumber}>
                                       <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-                                        <div className="text-[10px] font-bold uppercase text-slate-500">Course materials to build with these assessments</div>
+                                        <div className="text-[10px] font-bold uppercase text-slate-500">Supporting materials to build with these assessments</div>
                                         <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
                                           🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
                                         </button>
@@ -8774,6 +8935,9 @@
                                           </label>
                                         ))}
                                       </div>
+                                      {(modPlan.materials.slides || modPlan.materials.notes) && (
+                                        <div className="mt-1.5"><LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} /></div>
+                                      )}
                                       <label className="flex items-center gap-1.5 text-[12px] mt-1.5 text-slate-800" data-plan-activity={mod.moduleNumber}>
                                         <input type="checkbox" disabled={Boolean(baseActivity(mod))}
                                           checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
@@ -8792,6 +8956,21 @@
                                         className="w-full p-2 border border-slate-300 rounded-md"
                                       />
                                     </div>
+                                    {(() => {
+                                      // Student time with these choices (before building), beside the choices that change it.
+                                      const est = estimateModuleTime({ plan: modPlan, assess: null, readingWords: readingWordsForModule(mod), mode: "build", extraItems: extraTimeItems(mod) });
+                                      const over = overBudget(est.totalMinutes);
+                                      return (
+                                        <div data-plan-time={mod.moduleNumber} role="status" aria-live="polite"
+                                          className={"rounded-md border px-3 py-2 text-[11px] " + (over ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-slate-50 border-slate-200 text-slate-700")}>
+                                          <div className="font-semibold">
+                                            {over ? "⚠" : "⏱"} With these choices: about {formatHours(est.totalMinutes)}{est.hasUnknown ? "+" : ""} {timeWord()} for this module
+                                            <span className="font-normal"> · a {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}{over ? ", so consider fewer or shorter pieces" : ""}</span>
+                                          </div>
+                                          <div className="mt-0.5 text-slate-600">{est.items.filter((i) => i.minutes > 0 || i.unknown).map((i) => i.label + " " + (i.unknown ? "?" : formatHours(i.minutes))).join(" · ")}</div>
+                                        </div>
+                                      );
+                                    })()}
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
 <details className="relative" data-apply-all-menu>
                                         <summary className="cursor-pointer list-none px-3 py-1.5 rounded-lg border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50">Apply to all modules</summary>
@@ -8923,7 +9102,7 @@
                                         {(activeAssessData.checkIn || []).length > 0 ? (
                                           <details className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
                                             <summary className="cursor-pointer font-bold text-emerald-900">Check-in: {activeAssessData.checkIn.length} ungraded questions (Canvas: Module {mod.moduleNumber} Check-in)</summary>
-                                            <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}>{q.question} <span className="text-emerald-800">({(q.options || [])[q.correctIndex || 0]})</span></li>)}</ol>
+                                            <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}><MathText text={q.question} /> <span className="text-emerald-800">(<MathText text={(q.options || [])[q.correctIndex || 0]} />)</span></li>)}</ol>
                                           </details>
                                         ) : (
                                           <p className="text-[11px] text-slate-500">{activeAssessData.include && activeAssessData.include.checkin === false ? "No check-in: it's turned off in this module's choices." : "No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile."}</p>
@@ -9602,6 +9781,23 @@
                           {!["openstax", "pressbooks"].includes(linkCheck.kind) && (
                             <>
                               <strong>The app can&rsquo;t read this link.</strong> {linkCheck.message}
+                              {linkCheck.kind !== "invalid" && /^https?:\/\//i.test(addLink.trim()) && (
+                                // Any open resource can still be added as a link: it can be assigned to modules and goes into the
+                                // reader and exports as a link. The coverage check works only from the topics typed here.
+                                <div className="mt-2 pt-2 border-t border-amber-200 space-y-1.5" data-add-as-link>
+                                  <div className="font-semibold">Add it as a link anyway</div>
+                                  <p>You can assign it to modules and it exports as a link. The app can&rsquo;t check its coverage from its text, so list the topics it covers if you want the keyword check to consider it.</p>
+                                  <input value={linkManual.title} onChange={(e) => setLinkManual({ ...linkManual, title: e.target.value })} aria-label="Title of the resource" placeholder="Title *" className="w-full px-2 py-1 border border-slate-300 rounded bg-white" />
+                                  <select value={linkManual.license} onChange={(e) => setLinkManual({ ...linkManual, license: e.target.value })} aria-label="License of the resource" className="w-full px-2 py-1 border border-slate-300 rounded bg-white">
+                                    <option value="">License shown on the resource…</option>
+                                    {OER_LICENSE_OPTIONS.map((lic) => <option key={lic} value={lic}>{lic}</option>)}
+                                  </select>
+                                  <input value={linkManual.topics} onChange={(e) => setLinkManual({ ...linkManual, topics: e.target.value })} aria-label="Topics it covers, separated by semicolons" placeholder="Topics it covers (optional; separate with ;)" className="w-full px-2 py-1 border border-slate-300 rounded bg-white" />
+                                  <button type="button" data-add-link-anyway disabled={!linkManual.title.trim()}
+                                    onClick={async () => { await handleAddOerSource({ title: linkManual.title, author: "", url: addLink.trim(), license: linkManual.license, chapters: linkManual.topics }); setLinkManual({ title: "", license: "", topics: "" }); setAddLink(""); setLinkCheck(null); }}
+                                    className="w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-40">Add as a link</button>
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
