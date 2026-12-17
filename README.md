@@ -109,6 +109,7 @@ Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, curren
 ### Readings and the OER Library
 
 - A module's **Add reading** list for an OpenStax book offers every section of the book (not only those the coverage check matched) and each whole chapter ("Chapter 24 Metabolism and Nutrition (all 7 sections)"). Typing "Chapter 24" (or "ch 24") and **Add the chapter's 7 sections** adds each section as its own reading, in order.
+- A Pressbooks book's **Add reading** list also offers each whole part ("Whole part: Chapter 3. Water and Electrolytes (all 6 chapters)"), which adds each of the part's chapters as its own reading, with its text. Books added before this need to be added again for their parts to be known.
 - Pressbooks books that repeat a chapter title (an "Introduction" in every part) get the part's name in front of the repeated ones ("Water and Electrolytes: Introduction"), so each can be picked. Books added before this keep their old titles until they're added again.
 - A link the app can't read (OER Commons, a course site) can still be added: **Add it as a link anyway** takes a title, the license and, optionally, the topics it covers. It can be assigned to modules and exports as a link; the keyword check works only from the topics typed.
 - Adding a book no longer starts the AI coverage check. Once the keyword check is done, a note offers **Check it with AI** (or **Check these N with AI** after adding several).

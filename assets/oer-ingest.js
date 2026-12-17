@@ -173,6 +173,7 @@
           return (titleCount.get(titleOf(t, null).toLowerCase()) || 0) > 1 && t.partTitle ? t.partTitle + ": " + own : own;
         })(),
         link: c.link || t.link || "",
+        part: t.partTitle || "", // the Pressbooks part it belongs to, so a whole part can be assigned
         // Pressbooks chapters can carry their own license (pb_section_license).
         license: (window.OerRemixCore && OerRemixCore.licenseFromPressbooksSlug(c.meta && c.meta.pb_section_license)) || "",
         html,
@@ -287,7 +288,7 @@
       url: url || "",
       license: parsed.license || "",
       chapters: parsed.chapters.map((c) => c.title).join("; "),
-      contentChapters: parsed.chapters.map((c) => ({ id: c.id, title: c.title, ...(c.link ? { link: c.link } : {}), ...(c.license ? { license: c.license } : {}) })),
+      contentChapters: parsed.chapters.map((c) => ({ id: c.id, title: c.title, ...(c.link ? { link: c.link } : {}), ...(c.license ? { license: c.license } : {}), ...(c.part ? { part: c.part } : {}) })),
       contentId: id,
       importedFrom: parsed.format === "Pressbooks" ? "Pressbooks: " + url : parsed.format + " file: " + fileName,
       textSource: parsed.format === "Pressbooks" ? "pressbooks" : parsed.format === "PDF" && !parsed.hasOutline ? "pdf-pages" : "file"
