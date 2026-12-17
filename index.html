@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-14"></script>
-  <script src="assets/ai-providers.js?v=2027-01-14"></script>
-  <script src="assets/studio-store.js?v=2027-01-14"></script>
-  <script src="assets/studio-shell.js?v=2027-01-14"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-14"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-14"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-14"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-14"></script>
-  <script src="assets/openstax-content.js?v=2027-01-14"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-14"></script>
-  <script src="assets/slide-design.js?v=2027-01-14"></script>
-  <script src="assets/course-extras.js?v=2027-01-14"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-14"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-15"></script>
+  <script src="assets/ai-providers.js?v=2027-01-15"></script>
+  <script src="assets/studio-store.js?v=2027-01-15"></script>
+  <script src="assets/studio-shell.js?v=2027-01-15"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-15"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-15"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-15"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-15"></script>
+  <script src="assets/openstax-content.js?v=2027-01-15"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-15"></script>
+  <script src="assets/slide-design.js?v=2027-01-15"></script>
+  <script src="assets/course-extras.js?v=2027-01-15"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-15"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -463,7 +463,27 @@
       const out = { context: String(sc.context || ""), studentPrompt: String(sc.studentPrompt || ""), deliverable: String(sc.deliverable || "") };
       const ds = normalizeDataset(sc.dataset);
       if (ds) out.dataset = ds;
+      if (Array.isArray(sc.rubric)) out.rubric = sc.rubric;
       return out.studentPrompt || out.context ? out : null;
+    }
+    // A lab or skills activity: purpose, equipment, safety, steps and a check-off list (lists of short strings).
+    function normalizeSkills(sk) {
+      if (!sk || typeof sk !== "object") return null;
+      const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/\n+/)).map((x) => String(x || "").replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean).slice(0, 20);
+      const out = { title: String(sk.title || "Lab / skills activity").trim(), purpose: String(sk.purpose || "").trim(), equipment: list(sk.equipment), safety: list(sk.safety), steps: list(sk.steps), checklist: list(sk.checklist), submit: String(sk.submit || "").trim() };
+      return out.steps.length && out.checklist.length ? out : null;
+    }
+    // Its rubric is the check-off list: each item is worth 2 points (done well / partly / not yet).
+    const skillsRubric = (sk) => (sk && sk.checklist || []).map((c, i) => ({ id: "ck" + (i + 1), criterion: c, description: "Observed doing this correctly.", points: 2 }));
+    function skillsHtml(sk) {
+      const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const ul = (items, tag = "ul") => items.length ? "<" + tag + ">" + items.map((x) => "<li>" + esc(x) + "</li>").join("") + "</" + tag + ">" : "";
+      return (sk.purpose ? "<p>" + esc(sk.purpose) + "</p>" : "") +
+        (sk.equipment.length ? "<h3>Equipment and materials</h3>" + ul(sk.equipment) : "") +
+        (sk.safety.length ? "<h3>Safety</h3>" + ul(sk.safety) : "") +
+        "<h3>Steps</h3>" + ul(sk.steps, "ol") +
+        "<h3>Check-off list</h3><p>Your instructor checks each of these as you work:</p>" + ul(sk.checklist) +
+        (sk.submit ? "<p><strong>Submit:</strong> " + esc(sk.submit) + "</p>" : "");
     }
     function normalizeDataset(ds) {
       if (!ds || !Array.isArray(ds.columns) || !Array.isArray(ds.rows)) return null;
@@ -865,19 +885,21 @@
     const QUESTION_TYPES = [
       { id: "multiple_choice", label: "Multiple choice" },
       { id: "true_false", label: "True / false" },
-      { id: "short_answer", label: "Short answer" }
+      { id: "short_answer", label: "Short answer" },
+      { id: "matching", label: "Matching" }
     ];
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
+      { id: "skills", label: "Lab or skills activity (hands-on, with a check-off list)" },
       { id: "lab", label: "Simulation lab" }
     ];
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, scenario: true, discussion: false, assignment: false, lab: false },
+      include: { quiz: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
       // Course materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -902,7 +924,7 @@
     function questionCountsForPlan(plan) {
       const p = normalizePlan(plan);
       const types = QUESTION_TYPES.map((t) => t.id).filter((id) => p.types[id]);
-      const counts = { multiple_choice: 0, true_false: 0, short_answer: 0 };
+      const counts = { multiple_choice: 0, true_false: 0, short_answer: 0, matching: 0 };
       if (!p.include.quiz || !types.length) return counts;
       for (let i = 0; i < Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0)); i++) counts[types[i % types.length]] += 1;
       return counts;
@@ -959,7 +981,7 @@
       const quiz = (assess?.quiz || []);
       const counts = quiz.length
         ? { obj: quiz.filter((q) => q.type !== "short_answer").length, sa: quiz.filter((q) => q.type === "short_answer").length }
-        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false, sa: c.short_answer }; })();
+        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2, sa: c.short_answer }; })();
       if (p.include.quiz && (counts.obj || counts.sa)) {
         items.push({
           label: "Quiz",
@@ -996,12 +1018,29 @@
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
 
         const qType = q.type || "multiple_choice";
+        const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
+        if (qType === "matching") {
+          const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
+          lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
+          lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>matching_question</fieldentry></qtimetadatafield><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>' + pairs.length + '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
+          lines.push('        <presentation>');
+          lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + "<p>" + (q.question || "") + "</p>") + '</mattext></material>');
+          pairs.forEach((p, k) => {
+            lines.push('          <response_lid ident="response_' + qid + '_l' + k + '"><material><mattext texttype="text/plain">' + escapeXml(p.left) + '</mattext></material><render_choice>' +
+              pairs.map((r, j) => '<response_label ident="' + qid + '_m' + j + '"><material><mattext>' + escapeXml(r.right) + '</mattext></material></response_label>').join("") + '</render_choice></response_lid>');
+          });
+          lines.push('        </presentation>');
+          lines.push('        <resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>' +
+            pairs.map((p, k) => '<respcondition><conditionvar><varequal respident="response_' + qid + '_l' + k + '">' + qid + '_m' + k + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + (Math.round(10000 / pairs.length) / 100) + '</setvar></respcondition>').join("") + '</resprocessing>');
+          lines.push('      </item>');
+          return;
+        }
         lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
         lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>' +
           (qType === "short_answer" ? "essay_question" : qType === "true_false" ? "true_false_question" : "multiple_choice_question") +
           '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
         lines.push('        <presentation>');
-        lines.push('          <material><mattext texttype="text/html">' + escapeXml(q.question || "") + '</mattext></material>');
+        lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + (imgHtml ? "<p>" + (q.question || "") + "</p>" : (q.question || ""))) + '</mattext></material>');
         if (qType === "short_answer") {
           lines.push('          <response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>');
           lines.push('        </presentation>');
@@ -1045,10 +1084,23 @@
         '  </question>'
       ];
       (quizItems || []).forEach((q, idx) => {
+        const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
+        if (q.type === "matching") {
+          lines.push('  <question type="matching">');
+          lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <defaultgrade>1.0000000</defaultgrade>');
+          lines.push('    <shuffleanswers>true</shuffleanswers>');
+          (q.pairs || []).filter((p) => p && p.left && p.right).forEach((p) => {
+            lines.push('    <subquestion format="html"><text><![CDATA[<p>' + p.left + '</p>]]></text><answer><text>' + escapeXml(p.right) + '</text></answer></subquestion>');
+          });
+          lines.push('  </question>');
+          return;
+        }
         if (q.type === "short_answer") {
           lines.push('  <question type="essay">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
           if (q.rationale) lines.push('    <graderinfo format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></graderinfo>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('  </question>');
@@ -1058,7 +1110,7 @@
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
         lines.push('  <question type="multichoice">');
         lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-        lines.push('    <questiontext format="html"><text><![CDATA[<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+        lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
         if (q.rationale) {
           lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
         }
@@ -1786,7 +1838,10 @@
       const [ans, setAns] = useState({});
       const [checked, setChecked] = useState({});
       const [submitted, setSubmitted] = useState(false);
-      const isRight = (q, i) => q.type === "short_answer" ? null : ans[i] === (q.correctIndex || 0);
+      // A matching answer is { leftIndex: rightText }; right when every pair is matched correctly.
+      const isRight = (q, i) => q.type === "short_answer" ? null
+        : q.type === "matching" ? (q.pairs || []).every((p, k) => ans[i] && ans[i][k] === p.right)
+        : ans[i] === (q.correctIndex || 0);
       const scored = questions.filter((q) => q.type !== "short_answer");
       const score = scored.filter((q) => isRight(q, questions.indexOf(q))).length;
       const shown = (i) => (withFeedback ? checked[i] : submitted);
@@ -1797,7 +1852,26 @@
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
                 <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.question}</legend>
-                {q.type === "short_answer" ? (
+                {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
+                {q.type === "matching" ? (
+                  <div className="space-y-1 mt-1" data-preview-matching>
+                    {(q.pairs || []).map((p, k) => {
+                      const rights = (q.pairs || []).map((x) => x.right);
+                      const shuffled = rights.map((_, j) => rights[(j + 1) % rights.length]);
+                      const mark = shown(i) ? (ans[i] && ans[i][k] === p.right ? " text-emerald-800" : " text-rose-700") : "";
+                      return (
+                        <label key={k} className={"flex items-center gap-2 text-[13px]" + mark}>
+                          <span className="flex-1">{p.left}</span>
+                          <select aria-label={"Match for " + p.left} disabled={shown(i)} value={(ans[i] && ans[i][k]) || ""} onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [k]: e.target.value } })} className="px-1.5 py-1 border border-slate-300 rounded">
+                            <option value="">Choose…</option>
+                            {shuffled.map((r) => <option key={r} value={r}>{r}</option>)}
+                          </select>
+                          {shown(i) && !(ans[i] && ans[i][k] === p.right) && <span className="text-[11px] text-emerald-800">({p.right})</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : q.type === "short_answer" ? (
                   <textarea aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} rows={2} className="w-full mt-1 px-2 py-1 border border-slate-300 rounded text-[13px]" />
                 ) : (
                   <div className="space-y-1 mt-1">
@@ -1813,7 +1887,7 @@
                   </div>
                 )}
                 {withFeedback && !checked[i] && (
-                  <button type="button" data-preview-check={i} disabled={ans[i] === undefined || ans[i] === ""} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
+                  <button type="button" data-preview-check={i} disabled={ans[i] === undefined || ans[i] === "" || (q.type === "matching" && Object.keys(ans[i] || {}).length < (q.pairs || []).length)} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
                 )}
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
@@ -1936,7 +2010,8 @@
                     {editing === i ? (
                       <>
                         <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set(i, { question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
-                        {q.type !== "short_answer" && opts.map((o, k) => (
+                        <QuestionExtras q={q} onChange={(patch) => set(i, patch)} />
+                        {q.type !== "short_answer" && q.type !== "matching" && opts.map((o, k) => (
                           <label key={k} className="flex items-center gap-2">
                             <input type="radio" name={"rq-" + i} checked={(q.correctIndex || 0) === k} onChange={() => set(i, { correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />
                             <input value={o} aria-label={"Choice " + (k + 1)} onChange={(e) => set(i, { options: opts.map((x, j) => (j === k ? e.target.value : x)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
@@ -1951,7 +2026,8 @@
                     ) : (
                       <>
                         <p className="text-[13px] font-semibold text-slate-900">{q.question}{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
-                        {q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
+                        {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
+                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
                           <>
                             <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => <li key={k} className={(q.correctIndex || 0) === k ? "text-emerald-800 font-semibold" : "text-slate-700"}>{o}{(q.correctIndex || 0) === k ? " ✓" : ""}</li>)}</ol>
                             {q.rationale && <p className="text-slate-600"><strong>Why:</strong> {q.rationale}</p>}
@@ -1979,6 +2055,102 @@
             </div>
           </div>
         </div>
+      );
+    }
+
+    // Per-question extras: the pairs of a matching question, and an optional image (any type) with alt text
+    // and a credit line, for art, anatomy, maps or diagrams. Images are linked by address, not stored here.
+    function QuestionExtras({ q, onChange }) {
+      const pairs = q.pairs || [];
+      const img = q.image || null;
+      const setPair = (i, patch) => onChange({ pairs: pairs.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
+      return (
+        <div className="space-y-2 text-[11px]">
+          {q.type === "matching" && (
+            <div className="space-y-1" data-matching-editor>
+              <div className="text-[10px] font-bold text-slate-600">Pairs (students match each item on the left to one on the right; the right side is shuffled)</div>
+              {pairs.map((p, i) => (
+                <div key={i} className="flex items-center gap-1.5" data-pair={i}>
+                  <input aria-label={"Item " + (i + 1)} value={p.left} placeholder="Item" onChange={(e) => setPair(i, { left: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+                  <span aria-hidden="true">↔</span>
+                  <input aria-label={"Match for item " + (i + 1)} value={p.right} placeholder="Its match" onChange={(e) => setPair(i, { right: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+                  <button type="button" aria-label={"Remove pair " + (i + 1)} onClick={() => onChange({ pairs: pairs.filter((_, k) => k !== i) })} className="text-rose-600 font-bold">×</button>
+                </div>
+              ))}
+              {pairs.length < 8 && <button type="button" data-add-pair onClick={() => onChange({ pairs: [...pairs, { left: "", right: "" }] })} className="font-semibold text-indigo-700 hover:underline">+ Add pair</button>}
+            </div>
+          )}
+          {img ? (
+            <div className="p-2 rounded border border-slate-200 bg-white space-y-1" data-question-image>
+              {img.url && <img src={img.url} alt={img.alt || ""} className="max-h-40 rounded border border-slate-200" />}
+              <input aria-label="Image address" value={img.url || ""} placeholder="Image address (https://…), from an openly licensed source" onChange={(e) => onChange({ image: { ...img, url: e.target.value.trim() } })} className="w-full px-2 py-1 border border-slate-300 rounded" />
+              <input aria-label="Image description (alt text)" value={img.alt || ""} placeholder="Describe the image for students who can't see it (required)" onChange={(e) => onChange({ image: { ...img, alt: e.target.value } })} className={"w-full px-2 py-1 border rounded " + (img.url && !String(img.alt || "").trim() ? "border-rose-400" : "border-slate-300")} />
+              <input aria-label="Image credit" value={img.credit || ""} placeholder="Credit and license, e.g. Pablo Picasso, 1907. Public domain, via Wikimedia Commons" onChange={(e) => onChange({ image: { ...img, credit: e.target.value } })} className="w-full px-2 py-1 border border-slate-300 rounded" />
+              <button type="button" onClick={() => onChange({ image: null })} className="font-semibold text-rose-700 hover:underline">Remove image</button>
+            </div>
+          ) : (
+            <button type="button" data-add-image onClick={() => onChange({ image: { url: "", alt: "", credit: "" } })} className="font-semibold text-indigo-700 hover:underline">🖼 Add an image</button>
+          )}
+        </div>
+      );
+    }
+
+    // A lab or skills activity: lists edited one item per line. Its check-off list is its rubric in Canvas.
+    function SkillsEditor({ sk, onChange }) {
+      const lines = (arr) => (arr || []).join("\n");
+      const field = (key, label, rows, hint) => (
+        <div>
+          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{label}{hint ? <span className="font-normal text-slate-500"> · {hint}</span> : null}</label>
+          <textarea rows={rows} aria-label={label} value={lines(sk[key])} onChange={(e) => onChange({ ...sk, [key]: e.target.value.split("\n"), template: false })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+        </div>
+      );
+      return (
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-2 md:col-span-2" data-skills-editor>
+          <div className="text-[10px] font-bold uppercase text-emerald-800">Lab / skills activity{sk.template ? " · template, edit before using" : ""}</div>
+          <input aria-label="Activity title" value={sk.title || ""} onChange={(e) => onChange({ ...sk, title: e.target.value, template: false })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold" />
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Purpose</label>
+            <textarea rows={2} aria-label="Purpose" value={sk.purpose || ""} onChange={(e) => onChange({ ...sk, purpose: e.target.value, template: false })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+          </div>
+          <div className="grid md:grid-cols-2 gap-2">
+            {field("equipment", "Equipment and materials", 3, "one per line")}
+            {field("safety", "Safety", 3, "one per line; leave empty if none")}
+          </div>
+          {field("steps", "Steps", 5, "one per line, in order")}
+          {field("checklist", "Check-off list", 4, "one per line; each becomes a 2-point rubric row")}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">What students submit</label>
+            <input aria-label="What students submit" value={sk.submit || ""} onChange={(e) => onChange({ ...sk, submit: e.target.value, template: false })} className="w-full px-2 py-1 border border-slate-300 rounded bg-white" />
+          </div>
+        </div>
+      );
+    }
+
+    // A rubric for one piece of written work: criteria with what earns full credit and points.
+    // Exported to Canvas as a real rubric attached to the assignment (Full / Partial / No credit per row).
+    function RubricEditor({ rows, onChange, kind }) {
+      const CE = window.CourseExtras;
+      const list = rows || [];
+      const set = (id, patch) => onChange(list.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      return (
+        <details className="rounded-md border border-slate-200 bg-white" data-rubric-editor={kind}>
+          <summary className="cursor-pointer px-2 py-1.5 text-[11px] font-bold text-slate-700">Rubric · {list.length} criteria · {CE.rubricTotal(list)} points</summary>
+          <div className="p-2 space-y-1.5 text-[11px]">
+            {list.map((r) => (
+              <div key={r.id} className="grid grid-cols-12 gap-1.5 items-start" data-rubric-row>
+                <input aria-label="Criterion" value={r.criterion} onChange={(e) => set(r.id, { criterion: e.target.value })} className="col-span-4 px-1.5 py-1 border border-slate-300 rounded font-semibold" />
+                <textarea aria-label="What earns full credit" rows={2} value={r.description || ""} onChange={(e) => set(r.id, { description: e.target.value })} className="col-span-6 px-1.5 py-1 border border-slate-300 rounded" />
+                <input aria-label="Points" type="number" min="0" value={r.points} onChange={(e) => set(r.id, { points: e.target.value })} className="col-span-1 px-1 py-1 border border-slate-300 rounded" />
+                <button type="button" aria-label={"Remove " + r.criterion} onClick={() => onChange(list.filter((x) => x.id !== r.id))} className="col-span-1 text-rose-600 font-bold">×</button>
+              </div>
+            ))}
+            <div className="flex gap-3">
+              <button type="button" data-rubric-add onClick={() => onChange([...list, { id: CE.uid("rb"), criterion: "Criterion", description: "", points: 2 }])} className="font-semibold text-indigo-700 hover:underline">+ Add criterion</button>
+              {!list.length && <button type="button" onClick={() => onChange(CE.defaultRubric(kind))} className="font-semibold text-indigo-700 hover:underline">Use a starting rubric</button>}
+            </div>
+            <p className="text-[10px] text-slate-500">The total sets the assignment&rsquo;s points. In Canvas each criterion gets Full, Partial (half) and No credit ratings, and the rubric is used for grading.</p>
+          </div>
+        </details>
       );
     }
 
@@ -2462,6 +2634,7 @@
           courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || ""].filter(Boolean) } })));
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
           if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
+          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
           if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
         if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
@@ -2814,7 +2987,7 @@
         const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
         // One row per thing being built. The assessments are written in one AI request, so their rows
         // run and finish together; each material is its own request.
-        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer; })();
+        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer + c.matching; })();
         // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
         // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
         const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length
@@ -2904,6 +3077,16 @@
               title: "Module " + mod.moduleNumber + " written assignment",
               prompt: "In " + pages(plan.assignmentPages) + " pages, " + (outcomeText[0] ? outcomeText[0].charAt(0).toLowerCase() + outcomeText[0].slice(1).replace(/\.$/, "") : "apply the module's ideas") + ". Support your points with specific references to " + sectionList + ".",
               deliverable: pages(plan.assignmentPages) + " double-spaced pages."
+            } : null,
+            skills: plan.include.skills ? {
+              template: true,
+              title: "Module " + mod.moduleNumber + " lab / skills activity",
+              purpose: "Practice " + (outcomeText[0] ? outcomeText[0].charAt(0).toLowerCase() + outcomeText[0].slice(1).replace(/\.$/, "") : "the module's skills") + " hands-on.",
+              equipment: ["[List the equipment, materials or software students need.]"],
+              safety: ["[Safety rules and protective equipment, if any.]"],
+              steps: ["[Step 1: what students do first.]", "[Step 2]", "[Step 3]"],
+              checklist: ["[Something you can observe students do correctly.]", "[Another check-off item.]", "[Another check-off item.]"],
+              submit: "Your instructor checks off each item as you complete it; submit any data or photos requested."
             } : null
           };
 
@@ -2927,7 +3110,7 @@
                     "; " + (studio.apiKey || aiFailed ? "add your own" : "add your own, or set an AI key to have them written") + "."
                   : "")
               : "";
-          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || openPedagogyMode;
+          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || plan.include.skills || openPedagogyMode;
 
           let built = null;
           let note = "";
@@ -2948,17 +3131,21 @@
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n";
-            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
-              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale.';
+            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
+              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question.';
             const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
-            const normQ = (q) => ({
-              type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
-              question: String(q.question),
-              options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options.map(String) : []),
-              correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
-              rationale: String(q.rationale || ""),
-              source
-            });
+            const normQ = (q) => {
+              const pairs = Array.isArray(q.pairs) ? q.pairs.map((p) => ({ left: String((p && p.left) || "").trim(), right: String((p && p.right) || "").trim() })).filter((p) => p.left && p.right) : [];
+              if (q.type === "matching" && pairs.length >= 2) return { type: "matching", question: String(q.question || "Match each item with its pair."), options: [], correctIndex: null, pairs: pairs.slice(0, 8), rationale: String(q.rationale || ""), source };
+              return {
+                type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
+                question: String(q.question),
+                options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options.map(String) : []),
+                correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
+                rationale: String(q.rationale || ""),
+                source
+              };
+            };
             const qKey = (q) => String((q && q.question) || "").trim().toLowerCase();
             // Short, plain reasons for the module note.
             const friendlyWhy = (err) => {
@@ -3032,10 +3219,13 @@
                 (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
                 (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
+                (plan.include.skills ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
+                "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
                 "Return JSON: {" +
-                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] } }' : "",
-                 plan.include.discussion ? ' "discussion": { "prompt": "..." }' : "",
-                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "",
+                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
+                 plan.include.discussion ? ' "discussion": { "prompt": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 plan.include.skills ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : "",
                  openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
@@ -3083,11 +3273,11 @@
             }
             // Written work.
             const wd = !doW || !writtenPrompt
-              ? (writtenPrompt ? { scenario: prev.scenario, discussion: prev.discussion, assignment: prev.assignment, renewableAssignment: prev.renewableAssignment, kept: true } : null)
+              ? (writtenPrompt ? { scenario: prev.scenario, discussion: prev.discussion, assignment: prev.assignment, skills: prev.skills, renewableAssignment: prev.renewableAssignment, kept: true } : null)
               : wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
             if (writtenPrompt && !wd) {
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
-              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
+              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment", plan.include.skills && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
             }
             const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
             built = {
@@ -3097,6 +3287,7 @@
               scenario: plan.include.scenario ? (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario : null,
               discussion: plan.include.discussion ? (wd && wd.discussion) || templates.discussion : null,
               assignment: plan.include.assignment ? (wd && wd.assignment) || templates.assignment : null,
+              skills: plan.include.skills ? normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
               freshQuestionKeys: [...freshKeys]
@@ -3135,6 +3326,7 @@
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
+              skills: templates.skills,
               // Open pedagogy now runs as a multi-week project (see Projects); keep legacy data off by default.
               renewableAssignment: { ...base.renewableAssignment, enabled: false }
             };
@@ -3161,6 +3353,17 @@
             readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
           };
+          // Every piece of written work has a rubric: the AI's, the one it had, or a default to edit.
+          {
+            const CEr = window.CourseExtras;
+            const prevA = existing || {};
+            [["scenario", "scenario"], ["discussion", "discussion"], ["assignment", "assignment"]].forEach(([key, kind]) => {
+              const piece = built[key];
+              if (!piece) return;
+              const kept = prevA[key] && prevA[key].rubric && piece === prevA[key];
+              built[key] = { ...piece, rubric: kept ? prevA[key].rubric : (Array.isArray(piece.rubric) && piece.rubric.length ? CEr.normalizeRubric(piece.rubric, kind) : ((prevA[key] && prevA[key].rubric) || CEr.defaultRubric(kind))) };
+            });
+          }
           // The version being replaced is kept (one level) so a rebuild can be undone.
           setModuleAssessments((prev) => {
             const old = prev[mod.moduleNumber];
@@ -5856,7 +6059,9 @@
                   (ms.minutes ? "<p><em>Estimated time: about " + Math.round(ms.minutes) + " minutes.</em></p>" : "") +
                   (isFinal ? CE.rubricHtml(p) : "") +
                   (p.openPedagogy && mi === 0 ? "<p><em>" + CE.esc(OPEN_PEDAGOGY_AGENCY_DEFAULT) + "</em></p>" : "");
-                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule) });
+                // The project's rubric grades the final milestone (when its points are the rubric total).
+                const useRubric = isFinal && (p.rubric || []).length && CE.milestonePoints(p, ms) === CE.rubricTotal(p.rubric);
+                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule), rubric: useRubric ? p.rubric : null });
               });
             });
           }
@@ -5875,24 +6080,36 @@
                 datasetsMissing.push(m.moduleNumber);
               }
               addGraded(m.moduleNumber, {
-                kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, points: 10,
+                kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, rubric: a.scenario.rubric, points: CE.rubricTotal(a.scenario.rubric) || 10,
                 html: (a.scenario.context ? "<p>" + CE.esc(a.scenario.context) + "</p>" : "") + "<p>" + CE.esc(a.scenario.studentPrompt || "") + "</p>" + dataHtml +
-                  (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "")
+                  (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.scenario.rubric)
               });
             }
             if (a.assignment && a.assignment.prompt && a.include?.assignment !== false) {
               addGraded(m.moduleNumber, {
-                kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, points: 20,
-                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "")
+                kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, rubric: a.assignment.rubric, points: CE.rubricTotal(a.assignment.rubric) || 20,
+                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.assignment.rubric)
+              });
+            }
+            if (a.skills && (a.skills.steps || []).length && a.include?.skills !== false) {
+              const sk = normalizeSkills(a.skills) || a.skills;
+              addGraded(m.moduleNumber, {
+                kind: "assignment", id: "asg_skills_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": " + (sk.title || "Lab / skills activity"), dueAt,
+                rubric: skillsRubric(sk), points: CE.rubricTotal(skillsRubric(sk)) || 10,
+                html: skillsHtml(sk) + CE.rubricTableHtml(skillsRubric(sk), "Check-off rubric")
               });
             }
             if (a.discussion && a.discussion.prompt && a.include?.discussion !== false) {
-              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" });
+              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" + CE.rubricTableHtml(a.discussion.rubric, "How this discussion is graded") });
             }
           }
           if (datasetsMissing.length) {
             notes.push("The applied case" + (datasetsMissing.length === 1 ? " in Module " : "s in Modules ") + datasetsMissing.join(", ") + (datasetsMissing.length === 1 ? " asks" : " ask") + " students to work with data, but no dataset is attached. Add one in the module's assessment editor (Write a dataset) and export again, or attach your own file in Canvas.");
           }
+          // Rubrics for assignments, as Canvas rubrics attached to them (course_settings/rubrics.xml).
+          const rubricList = Object.values(gradedByModule).flat().filter((g) => g.kind === "assignment" && (g.rubric || []).length).map((g) => ({ id: "rub_" + g.id, title: g.title, rows: g.rubric, g }));
+          rubricList.forEach((r) => { r.g.rubricId = r.id; });
+          if (rubricList.length) pkg.setting("course_settings/rubrics.xml", CE.rubricsXml(rubricList));
           Object.values(gradedByModule).flat().forEach((g) => {
             pkg.raw(g.id + "/" + g.id + ".xml", g.kind === "discussion" ? CE.discussionXml(g) : CE.assignmentXml(g));
             pkg.resource('    <resource identifier="' + g.id + '" type="' + (g.kind === "discussion" ? "imsdt_xmlv1p1" : "assignment_xmlv1p0") + '"><file href="' + g.id + "/" + g.id + '.xml"/></resource>');
@@ -6433,7 +6650,7 @@
               // Requests per module: the quiz in parts of up to 5, the check-in, the case/discussion/assignment,
               // and each material (slides take a plan plus about 3 parts; practice problems two parts).
               const bp = normalizePlan(buildAllDialog.plan);
-              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer || 5; })() / 5));
+              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
               const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1));
               // Two run at once at about 20 s each, and free tiers allow roughly 10 requests a minute.
@@ -8126,13 +8343,14 @@
                                         >
                                           🧪 Case &amp; Simulation Lab
                                         </button>
-                                        {(activeAssessData.discussion || activeAssessData.assignment) && (
+                                        {(activeAssessData.discussion || activeAssessData.assignment || activeAssessData.skills) && (
                                           <button
                                             type="button"
+                                            data-tab-writing
                                             onClick={() => setInlineAssessTab("writing")}
                                             className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "writing" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                           >
-                                            💬 Discussion &amp; Assignment
+                                            {activeAssessData.skills ? "💬 Discussion, Assignment & Lab" : "💬 Discussion & Assignment"}
                                           </button>
                                         )}
                                         {openPedagogyMode && (<button
@@ -8184,8 +8402,9 @@
                                                     nextQuiz[qIdx] = {
                                                       ...q,
                                                       type: t,
-                                                      options: t === "short_answer" ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
-                                                      correctIndex: t === "short_answer" ? null : 0
+                                                      options: t === "short_answer" || t === "matching" ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
+                                                      correctIndex: t === "short_answer" || t === "matching" ? null : 0,
+                                                      ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {})
                                                     };
                                                     updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                   }}
@@ -8240,7 +8459,7 @@
                                               </div>
                                             )}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                              {(q.type === "short_answer" ? [] : (q.options || [])).map((opt, oIdx) => (
+                                              {(q.type === "short_answer" || q.type === "matching" ? [] : (q.options || [])).map((opt, oIdx) => (
                                                 <div key={oIdx} className="flex items-center gap-1.5">
                                                   <input
                                                     type="radio"
@@ -8266,6 +8485,7 @@
                                                 </div>
                                               ))}
                                             </div>
+                                            <QuestionExtras q={q} onChange={(patch) => { const nextQuiz = [...activeAssessData.quiz]; nextQuiz[qIdx] = { ...q, ...patch }; updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz }); }} />
                                           </div>
                                         ))}
                                         <button
@@ -8318,6 +8538,7 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
+                                          <RubricEditor kind="scenario" rows={activeAssessData.scenario?.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, scenario: { ...activeAssessData.scenario, rubric } })} />
                                           <CaseDatasetEditor
                                             dataset={activeAssessData.scenario?.dataset || null}
                                             needsData={window.CanvasCartridge ? CanvasCartridge.mentionsData((activeAssessData.scenario?.studentPrompt || "") + " " + (activeAssessData.scenario?.context || "")) : false}
@@ -8348,6 +8569,7 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            <RubricEditor kind="discussion" rows={activeAssessData.discussion.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, rubric } })} />
                                           </div>
                                         )}
                                         {activeAssessData.assignment && (
@@ -8364,7 +8586,11 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            <RubricEditor kind="assignment" rows={activeAssessData.assignment.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, rubric } })} />
                                           </div>
+                                        )}
+                                        {activeAssessData.skills && (
+                                          <SkillsEditor sk={activeAssessData.skills} onChange={(skills) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, skills })} />
                                         )}
                                       </div>
                                     )}
@@ -9424,7 +9650,7 @@
                       const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
                       const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
                       const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
-                      const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
+                      const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment", "skills"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
                       const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
                       const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
                       const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);

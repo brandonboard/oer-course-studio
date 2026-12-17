@@ -453,7 +453,7 @@
   // Returns { items, shortfall } where shortfall counts questions that couldn't be built.
   function buildQuestions(sections, counts, fallbackPrompts) {
     const items = [];
-    const shortfall = { multiple_choice: 0, true_false: 0, short_answer: 0 };
+    const shortfall = { multiple_choice: 0, true_false: 0, short_answer: 0, matching: 0 };
     const entries = [];
     sections.forEach((s) => (s.glossary || []).forEach(([term, meaning]) => entries.push({ term, meaning, s })));
     const pickPool = (s) => {
@@ -501,6 +501,24 @@
           ? "False. That definition is for \u201c" + other.term + "\u201d (" + g.s.bookTitle + ", " + other.s.number + ")."
           : "True (" + g.s.bookTitle + ", " + g.s.number + " glossary).",
         source: g.s.bookTitle + " " + g.s.number
+      });
+    }
+    // Matching: four glossary terms with their definitions, from the module's sections.
+    for (let k = 0; k < (counts.matching || 0); k++) {
+      const group = [];
+      while (group.length < 4 && e < entries.length) {
+        const g = entries[e++];
+        if (!group.some((x) => x.term.toLowerCase() === g.term.toLowerCase())) group.push(g);
+      }
+      if (group.length < 3) { shortfall.matching += 1; continue; }
+      items.push({
+        type: "matching",
+        question: "Match each term with its definition.",
+        options: [],
+        correctIndex: null,
+        pairs: group.map((g) => ({ left: g.term, right: cap(g.meaning) })),
+        rationale: "Glossary of " + group[0].s.bookTitle + ", " + Array.from(new Set(group.map((g) => g.s.number))).join(", ") + ".",
+        source: group[0].s.bookTitle + " " + group[0].s.number
       });
     }
     const objectives = sections.flatMap((s) => (s.objectives || []).map((o) => ({ o, s })));
