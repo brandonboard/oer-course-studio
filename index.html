@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-16"></script>
-  <script src="assets/ai-providers.js?v=2027-01-16"></script>
-  <script src="assets/studio-store.js?v=2027-01-16"></script>
-  <script src="assets/studio-shell.js?v=2027-01-16"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-16"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-16"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-16"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-16"></script>
-  <script src="assets/openstax-content.js?v=2027-01-16"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-16"></script>
-  <script src="assets/slide-design.js?v=2027-01-16"></script>
-  <script src="assets/course-extras.js?v=2027-01-16"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-16"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-17"></script>
+  <script src="assets/ai-providers.js?v=2027-01-17"></script>
+  <script src="assets/studio-store.js?v=2027-01-17"></script>
+  <script src="assets/studio-shell.js?v=2027-01-17"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-17"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-17"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-17"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-17"></script>
+  <script src="assets/openstax-content.js?v=2027-01-17"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-17"></script>
+  <script src="assets/slide-design.js?v=2027-01-17"></script>
+  <script src="assets/course-extras.js?v=2027-01-17"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-17"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -1964,7 +1964,7 @@
 
     // Steps through every module with unreviewed quiz questions: each question with its choices, answer and
     // rationale, beside the module's readings, to approve, edit or remove; then on to the next module.
-    function QuizReviewDialog({ moduleNums, modules, assessments, readingsFor, onChangeQuiz, onClose }) {
+    function QuizReviewDialog({ moduleNums, modules, assessments, readingsFor, onChangeQuiz, onClose, embedded = false }) {
       const pendingIn = (n) => ((assessments[n] || {}).quiz || []).filter((q) => q.needsReview).length;
       const [cur, setCur] = useState(() => moduleNums.find((n) => pendingIn(n)) ?? moduleNums[0]);
       const [editing, setEditing] = useState(null); // index of the question being edited
@@ -1977,8 +1977,8 @@
       const set = (i, patch) => onChangeQuiz(cur, quiz.map((q, k) => (k === i ? { ...q, ...patch } : q)));
       const reads = readingsFor(cur);
       return (
-        <div className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4" data-quiz-review>
-          <div role="dialog" aria-modal="true" aria-labelledby="quiz-review-title" className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col text-xs">
+        <div className={embedded ? "h-full" : "fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4"} data-quiz-review>
+          <div role={embedded ? undefined : "dialog"} aria-modal={embedded ? undefined : "true"} aria-labelledby="quiz-review-title" className={embedded ? "flex flex-col text-xs h-full" : "bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col text-xs"}>
             <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
               <div>
                 <h3 id="quiz-review-title" className="text-sm font-bold text-slate-900">Review quiz questions</h3>
@@ -1987,7 +1987,7 @@
                   Check each against the reading: built questions can be wrong or too easy.
                 </p>
               </div>
-              <button type="button" onClick={onClose} data-review-close className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{totalLeft ? "Close (come back later)" : "Done"}</button>
+              {!embedded && <button type="button" onClick={onClose} data-review-close className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{totalLeft ? "Close (come back later)" : "Done"}</button>}
             </div>
             <div className="flex gap-1.5 flex-wrap px-4 pt-3" role="tablist" aria-label="Modules to review">
               {moduleNums.map((n) => (
@@ -2051,7 +2051,7 @@
                 : <span />}
               {nextMod != null
                 ? <button type="button" data-review-next onClick={() => go(nextMod)} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Next: Module {nextMod} →</button>
-                : <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{totalLeft ? "Close" : "Done"}</button>}
+                : (embedded ? <span /> : <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{totalLeft ? "Close" : "Done"}</button>)}
             </div>
           </div>
         </div>
@@ -3493,6 +3493,72 @@
           list.filter((x) => x.parts.length).map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })),
           "Trying again for what the AI didn't finish",
           list.filter((x) => x.mats.length).map((x) => ({ mod: x.mod, kinds: x.mats }))
+        );
+      };
+      // The pre-export check: one list used by the Export tab and by the walkthrough ("Work through these").
+      const readinessItems = () => {
+        const gotoModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+        const list = (nums) => nums.slice(0, 8).join(", ") + (nums.length > 8 ? " and " + (nums.length - 8) + " more" : "");
+        const noReading = modules.filter((m) => !getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") && !(m.oerReadings || []).some((r) => !isGenericReading(r))).map((m) => m.moduleNumber);
+        const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
+        const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
+        const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
+        const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment", "skills"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
+        const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
+        const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
+        const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
+        const openQuiz = (n) => { setOpenAssessModNum(n); setInlineAssessTab("quiz"); gotoModule(n); };
+        const items = [
+          { key: "reading", ok: !noReading.length, nums: noReading, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
+          { key: "unbuilt", ok: !unbuilt.length, nums: unbuilt, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
+          { key: "data", ok: !noData.length, nums: noData, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
+          { key: "templates", ok: !templates.length, nums: templates, text: templates.length ? "Starting text to finish in Module" + (templates.length === 1 ? " " : "s ") + list(templates) + ": the app wrote placeholders (the parts in [brackets]) that need your own words before students see them" : "No placeholder text left", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
+          { key: "emptyQuiz", ok: !emptyQuiz.length, nums: emptyQuiz, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
+          ...(() => {
+            const un = unfinishedAiWork();
+            return studio.apiKey ? [{ key: "unfinished", ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
+          })(),
+          ...(() => {
+            const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
+            if (!blank.length || studio.generatedModulePlan?.blankActivityOk) return [];
+            return [{ ok: false, soft: true, key: "activity", nums: blank, text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
+              dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
+          })(),
+          { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
+          { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
+          { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
+        ];
+        return items;
+      };
+      const gotoModuleCard = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+      const [exportWalk, setExportWalk] = useState(null); // key of the step shown, or null
+      // The list of what the AI didn't finish, by module, with Try again / Keep per item (used in the
+      // "Show me" window and in the export walkthrough). start(entries, title) runs a retry.
+      const renderUnfinishedList = (start) => {
+        const un = unfinishedAiWork();
+        return (
+                    <div className="p-4 overflow-y-auto space-y-3">
+                      {!un.length && <p className="text-emerald-800 font-semibold">Nothing left: everything the AI was asked to write is there.</p>}
+                      {un.map((x) => (
+                        <div key={x.mod.moduleNumber} className="border border-slate-200 rounded-lg" data-unfinished-module={x.mod.moduleNumber}>
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+                            <strong className="text-slate-900">Module {x.mod.moduleNumber}: {OerRemixCore.stripModulePrefix(x.mod.title)}</strong>
+                            <button type="button" data-unfinished-retry-module={x.mod.moduleNumber} onClick={() => start([x], "Trying again for Module " + x.mod.moduleNumber)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Try again for this module</button>
+                          </div>
+                          <ul className="divide-y divide-slate-100">
+                            {x.items.map((it) => (
+                              <li key={it.type + it.key} className="flex items-start justify-between gap-2 px-3 py-1.5" data-unfinished-item={it.key}>
+                                <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
+                                <span className="flex gap-1.5 shrink-0">
+                                  <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
+                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the book version"}</button>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
         );
       };
       // The quiz review walkthrough: null, or the module numbers it covers.
@@ -6916,33 +6982,133 @@
                       </div>
                       <button type="button" onClick={() => setUnfinishedOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">Close</button>
                     </div>
-                    <div className="p-4 overflow-y-auto space-y-3">
-                      {!un.length && <p className="text-emerald-800 font-semibold">Nothing left: everything the AI was asked to write is there.</p>}
-                      {un.map((x) => (
-                        <div key={x.mod.moduleNumber} className="border border-slate-200 rounded-lg" data-unfinished-module={x.mod.moduleNumber}>
-                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
-                            <strong className="text-slate-900">Module {x.mod.moduleNumber}: {OerRemixCore.stripModulePrefix(x.mod.title)}</strong>
-                            <button type="button" data-unfinished-retry-module={x.mod.moduleNumber} onClick={() => start([x], "Trying again for Module " + x.mod.moduleNumber)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Try again for this module</button>
-                          </div>
-                          <ul className="divide-y divide-slate-100">
-                            {x.items.map((it) => (
-                              <li key={it.type + it.key} className="flex items-start justify-between gap-2 px-3 py-1.5" data-unfinished-item={it.key}>
-                                <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
-                                <span className="flex gap-1.5 shrink-0">
-                                  <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
-                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the book version"}</button>
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
+                    {renderUnfinishedList((entries, title) => { setUnfinishedOpen(false); retryUnfinished(entries, title); })}
                     {un.length > 0 && (
                       <div className="p-4 border-t border-slate-200 flex justify-end">
                         <button type="button" data-unfinished-dialog-retry-all onClick={() => start(un, "Trying again for what the AI didn't finish")} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Try again for all ({un.reduce((t, y) => t + y.items.length, 0)})</button>
                       </div>
                     )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {exportWalk && (() => {
+              const steps = readinessItems().filter((x) => !x.ok);
+              const cur = steps.find((x) => x.key === exportWalk);
+              const idx = cur ? steps.indexOf(cur) : -1;
+              const next = steps.find((x, i) => i > idx && x.key !== exportWalk) || steps.find((x) => x.key !== exportWalk);
+              const close = () => setExportWalk(null);
+              const leave = (fn) => { close(); if (fn) fn(); };
+              const modOf = (n) => modules.find((m) => m.moduleNumber === n);
+              const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
+              const LABEL = { reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
+              const body = () => {
+                if (!cur) return <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ That&rsquo;s done.{next ? " On to the next one." : " Everything on the list is done."}</p>;
+                switch (cur.key) {
+                  case "review":
+                    return <QuizReviewDialog embedded moduleNums={cur.nums} modules={modules} assessments={moduleAssessments}
+                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                      onChangeQuiz={setModuleQuiz} onClose={() => {}} />;
+                  case "unfinished":
+                    return renderUnfinishedList((entries, title) => retryUnfinished(entries, title));
+                  case "templates":
+                    return (
+                      <div className="space-y-3" data-walk-templates>
+                        <p className="text-slate-600">These are placeholders the app wrote when there was no AI text. Replace the parts in [brackets] with your own words, then mark each one ready.</p>
+                        {cur.nums.map((n) => {
+                          const a = moduleAssessments[n] || {};
+                          const field = (key, f, label, rows = 3) => (
+                            <label className="block">
+                              <span className="block text-[10px] font-bold text-slate-600">{label}</span>
+                              <textarea rows={rows} value={a[key][f] || ""} onChange={(e) => setPiece(n, key, { [f]: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                            </label>
+                          );
+                          const ready = (key) => <button type="button" data-walk-template-ready={key} onClick={() => setPiece(n, key, { template: false })} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>;
+                          return (
+                            <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-2" data-walk-template-module={n}>
+                              <strong>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</strong>
+                              {a.scenario && a.scenario.template && <div className="space-y-1"><div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}</div>}
+                              {a.discussion && a.discussion.template && <div className="space-y-1"><div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}</div>}
+                              {a.assignment && a.assignment.template && <div className="space-y-1"><div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}</div>}
+                              {a.skills && a.skills.template && <div className="space-y-1"><div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button></div>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  case "activity":
+                    return (
+                      <div className="space-y-3" data-walk-activities>
+                        <p className="text-slate-600">What students do together in class (or live online). Write one, have one suggested, or leave them blank if you plan class time yourself.</p>
+                        {cur.nums.map((n) => {
+                          const m = modOf(n);
+                          if (!m) return null;
+                          return (
+                            <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
+                              <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
+                              <textarea rows={2} value={baseActivity(m)} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                              <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : "✨ Suggest one"}</button>
+                            </div>
+                          );
+                        })}
+                        <button type="button" data-walk-activity-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true })} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the rest blank (fine as is)</button>
+                      </div>
+                    );
+                  case "data":
+                    return (
+                      <div className="space-y-2" data-walk-data>
+                        <p className="text-slate-600">These applied cases ask students to work with data, but none is attached, so students couldn&rsquo;t do them as written.</p>
+                        {cur.nums.map((n) => (
+                          <div key={n} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2">
+                            <span>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</span>
+                            {studio.apiKey
+                              ? <button type="button" onClick={() => writeCaseDataset(modOf(n), moduleAssessments[n])} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">✨ Write a dataset</button>
+                              : <button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("scenario"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Add data in the module</button>}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  default:
+                    return (
+                      <div className="space-y-2">
+                        <p className="text-slate-800">{cur.text}.</p>
+                        <p className="text-slate-500">This one is fixed elsewhere in the app; the button takes you there, and you can come back with Work through these.</p>
+                        {cur.fix && <button type="button" data-walk-go onClick={() => leave(cur.fix)} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{cur.fixText} →</button>}
+                        {cur.dismiss && <button type="button" onClick={cur.dismiss} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">{cur.dismissText}</button>}
+                      </div>
+                    );
+                }
+              };
+              return (
+                <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4" data-export-walkthrough>
+                  <div role="dialog" aria-modal="true" aria-labelledby="walk-title" className="bg-white rounded-xl shadow-2xl w-full max-w-5xl h-[88vh] flex flex-col text-xs">
+                    <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+                      <div>
+                        <h3 id="walk-title" className="text-sm font-bold text-slate-900">Before you export</h3>
+                        <p className="text-slate-600 mt-0.5">{steps.length ? steps.length + " thing" + (steps.length === 1 ? "" : "s") + " to look at. Each one is a check, not a requirement: you can export at any time." : "Everything is ready to export."}</p>
+                      </div>
+                      <button type="button" data-walk-close onClick={close} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{steps.length ? "Close (come back later)" : "Done"}</button>
+                    </div>
+                    <div className="flex flex-1 min-h-0">
+                      <nav className="w-56 shrink-0 border-r border-slate-200 p-2 space-y-1 overflow-y-auto" aria-label="Things to check">
+                        {steps.map((x) => (
+                          <button key={x.key} type="button" data-walk-nav={x.key} aria-current={x.key === exportWalk ? "step" : undefined} onClick={() => setExportWalk(x.key)}
+                            className={"w-full text-left px-2.5 py-1.5 rounded-md font-semibold " + (x.key === exportWalk ? "bg-indigo-600 text-white" : x.soft ? "text-slate-600 hover:bg-slate-100" : "text-amber-900 hover:bg-amber-50")}>
+                            {x.soft ? "ℹ " : "! "}{LABEL[x.key] || x.key}{x.nums && x.nums.length ? " (" + x.nums.length + ")" : ""}
+                          </button>
+                        ))}
+                        {!steps.length && <p className="px-2 text-emerald-800 font-semibold">✓ All done</p>}
+                      </nav>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <div className="flex-1 min-h-0 overflow-y-auto p-4" data-walk-body={exportWalk}>{body()}</div>
+                        <div className="p-3 border-t border-slate-200 flex justify-end gap-2">
+                          {next
+                            ? <button type="button" data-walk-next onClick={() => setExportWalk(next.key)} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Next: {LABEL[next.key] || next.key} →</button>
+                            : <button type="button" onClick={close} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Done</button>}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
@@ -9726,41 +9892,14 @@
                       <p className="text-xs text-slate-500 mt-0.5">Download the course for your LMS, share documents, or keep a backup.</p>
                     </div>
                     {(() => {
-                      const gotoModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
-                      const list = (nums) => nums.slice(0, 8).join(", ") + (nums.length > 8 ? " and " + (nums.length - 8) + " more" : "");
-                      const noReading = modules.filter((m) => !getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") && !(m.oerReadings || []).some((r) => !isGenericReading(r))).map((m) => m.moduleNumber);
-                      const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
-                      const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
-                      const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
-                      const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment", "skills"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
-                      const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
-                      const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
-                      const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
-                      const openQuiz = (n) => { setOpenAssessModNum(n); setInlineAssessTab("quiz"); gotoModule(n); };
-                      const items = [
-                        { ok: !noReading.length, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
-                        { ok: !unbuilt.length, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
-                        { ok: !noData.length, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
-                        { ok: !templates.length, text: templates.length ? "Template text not edited yet: Module" + (templates.length === 1 ? " " : "s ") + list(templates) : "No unedited templates", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
-                        { ok: !emptyQuiz.length, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
-                        ...(() => {
-                          const un = unfinishedAiWork();
-                          return studio.apiKey ? [{ ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
-                        })(),
-                        ...(() => {
-                          const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
-                          if (!blank.length || studio.generatedModulePlan?.blankActivityOk) return [];
-                          return [{ ok: false, soft: true, key: "activity", text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
-                            dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
-                        })(),
-                        { ok: !unreviewed.length, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
-                        { ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
-                        { ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
-                      ];
+                      const items = readinessItems();
                       const open = items.filter((x) => !x.ok && !x.soft).length;
                       return (
                         <div className={"rounded-lg border p-3 " + (open ? "border-amber-200 bg-amber-50/50" : "border-emerald-200 bg-emerald-50/50")}>
-                          <div className="text-xs font-bold text-slate-900 mb-1.5">{open ? "Before you export: " + open + " thing" + (open === 1 ? "" : "s") + " to check" : "Ready to export"}</div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="text-xs font-bold text-slate-900">{open ? "Before you export: " + open + " thing" + (open === 1 ? "" : "s") + " to check" : "Ready to export"}</div>
+                            {items.some((x) => !x.ok) && <button type="button" data-export-walk onClick={() => setExportWalk(items.find((x) => !x.ok).key)} className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold">Work through these →</button>}
+                          </div>
                           <ul className="space-y-1">
                             {items.map((x, i) => (
                               <li key={i} className="flex items-center justify-between gap-2 text-[12px]" data-readiness-item={x.ok ? "ok" : x.soft ? "info" : "todo"}>
