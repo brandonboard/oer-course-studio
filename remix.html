@@ -365,6 +365,8 @@
         if (src) setItems(modNum, [...getItems(modNum), newOerItem(src, section)]);
       };
       const addNote = (modNum) => setItems(modNum, [...getItems(modNum), { id: newId("rx_"), type: "note", text: "" }]);
+      // A part break for the Pressbooks export: readings after it, up to the next break, form one part.
+      const addPart = (modNum) => setItems(modNum, [...getItems(modNum), { id: newId("rx_"), type: "part", title: "" }]);
       const updateItem = (modNum, id, patch) => setItems(modNum, getItems(modNum).map((i) => (i.id === id ? { ...i, ...patch } : i)));
       const removeItem = (modNum, id) => setItems(modNum, getItems(modNum).filter((i) => i.id !== id));
       const moveItem = (modNum, id, dir) => {
@@ -640,7 +642,7 @@
       const oerItems = allItems.filter((i) => i.type === "oer");
       // What "Automatic" parts would do for this reader (the same rule the export uses).
       const pbPartsPreview = P.pressbooksPartsPlan(modules.map((m) => ({ items: getItems(m.moduleNumber).map((i) =>
-        i.type === "note" ? { kind: "note" } : { kind: "reading", dupKey: i.sourceId + "|" + (i.contentChapterId || i.section || "") }) })).filter((m) => m.items.some((i) => i.kind === "reading")), settings.pbParts || "auto");
+        i.type === "note" ? { kind: "note" } : i.type === "part" ? { kind: "part", title: i.title || "" } : { kind: "reading", dupKey: i.sourceId + "|" + (i.contentChapterId || i.section || "") }) })).filter((m) => m.items.some((i) => i.kind === "reading")), settings.pbParts || "auto");
       const analysis = C.analyzeRemixLicenses(oerItems.map((i) => i.license));
       const modulesWithReadings = modules.filter((m) => getItems(m.moduleNumber).some((i) => i.type === "oer")).length;
       const includedCount = oerItems.filter((i) => i.hasContent).length;
@@ -733,7 +735,9 @@
       const downloadCsv = () => {
         const rows = [["Module", "Module Title", "Order", "Type", "Section / Note", "Source Title", "Author", "License", "Link", "Included in Reader", "Reading Instructions", "Changes Made", "Attribution"]];
         modules.forEach((m) => resolved(m.moduleNumber).forEach((i, idx) => {
-          rows.push(i.type === "note"
+          rows.push(i.type === "part"
+            ? [m.moduleNumber, m.title, idx + 1, "Part break", i.title || "", "", "", "", "", "", "", "", ""]
+            : i.type === "note"
             ? [m.moduleNumber, m.title, idx + 1, "Instructor note", i.text || "", "", "", "", "", "", "", "", ""]
             : [m.moduleNumber, m.title, idx + 1, "OER reading", i.section || "", i.title, i.author, i.license, i.url, i.adapted ? "Yes (edited)" : i.hasContent ? "Yes" : "Link only", i.instructions || "", i.changes || "", C.buildTaslAttribution(i).text]);
         }));
@@ -922,11 +926,13 @@
                         const src = item.type === "oer" ? findSource(item.sourceId) : null;
                         const lic = item.type === "oer" ? C.parseOerLicense(item.license) : null;
                         return (
-                          <div key={item.id} className={"rounded-lg border p-3 space-y-2 " + (item.type === "note" ? "border-indigo-200 bg-indigo-50/40" : "border-slate-200 bg-white")}>
+                          <div key={item.id} data-reader-item={item.type} className={"rounded-lg border p-3 space-y-2 " + (item.type === "part" ? "border-emerald-300 bg-emerald-50/60" : item.type === "note" ? "border-indigo-200 bg-indigo-50/40" : "border-slate-200 bg-white")}>
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="w-5 h-5 rounded-full bg-slate-800 text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0">{idx + 1}</span>
-                                {item.type === "note"
+                                {item.type === "part"
+                                  ? <span className="text-xs font-bold text-emerald-900">Part break (Pressbooks)</span>
+                                  : item.type === "note"
                                   ? <span className="text-xs font-bold text-indigo-800">Instructor note</span>
                                   : <span className="text-xs font-bold text-slate-900 truncate">{item.title}</span>}
                                 {lic && <span className={"text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 " + badgeClass(lic.code)}>{lic.code}</span>}
@@ -940,7 +946,13 @@
                                 <button type="button" aria-label="Remove" onClick={() => removeItem(mod.moduleNumber, item.id)} className="px-1.5 py-0.5 text-xs rounded border border-rose-200 text-rose-700 hover:bg-rose-50">✕</button>
                               </div>
                             </div>
-                            {item.type === "note" ? (
+                            {item.type === "part" ? (
+                              <div className="space-y-1">
+                                <input value={item.title || ""} aria-label="Part title" placeholder="Part title, e.g. Chapter 24 Metabolism and Nutrition"
+                                  onChange={(e) => updateItem(mod.moduleNumber, item.id, { title: e.target.value })} className="w-full p-2 text-xs border border-slate-300 rounded-md bg-white" />
+                                <p className="text-[10px] text-slate-600">In the Pressbooks export, the readings after this (up to the next part break, even in later modules) form one part with this title.</p>
+                              </div>
+                            ) : item.type === "note" ? (
                               <textarea rows={2} value={item.text || ""} placeholder="e.g., Read this before the worked example; it fills the gap on implicit differentiation."
                                 onChange={(e) => updateItem(mod.moduleNumber, item.id, { text: e.target.value })}
                                 className="w-full p-2 text-xs border border-slate-300 rounded-md bg-white" />
@@ -1030,6 +1042,8 @@
                         )}
                         <button type="button" onClick={() => addNote(mod.moduleNumber)}
                           className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-800 text-[11px] font-semibold">+ Instructor Note</button>
+                        <button type="button" data-add-part onClick={() => addPart(mod.moduleNumber)} title="Start a new part in the Pressbooks book here"
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-[11px] font-semibold">+ Part</button>
                       </div>
                     </div>
                   </div>
@@ -1120,14 +1134,15 @@
                   <h3 className="text-sm font-bold text-slate-900">Pressbooks</h3>
                   <p className="text-[11px] text-slate-600">A Pressbooks import file: each reading becomes a chapter, with its own license and author set in the chapter's metadata. Key terms are added to the book's glossary.</p>
                   <label className="block text-[11px] text-slate-700" data-pb-parts>
-                    <span className="font-semibold">Group chapters into parts by module</span>
+                    <span className="font-semibold">Parts in the Pressbooks book</span>
                     <select value={settings.pbParts || "auto"} onChange={(e) => setSettings({ pbParts: e.target.value })} className="mt-1 w-full px-2 py-1 border border-slate-300 rounded bg-white">
                       <option value="auto">Automatic</option>
-                      <option value="always">Always (one part per module)</option>
+                      <option value="breaks">Use my part breaks</option>
+                      <option value="always">One part per module</option>
                       <option value="never">Never (one list of chapters)</option>
                     </select>
                     <span className="block mt-1 text-slate-500" data-pb-parts-why>
-                      {(settings.pbParts || "auto") === "auto" ? pbPartsPreview.reason : pbPartsPreview.useParts ? "Each module becomes a part, named like \u201cModule 3: Cell Structure\u201d." : "All chapters go in one list, in module order."}
+                      {(settings.pbParts || "auto") === "auto" || pbPartsPreview.mode === "breaks" ? pbPartsPreview.reason : pbPartsPreview.useParts ? "Each module becomes a part, named like \u201cModule 3: Cell Structure\u201d." : "All chapters go in one list, in module order."}
                     </span>
                   </label>
                   <details className="text-[11px] text-slate-600">

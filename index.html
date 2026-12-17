@@ -1319,8 +1319,11 @@
         if (!src) return;
         const ch = src === chosenSrc ? wholeChapter(section) : null;
         const part = src === chosenSrc ? wholePart(section) : null;
-        const added = ch ? secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title))
-          : part ? part.chapters.map((c) => C.newReaderItem(src, c.title, { contentChapterId: c.id, changes: C.INCLUDED_CHANGES }))
+        // A whole chapter or part starts with a part break named after it (for the Pressbooks export; rename or remove it).
+        const breakFor = (title) => ({ id: "rx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: "part", title });
+        const chInfo = ch ? chapters.find((c) => c.n === ch) : null;
+        const added = ch ? [breakFor("Chapter " + ch + (chInfo && chInfo.name ? " " + chInfo.name : "")), ...secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title))]
+          : part ? [breakFor(part.name), ...part.chapters.map((c) => C.newReaderItem(src, c.title, { contentChapterId: c.id, changes: C.INCLUDED_CHANGES }))]
           : [C.newReaderItem(src, section)];
         onChange([...items, ...added]);
         setAddSection("");
@@ -1342,10 +1345,15 @@
               const src = it.type === "oer" ? srcById(it.sourceId) : null;
               const resolved = it.type === "oer" ? C.resolveRemixItem(it, sources) : null;
               return (
-                <li key={it.id || k} className={"flex items-start gap-2 p-2 rounded-md border " + (it.type === "note" ? "bg-white border-indigo-200" : "bg-white border-blue-200")} data-reading-row>
+                <li key={it.id || k} className={"flex items-start gap-2 p-2 rounded-md border " + (it.type === "part" ? "bg-emerald-50 border-emerald-300" : it.type === "note" ? "bg-white border-indigo-200" : "bg-white border-blue-200")} data-reading-row={it.type === "part" ? "part" : ""}>
                   <span className="text-[10px] font-bold text-slate-500 mt-1 w-4 shrink-0">{k + 1}</span>
                   <div className="flex-1 min-w-0 space-y-1">
-                    {it.type === "note" ? (
+                    {it.type === "part" ? (
+                      <>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800">Part break (Pressbooks)</span>
+                        <input value={it.title || ""} onChange={(e) => patch(k, { title: e.target.value })} aria-label={"Part title " + (k + 1)} placeholder="Part title" className="w-full px-2 py-1 text-xs border border-slate-300 rounded" />
+                      </>
+                    ) : it.type === "note" ? (
                       <>
                         <span className="text-[10px] font-bold uppercase text-indigo-700">Instructor note</span>
                         <textarea rows={2} value={it.text || ""} onChange={(e) => patch(k, { text: e.target.value })} aria-label={"Instructor note " + (k + 1)} className="w-full p-1.5 text-xs border border-slate-300 rounded" placeholder="e.g., Skim section 2 first; we'll work the examples in class." />
@@ -7582,7 +7590,7 @@
                 switch (cur.key) {
                   case "review":
                     return <QuizReviewDialog embedded moduleNums={cur.nums} modules={modules} assessments={moduleAssessments}
-                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type === "oer").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
                       onChangeQuiz={setModuleQuiz} onClose={() => {}} />;
                   case "unfinished":
                     return renderUnfinishedList((entries, title) => retryUnfinished(entries, title));
@@ -7702,7 +7710,7 @@
                 moduleNums={quizReview}
                 modules={modules}
                 assessments={moduleAssessments}
-                readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type === "oer").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
                 onChangeQuiz={setModuleQuiz}
                 onClose={() => setQuizReview(null)}
               />

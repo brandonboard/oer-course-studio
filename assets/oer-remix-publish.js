@@ -165,13 +165,18 @@
   function pressbooksPartsPlan(pbModules, mode = "auto") {
     const seen = new Set();
     const counts = (pbModules || []).map((m) => (m.items || []).filter((it) => {
-      if (it.kind === "note" || seen.has(it.dupKey)) return false;
+      if (it.kind === "note" || it.kind === "part" || seen.has(it.dupKey)) return false;
       seen.add(it.dupKey);
       return true;
     }).length).filter((n, i) => n > 0 || ((pbModules[i].items || []).length > 0));
     const total = counts.length;
     const multi = counts.filter((n) => n >= 2).length;
     const auto = total > 0 && multi * 3 >= total;
+    const breaks = (pbModules || []).reduce((t, m) => t + (m.items || []).filter((it) => it.kind === "part").length, 0);
+    // "Automatic" follows the instructor's part breaks when there are any.
+    if (mode === "breaks" || (mode === "auto" && breaks)) {
+      return { mode: "breaks", useParts: true, multi, total, breaks, reason: breaks ? "Using your " + breaks + " part break" + (breaks === 1 ? "" : "s") + " from the reading list." : "No part breaks yet: add one with + Part in a module's reading list." };
+    }
     const useParts = mode === "always" ? true : mode === "never" ? false : auto;
     const why = multi + " of " + total + " module" + (total === 1 ? "" : "s") + (multi === 1 ? " has" : " have") + " more than one reading";
     return { mode, useParts, multi, total, reason: mode === "auto" ? (auto ? "Using parts: " + why + "." : "No parts: only " + why + ", so one chapter list reads better.") : "" };
@@ -402,6 +407,7 @@
       if (m.pacing) parts.push("<p class='pacing'>" + esc(m.pacing) + "</p>");
       const pbItems = [];
       for (const item of m.items) {
+        if (item.type === "part") { pbItems.push({ kind: "part", title: String(item.title || "").trim() }); continue; }
         if (item.type === "note") {
           if (!String(item.text || "").trim()) continue;
           const noteHtml = "<p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p>";
@@ -619,20 +625,36 @@
     // ("Module 3: Cell Structure"); without, everything goes in one part with Pressbooks' default name,
     // in module order. Instructor notes join the reading that follows them (or the one before, at the
     // end of a module).
+    // With part breaks (from the reading list), each break starts a part named by the instructor; readings
+    // before the first break go in "Main Body".
     let partId = 0, partOrder = 0;
-    if (!partsPlan.useParts) { partId = nextId++; post({ id: partId, title: "Main Body", type: "part", content: "", order: ++partOrder }); }
+    const openPart = (title, content = "", slug = "") => { partId = nextId++; post({ id: partId, title, type: "part", content, order: ++partOrder, slug }); };
+    if (partsPlan.mode === "never" || (!partsPlan.useParts && partsPlan.mode !== "breaks")) openPart("Main Body");
     let chOrder = 0;
     const seen = new Set();
     for (const m of book.pbModules || []) {
-      if (partsPlan.useParts) {
-        const hasContent = (m.items || []).some((it) => it.kind === "note" || !seen.has(it.dupKey));
+      // The module's items in segments: a part break starts a new segment.
+      const segments = [{ part: null, items: [] }];
+      (m.items || []).forEach((it) => {
+        if (it.kind === "part") { if (partsPlan.mode === "breaks") segments.push({ part: it, items: [] }); return; }
+        segments[segments.length - 1].items.push(it);
+      });
+      if (partsPlan.mode !== "breaks" && partsPlan.useParts) {
+        const hasContent = (m.items || []).some((it) => it.kind === "note" || (it.kind !== "part" && !seen.has(it.dupKey)));
         if (!hasContent) continue;
-        partId = nextId++;
-        post({ id: partId, title: m.title, type: "part", content: m.pacing ? "<p>" + x(m.pacing) + "</p>" : "", order: ++partOrder, slug: "module-" + m.moduleNumber });
+        openPart(m.title, m.pacing ? "<p>" + x(m.pacing) + "</p>" : "", "module-" + m.moduleNumber);
       }
+      for (const seg of segments) {
+        if (seg.part) openPart(String(seg.part.title || "").trim() || "Part " + (partOrder + 1));
+        if (!seg.items.length) continue;
+        if (!partId) openPart("Main Body");
+        await writeSegment(m, seg.items);
+      }
+    }
+    async function writeSegment(m, segItems) {
       const chapters = [];
       let pendingNotes = [];
-      for (const it of m.items) {
+      for (const it of segItems) {
         if (it.kind === "note") { pendingNotes.push(it); continue; }
         if (seen.has(it.dupKey)) continue; // already in the book from an earlier module
         seen.add(it.dupKey);
