@@ -152,6 +152,15 @@
       );
     };
 
+    // Forgets the saved key for the chosen provider (it stays valid at the provider; delete it there to revoke it).
+    const handleRemoveKey = () => {
+      if (!window.confirm("Remove the saved " + String((AI.PROVIDERS[providerDraft] || {}).label || "AI").replace(/\s*\(.*\)/, "") + " key from this browser? You can paste it again any time.")) return;
+      if (studio && typeof studio.saveApiConfig === "function") studio.saveApiConfig(providerDraft, "", modelDraft.trim());
+      setApiKeyDraft("");
+      setTestState(null);
+      setShowApiModal(false);
+      if (studio && studio.setStatusBanner) studio.setStatusBanner("Removed the saved AI key from this browser. To stop the key working everywhere, delete it at the provider too.");
+    };
     const handleSaveApiConfig = () => {
       if (studio && typeof studio.saveApiConfig === "function") {
         studio.saveApiConfig(providerDraft, apiKeyDraft.trim(), modelDraft.trim());
@@ -319,29 +328,45 @@
         advancedOpen ? advancedTabs.map((tab) => renderTab(tab, true)) : null
       ),
 
-      // Optional Status Toast
+      // Status: problems with a button (Try again…) stay listed until handled; an ordinary message sits below them.
+      studio && (studio.statusIssues || []).length
+        ? h(
+            "div",
+            { className: "bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-1.5 text-xs shrink-0 space-y-1", role: "status", "data-status-issues": "" },
+            studio.statusIssues.length > 1
+              ? h("div", { className: "font-bold" }, studio.statusIssues.length + " things need attention")
+              : null,
+            studio.statusIssues.map((iss) =>
+              h(
+                "div",
+                { key: iss.id, className: "flex items-center gap-2", "data-status-issue": "" },
+                h("span", { className: "flex-1" }, iss.text),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-banner-action": "",
+                    onClick: () => { studio.dismissStatusIssue(iss.id); iss.action.run(); },
+                    className: "px-2.5 py-0.5 rounded bg-amber-600 text-white font-bold hover:bg-amber-700 whitespace-nowrap"
+                  },
+                  iss.action.label
+                ),
+                h("button", { type: "button", "aria-label": "Dismiss", onClick: () => studio.dismissStatusIssue(iss.id), className: "text-amber-700 hover:text-amber-950 font-bold px-1" }, "×")
+              )
+            )
+          )
+        : null,
       studio?.statusBanner
         ? h(
             "div",
             { className: "bg-slate-800 text-white px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0" },
             h("span", { className: "flex-1" }, studio.statusBanner),
-            studio.statusAction
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    "data-banner-action": "",
-                    onClick: () => { const a = studio.statusAction; studio.setStatusBanner(""); a.run(); },
-                    className: "px-2.5 py-0.5 rounded bg-white text-slate-900 font-bold hover:bg-indigo-50 whitespace-nowrap"
-                  },
-                  studio.statusAction.label
-                )
-              : null,
             typeof studio.setStatusBanner === "function"
               ? h(
                   "button",
                   {
                     type: "button",
+                    "aria-label": "Dismiss",
                     onClick: () => studio.setStatusBanner(""),
                     className: "text-slate-300 hover:text-white font-bold px-1"
                   },
@@ -595,6 +620,13 @@
               h(
                 "div",
                 { className: "flex justify-end gap-2 pt-2" },
+                AI.getKey(providerDraft)
+                  ? h(
+                      "button",
+                      { type: "button", "data-ai-remove-key": "", onClick: handleRemoveKey, className: "mr-auto px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 font-semibold" },
+                      "Remove saved key"
+                    )
+                  : null,
                 h(
                   "button",
                   {

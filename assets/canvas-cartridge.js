@@ -187,7 +187,7 @@
       m.items.forEach((it, ii) => {
         out.push('      <item identifier="' + x(it.id) + '">');
         out.push("        <content_type>" + x(it.type) + "</content_type>");
-        out.push("        <workflow_state>active</workflow_state>");
+        out.push("        <workflow_state>" + (it.published === false ? "unpublished" : "active") + "</workflow_state>");
         out.push("        <title>" + x(it.title) + "</title>");
         if (it.ref) out.push("        <identifierref>" + x(it.ref) + "</identifierref>");
         if (it.url) out.push("        <url>" + x(it.url) + "</url>");
@@ -211,6 +211,7 @@
     const resources = [];  // manifest <resource> lines
     const orgItems = [];   // organization <item> lines (for LMSs that read the CC organization)
     const pageNames = new Set();
+    const hiddenFolders = new Set(); // course-file folders students can't see (instructor-only files)
     const api = {
       files, resources, orgItems,
       // Adds a Canvas page; returns { id, urlName, link }.
@@ -225,8 +226,11 @@
         return { id, urlName, link: pageLink(urlName) };
       },
       // Adds a course file under web_resources/; returns { id, link }.
-      file(id, path, content) {
-        const href = "web_resources/" + String(path).replace(/^\/+/, "");
+      // opts.hidden: put it in a folder that's hidden from students in Canvas.
+      file(id, path, content, opts = {}) {
+        const rel = String(path).replace(/^\/+/, "");
+        if (opts.hidden) hiddenFolders.add(rel.split("/")[0]);
+        const href = "web_resources/" + rel;
         files[href] = content;
         resources.push('    <resource identifier="' + x(id) + '" type="webcontent" href="' + href + '"><file href="' + href + '"/></resource>');
         return { id, link: fileLink(href), href };
@@ -242,13 +246,32 @@
       manifest(modules) {
         files["course_settings/module_meta.xml"] = moduleMetaXml(modules);
         files["course_settings/canvas_export.txt"] = "Exported from OER Course Studio in Canvas's course-export format.\n";
-        resources.push('    <resource identifier="' + x(identifier) + '_settings" type="' + LOR + '" href="course_settings/canvas_export.txt"><file href="course_settings/module_meta.xml"/><file href="course_settings/canvas_export.txt"/></resource>');
+        if (hiddenFolders.size) {
+          // Canvas reads folder visibility from files_meta.xml: these folders arrive hidden from students.
+          files["course_settings/files_meta.xml"] = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<fileMeta xmlns="' + CANVAS_NS + '" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="' + CANVAS_NS + " " + CANVAS_XSD + '">',
+            "  <folders>",
+            ...[...hiddenFolders].map((f) => '    <folder path="' + x(f) + '">' + NL + "      <hidden>true</hidden>" + NL + "    </folder>"),
+            "  </folders>",
+            "</fileMeta>"
+          ].join(NL);
+        }
+        resources.push('    <resource identifier="' + x(identifier) + '_settings" type="' + LOR + '" href="course_settings/canvas_export.txt"><file href="course_settings/module_meta.xml"/>' +
+          (hiddenFolders.size ? '<file href="course_settings/files_meta.xml"/>' : "") + '<file href="course_settings/canvas_export.txt"/></resource>');
+        // Other LMSs read the organization and ignore Canvas's unpublished settings, so instructor-only
+        // items are gathered under one clearly labeled heading there.
+        const orgItem = (it) => '          <item identifier="org_' + x(it.id) + '" identifierref="' + x(it.ref) + '"><title>' + x(it.title) + "</title></item>";
         const org = modules.map((m) => [
           '        <item identifier="org_' + x(m.id) + '">',
           "          <title>" + x(m.title) + "</title>",
-          ...m.items.filter((it) => it.ref).map((it) => '          <item identifier="org_' + x(it.id) + '" identifierref="' + x(it.ref) + '"><title>' + x(it.title) + "</title></item>"),
+          ...m.items.filter((it) => it.ref && it.published !== false).map(orgItem),
           "        </item>"
         ].join(NL));
+        const hiddenItems = modules.flatMap((m) => m.items.filter((it) => it.ref && it.published === false).map((it) => ({ ...it, title: m.title + ": " + it.title })));
+        if (hiddenItems.length) {
+          org.push(['        <item identifier="org_instructor_only">', "          <title>Instructor only (hide before publishing)</title>", ...hiddenItems.map(orgItem), "        </item>"].join(NL));
+        }
         return [
           '<?xml version="1.0" encoding="UTF-8"?>',
           '<manifest identifier="' + x(identifier) + '" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1" xmlns:lom="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/resource" xmlns:lomimscc="http://ltsc.ieee.org/xsd/imsccv1p1/LOM/manifest" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
