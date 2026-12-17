@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-18"></script>
-  <script src="assets/ai-providers.js?v=2027-01-18"></script>
-  <script src="assets/studio-store.js?v=2027-01-18"></script>
-  <script src="assets/studio-shell.js?v=2027-01-18"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-18"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-18"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-18"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-18"></script>
-  <script src="assets/openstax-content.js?v=2027-01-18"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-18"></script>
-  <script src="assets/slide-design.js?v=2027-01-18"></script>
-  <script src="assets/course-extras.js?v=2027-01-18"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-18"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-19"></script>
+  <script src="assets/ai-providers.js?v=2027-01-19"></script>
+  <script src="assets/studio-store.js?v=2027-01-19"></script>
+  <script src="assets/studio-shell.js?v=2027-01-19"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-19"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-19"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-19"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-19"></script>
+  <script src="assets/openstax-content.js?v=2027-01-19"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-19"></script>
+  <script src="assets/slide-design.js?v=2027-01-19"></script>
+  <script src="assets/course-extras.js?v=2027-01-19"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-19"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -890,6 +890,7 @@
     ];
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
+      { id: "checkin", label: "Check-in (3 ungraded self-check questions at the end of Practice)" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
@@ -901,7 +902,7 @@
       // Question bank: extra questions per module outcome (0 = none), for Canvas question banks and random draws.
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
+      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
       // Course materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -2671,9 +2672,10 @@
         const mats = (mod.materials || []).filter((x) => !x.instructorOnly && (x.source === "generated" || x.url));
         const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
         const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" } }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))];
+        const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
         const practice = [
-          ...(a || mod.formativeCheck ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : []),
-          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))
+          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } })),
+          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
         if (graded) {
@@ -3045,7 +3047,7 @@
         const assessExpect = studio.apiKey ? 40 : 2;
         const assessRows = [
           nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
-          { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" },
+          plan.include?.checkin !== false ? { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" } : null,
           plan.include?.scenario ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
           plan.include?.discussion ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
           plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
@@ -3218,7 +3220,7 @@
             };
             const prev = existing || {};
             const doQuiz = wanted > 0 && (!retryParts || retryParts.includes("quiz"));
-            const doCheck = !retryParts || retryParts.includes("checkin");
+            const doCheck = plan.include.checkin !== false && (!retryParts || retryParts.includes("checkin"));
             const doW = !retryParts || retryParts.includes("written");
             // Question bank: one request per outcome, each tagged with its outcome.
             const perOutcome = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
@@ -3418,7 +3420,7 @@
             built = {
               ...base,
               quiz: book.items,
-              checkIn: book.checkIn,
+              checkIn: plan.include.checkin !== false ? book.checkIn : [],
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
@@ -5995,8 +5997,8 @@
         const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
         const learn = ["<li>" + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>",
           ...(L.materials || []).filter((x) => x.cat === "learn").map(li)];
-        const practice = [...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding</li>"] : []),
-          ...(L.materials || []).filter((x) => x.cat !== "learn").map(li)];
+        const practice = [...(L.materials || []).filter((x) => x.cat !== "learn").map(li),
+          ...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding before the graded work</li>"] : [])];
         const graded = (L.graded || []).map((x) => "<li>" + a(x.link, x.title) + "</li>");
         const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
         lines.push("<h2>This module</h2>");
@@ -6482,7 +6484,8 @@
 
             // Formative check-in: an ungraded practice quiz.
             let checkIn = null;
-            if (a || m.formativeCheck) {
+            const wantsCheckIn = a ? (a.include?.checkin !== false && normalizePlan(m.assessmentPlan).include.checkin !== false) : (m.formativeCheck && normalizePlan(m.assessmentPlan).include.checkin !== false);
+            if (wantsCheckIn) {
               const ci = await checkInItemsFor(m, a);
               if (ci.items.length) {
                 if (ci.from === "book") checkInsFromBook.push(n);
@@ -6526,9 +6529,10 @@
               { id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id },
               ...matItems.filter((it) => it.cat === "learn")
             ]);
+            // The check-in comes last in Practice: a final self-check after the readings and practice, before the graded work.
             section("practice", "Practice (optional, ungraded)", [
-              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []),
-              ...matItems.filter((it) => it.cat === "practice")
+              ...matItems.filter((it) => it.cat === "practice"),
+              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : [])
             ]);
             section("graded", "Graded work", [
               ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
@@ -8621,7 +8625,7 @@
                                         ...ASSESSMENT_COMPONENTS.filter((c) => c.id !== "quiz" && modPlan.include[c.id]).map((c) => c.label.toLowerCase())
                                       ].filter(Boolean).join(" · ") || "nothing selected"}
                                       {modPlan.notes ? " · your notes" : ""}
-                                      {!modAssess?.generatedAt && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
+                                      {!modAssess?.generatedAt && modPlan.include.checkin !== false && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
                                     </div>
                                     )}
                                   </div>
@@ -8922,7 +8926,7 @@
                                             <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}>{q.question} <span className="text-emerald-800">({(q.options || [])[q.correctIndex || 0]})</span></li>)}</ol>
                                           </details>
                                         ) : (
-                                          <p className="text-[11px] text-slate-500">No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile.</p>
+                                          <p className="text-[11px] text-slate-500">{activeAssessData.include && activeAssessData.include.checkin === false ? "No check-in: it's turned off in this module's choices." : "No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile."}</p>
                                         )}
                                         {(activeAssessData.quiz || []).map((q, qIdx) => (
                                           <div key={qIdx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
