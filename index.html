@@ -3262,11 +3262,15 @@
           return { mod: m, parts, mats, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map((k) => window.CourseExtras.typeInfo(k).label.toLowerCase())] };
         }).filter(Boolean);
       };
+      // Runs in the progress window: the missing assessment parts first, then the materials, with one summary.
       const retryUnfinishedAiWork = async () => {
         const list = unfinishedAiWork();
-        const withParts = list.filter((x) => x.parts.length);
-        list.filter((x) => x.mats.length).forEach((x) => runMaterialJob(x.mod, x.mats));
-        if (withParts.length) await runModuleBatch(withParts.map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })), "Trying again for what the AI didn't finish");
+        if (!list.length) return;
+        await runModuleBatch(
+          list.filter((x) => x.parts.length).map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })),
+          "Trying again for what the AI didn't finish",
+          list.filter((x) => x.mats.length).map((x) => ({ mod: x.mod, kinds: x.mats }))
+        );
       };
       // The quiz review walkthrough: null, or the module numbers it covers.
       const [quizReview, setQuizReview] = useState(null);
