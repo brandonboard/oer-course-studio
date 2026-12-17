@@ -3630,6 +3630,16 @@
       };
       const gotoModuleCard = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
       const [exportWalk, setExportWalk] = useState(null); // key of the step shown, or null
+      // The in-class activity step keeps the modules it opened with until each is confirmed, so writing or
+      // suggesting an activity doesn't make the module vanish before it's been read.
+      const [walkActivityMods, setWalkActivityMods] = useState(null);
+      useEffect(() => {
+        if (exportWalk !== "activity") { setWalkActivityMods(null); return; }
+        if (walkActivityMods == null) {
+          const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
+          setWalkActivityMods(blank);
+        }
+      }, [exportWalk]);
       // The list of what the AI didn't finish, by module, with Try again / Keep per item (used in the
       // "Show me" window and in the export walkthrough). start(entries, title) runs a retry.
       const renderUnfinishedList = (start) => {
@@ -7127,7 +7137,10 @@
             })()}
 
             {exportWalk && (() => {
-              const steps = readinessItems().filter((x) => !x.ok);
+              const steps0 = readinessItems().filter((x) => !x.ok);
+              // The activity step stays while modules from its list still wait to be confirmed.
+              const steps = exportWalk === "activity" && (walkActivityMods || []).length && !steps0.some((x) => x.key === "activity")
+                ? [...steps0, { key: "activity", soft: true, nums: walkActivityMods, text: "" }] : steps0;
               const cur = steps.find((x) => x.key === exportWalk);
               const idx = cur ? steps.indexOf(cur) : -1;
               const next = steps.find((x, i) => i > idx && x.key !== exportWalk) || steps.find((x) => x.key !== exportWalk);
@@ -7170,24 +7183,33 @@
                         })}
                       </div>
                     );
-                  case "activity":
+                  case "activity": {
+                    const list = walkActivityMods || cur.nums;
                     return (
                       <div className="space-y-3" data-walk-activities>
-                        <p className="text-slate-600">What students do together in class (or live online). Write one, have one suggested, or leave them blank if you plan class time yourself.</p>
-                        {cur.nums.map((n) => {
+                        <p className="text-slate-600">What students do together in class (or live online). Write one or have one suggested, check it, then mark it good. Or leave them blank if you plan class time yourself.</p>
+                        {!list.length && <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ Every module here has an activity.</p>}
+                        {list.map((n) => {
                           const m = modOf(n);
                           if (!m) return null;
+                          const text = baseActivity(m);
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
-                              <textarea rows={2} value={baseActivity(m)} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
-                              <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : "✨ Suggest one"}</button>
+                              <textarea rows={3} value={text} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                              <div className="flex gap-2 flex-wrap">
+                                <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "✨ Suggest a different one" : "✨ Suggest one"}</button>
+                                <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
+                              </div>
                             </div>
                           );
                         })}
-                        <button type="button" data-walk-activity-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true })} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the rest blank (fine as is)</button>
+                        {list.some((n) => !String((modOf(n) || {}).activeLearning || "").trim()) && (
+                          <button type="button" data-walk-activity-ok onClick={() => { commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }); setWalkActivityMods((l) => (l || []).filter((n) => String((modOf(n) || {}).activeLearning || "").trim())); }} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the blank ones blank (fine as is)</button>
+                        )}
                       </div>
                     );
+                  }
                   case "data":
                     return (
                       <div className="space-y-2" data-walk-data>
