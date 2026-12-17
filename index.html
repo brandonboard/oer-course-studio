@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-08"></script>
-  <script src="assets/ai-providers.js?v=2027-01-08"></script>
-  <script src="assets/studio-store.js?v=2027-01-08"></script>
-  <script src="assets/studio-shell.js?v=2027-01-08"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-08"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-08"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-08"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-08"></script>
-  <script src="assets/openstax-content.js?v=2027-01-08"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-08"></script>
-  <script src="assets/slide-design.js?v=2027-01-08"></script>
-  <script src="assets/course-extras.js?v=2027-01-08"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-08"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-09"></script>
+  <script src="assets/ai-providers.js?v=2027-01-09"></script>
+  <script src="assets/studio-store.js?v=2027-01-09"></script>
+  <script src="assets/studio-shell.js?v=2027-01-09"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-09"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-09"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-09"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-09"></script>
+  <script src="assets/openstax-content.js?v=2027-01-09"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-09"></script>
+  <script src="assets/slide-design.js?v=2027-01-09"></script>
+  <script src="assets/course-extras.js?v=2027-01-09"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-09"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -106,27 +106,37 @@
     }
 
     // A few preset numbers plus "Custom…" with a number box.
-    function CountPicker({ value, presets, unit, min, max, onChange, label, testId, selectClassName }) {
+    // live: every valid number typed is used right away (fine where nothing is rebuilt yet).
+    // applyLabel(n): the change waits for an explicit button, e.g. "Rebuild as 9 modules" (for changes that rework the course).
+    function CountPicker({ value, presets, unit, min, max, onChange, label, testId, selectClassName, live = false, applyLabel = null, applyHint = "" }) {
       const isPreset = presets.includes(Number(value));
       const [custom, setCustom] = useState(!isPreset);
       const [draft, setDraft] = useState(String(value || ""));
+      const [pending, setPending] = useState(null); // with applyLabel: the number chosen but not applied yet
       useEffect(() => {
         setDraft(String(value || ""));
+        setPending(null);
         if (!presets.includes(Number(value))) setCustom(true);
       }, [value]);
+      const valid = (n) => n >= min && n <= max;
+      const choose = (n) => {
+        if (!valid(n)) return;
+        if (applyLabel) setPending(n === Number(value) ? null : n);
+        else if (n !== Number(value)) onChange(n);
+      };
       const commit = () => {
         const n = parseInt(draft, 10);
-        if (n >= min && n <= max) { if (n !== Number(value)) onChange(n); }
+        if (valid(n)) choose(n);
         else setDraft(String(value || ""));
       };
       return (
-        <div className="flex items-center gap-1.5" data-count-picker={testId}>
+        <div className="flex items-center gap-1.5 flex-wrap" data-count-picker={testId}>
           <select
             aria-label={label}
-            value={custom ? "custom" : String(value)}
+            value={custom ? "custom" : String(pending || value)}
             onChange={(e) => {
               if (e.target.value === "custom") setCustom(true);
-              else { setCustom(false); onChange(parseInt(e.target.value, 10)); }
+              else { setCustom(false); choose(parseInt(e.target.value, 10)); }
             }}
             className={selectClassName}
           >
@@ -141,12 +151,24 @@
               aria-label={"Custom number of " + unit}
               data-count-custom={testId}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                const n = parseInt(e.target.value, 10);
+                if (live && valid(n) && n !== Number(value)) onChange(n);
+                if (applyLabel) setPending(valid(n) && n !== Number(value) ? n : null);
+              }}
+              onBlur={() => { if (!applyLabel) commit(); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (applyLabel && pending) { onChange(pending); } else commit(); } }}
               className="w-16 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
             />
           )}
+          {applyLabel && pending && (
+            <span className="flex items-center gap-1.5">
+              <button type="button" data-count-apply={testId} onClick={() => onChange(pending)} className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold">{applyLabel(pending)}</button>
+              <button type="button" data-count-cancel={testId} onClick={() => { setPending(null); setDraft(String(value || "")); setCustom(!presets.includes(Number(value))); }} className="text-[11px] font-semibold text-slate-600 hover:underline">Cancel</button>
+            </span>
+          )}
+          {applyLabel && pending && applyHint && <p className="basis-full text-[10px] text-slate-600" data-count-hint={testId}>{applyHint}</p>}
         </div>
       );
     }
@@ -1749,6 +1771,7 @@
     function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry }) {
       const CE = window.CourseExtras;
       const busy = ((job && job.items) || []).filter((it) => it.status === "running" || it.status === "pending").map((it) => it.kind);
+      const [confirmRemove, setConfirmRemove] = useState(null); // material id waiting for "Delete?" to be answered
       const [form, setForm] = useState({ type: "video", title: "", url: "", minutes: "" });
       const [viewId, setViewId] = useState(null);
       const setItem = (id, patch) => onChange(materials.map((m) => (m.id === id ? { ...m, ...patch } : m)));
@@ -1800,14 +1823,20 @@
                       <input type="number" min="0" step="5" aria-label={"Student minutes for " + m.title} value={m.minutes || ""} onChange={(e) => setItem(m.id, { minutes: e.target.value })} className="w-14 px-1 py-0.5 border border-slate-300 rounded" placeholder="min" />
                       min
                     </label>
-                    <label className="flex items-center gap-1 text-slate-500" title="Instructor-only materials are left out of student exports">
+                    <label className="flex items-center gap-1 text-slate-500" title="Exported to your LMS but hidden from students (unpublished in Canvas)">
                       <input type="checkbox" checked={Boolean(m.instructorOnly)} onChange={(e) => setItem(m.id, { instructorOnly: e.target.checked })} />
                       instructor only
                     </label>
                     {m.source === "generated" && <button type="button" onClick={() => setViewId(viewId === m.id ? null : m.id)} className="font-semibold text-indigo-700 hover:underline">{viewId === m.id ? "Close" : "View"}</button>}
                     {m.source === "generated" && <button type="button" onClick={() => download(m)} className="font-semibold text-indigo-700 hover:underline">Download{m.slides ? " .pptx" : m.cards ? " .csv" : ""}</button>}
                     {m.source === "generated" && CE.typeInfo(m.type).generate && <button type="button" disabled={busy.includes(m.type)} onClick={() => onGenerate(m.type)} className="font-semibold text-indigo-700 hover:underline disabled:opacity-40" data-regenerate={m.type}>{busy.includes(m.type) ? "Regenerating…" : "Regenerate"}</button>}
-                    <button type="button" aria-label={"Remove " + m.title} onClick={() => onChange(materials.filter((x) => x.id !== m.id))} className="text-rose-600 font-bold">×</button>
+                    {confirmRemove === m.id
+                      ? <span className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200" data-confirm-remove={m.type}>
+                          <span className="text-rose-900 font-semibold">Delete this {CE.typeInfo(m.type).label.toLowerCase()}? This can't be undone.</span>
+                          <button type="button" data-confirm-remove-yes onClick={() => { setConfirmRemove(null); onChange(materials.filter((x) => x.id !== m.id)); }} className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold">Delete</button>
+                          <button type="button" onClick={() => setConfirmRemove(null)} className="font-semibold text-slate-700 hover:underline">Keep</button>
+                        </span>
+                      : <button type="button" aria-label={"Delete " + m.title} data-remove-material={m.type} onClick={() => setConfirmRemove(m.id)} className="font-semibold text-rose-700 hover:underline">✕ Delete</button>}
                   </div>
                 </li>
               ))}
@@ -1974,6 +2003,12 @@
       const [iaiJustificationNotes, setIaiJustificationNotes] = useState(() =>
         initialSnapshot ? initialSnapshot.iaiJustificationNotes || "" : readLegacyKey("iai_alignment_notes_v1") || ""
       );
+
+      // The empty course made when the last course is deleted: importing fills it in place of adding another course.
+      const isPlaceholderCourse = () =>
+        String(studio.courseCode || "") === "NEW 101" && /Import Syllabus to Populate/i.test(String(studio.courseTitle || "")) &&
+        ((studio.graph && studio.graph.nodes) || []).every((n) => String(n.id).startsWith("new_")) &&
+        !(studio.oerSources || []).length && !Object.keys(moduleAssessments || {}).length;
 
       // Course reader data (curated readings per module) is built and owned by remix.html and stored
       // separately (assets/oer-remix-core.js). This page only reads it, for its LMS exports.
@@ -2920,6 +2955,31 @@
             return { ...m, title: t || m.title, autoTitle: t || m.autoTitle };
           });
         }
+        if (!ctx.fresh && countChanged && !ctx.moduleTitles.length) {
+          // Keep the course's own module names through a regroup: merged modules carry both names,
+          // a module split in two becomes "Topic (Part 1 of 2)". Titles typed by hand were kept above.
+          const base = (t) => String(t || "").replace(/\s*\(Part \d+ of \d+\)\s*$/, "").trim();
+          // Each topic remembers the module name it came from (topicNames), so names survive merging and splitting back.
+          const nameOf = (id) => {
+            const o = modules.find((x) => (x.conceptIds || []).includes(id));
+            // A title typed by hand stays with its own module; topics take the automatic name.
+            return o ? ((o.topicNames || {})[id] || base(titleWasEdited(o) ? o.autoTitle : o.title)) : "";
+          };
+          const namesFor = plan.modules.map((m) => [...new Set((m.conceptIds || []).map(nameOf).filter(Boolean))]);
+          plan.modules = plan.modules.map((m, j) => {
+            const topicNames = {};
+            (m.conceptIds || []).forEach((id) => { const nm = nameOf(id); if (nm) topicNames[id] = nm; });
+            if (match.has(j) && titleWasEdited(modules[match.get(j)])) return { ...m, topicNames };
+            const names = namesFor[j];
+            if (!names.length) return m;
+            let t = names.length > 3 ? names[0] + " & " + (names.length - 1) + " more topics" : names.join(" & ");
+            if (names.length === 1) {
+              const sharing = namesFor.map((ns, k) => (ns.length === 1 && ns[0] === names[0] ? k : -1)).filter((k) => k >= 0);
+              if (sharing.length > 1) t = names[0] + " (Part " + (sharing.indexOf(j) + 1) + " of " + sharing.length + ")";
+            }
+            return { ...m, title: t, autoTitle: t, topicNames };
+          });
+        }
         plan.modules = applyWeekLabels(plan.modules, plan.courseWeeks);
         return commitPlan(plan);
       };
@@ -3239,8 +3299,11 @@
           let activeOerForNewCourse = safeOerSources;
 
           if (importAsNewProject || isDifferentCourse || isSampleCourse) {
-            targetProjId = "proj_" + Date.now().toString(36);
-            setActiveProjectId(targetProjId);
+            // An untouched placeholder course is filled in, not kept beside the new one.
+            if (!isPlaceholderCourse()) {
+              targetProjId = "proj_" + Date.now().toString(36);
+              setActiveProjectId(targetProjId);
+            }
             studio.setStatusBanner(""); // a message about the previous course doesn't belong to the new one
             activeOerForNewCourse = [];
             studio.setOerSources([]);
@@ -3634,9 +3697,7 @@
         if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) return;
         const msg = "Module " + n + " materials: " + (made.length ? made.join(", ") + " ready" : "none built") +
           (notes.length ? ". Check " + notes.join(", ") + " in the module's Course materials." : ".");
-        // Don't cover a message that has a button (such as Try again for the assessments).
-        const cur = studio.getStatusBanner ? studio.getStatusBanner() : null;
-        if (!(cur && cur.action && cur.text)) studio.setStatusBanner(msg);
+        studio.setStatusBanner(msg); // problems with a Try again stay listed above it
         notifyIfHidden(msg);
       };
       // Another course opened: its modules aren't the ones these jobs were writing to.
@@ -3646,6 +3707,7 @@
         Object.values(materialJobCtl.current).forEach((c) => c.abort());
         materialJobCtl.current = {};
         materialQueue.current = {};
+        if (studio.clearStatusIssues) studio.clearStatusIssues(); // their Try again belongs to the other course
         setMaterialJobs({});
       }, [activeProjectId]);
 
@@ -3658,11 +3720,12 @@
         const { waitSec, reason, model, next, attempt, until, of } = info || {};
         if (reason === "queued") return "Waiting its turn: the app sends two AI requests at a time so the provider isn't flooded";
         const left = until ? Math.max(0, Math.ceil((until - now) / 1000)) : waitSec;
-        if (reason === "no reply") { const sec = info.afterSec || 180; return "No reply after " + (sec >= 120 ? Math.round(sec / 60) + " minutes" : sec + " s") + "; asking again"; }
-        if (reason === "retrying") return "Asking again" + (attempt ? " (attempt " + attempt + " of " + (of || 3) + ")" : "") + "…";
-        if (reason === "daily limit") return "Today's free limit is used up on " + model + (next ? "; trying " + next + " instead" : "");
-        if (reason === "switching model") return model + " is rate-limited" + (next ? "; trying " + next + " instead" : "");
-        return (reason === "rate limit" ? "The AI provider's per-minute limit was reached" : "The AI provider is busy") + "; asking again in " + left + " s";
+        // Calm wording: other requests keep going while one waits, and nothing is lost.
+        if (reason === "no reply") { const sec = info.afterSec || 180; return "One request got no reply in " + (sec >= 120 ? Math.round(sec / 60) + " minutes" : sec + " s") + ", so it's being sent again. Still working."; }
+        if (reason === "retrying") return "Sending one request again" + (attempt ? " (try " + attempt + " of " + (of || 3) + ")" : "") + ". Still working.";
+        if (reason === "daily limit") return "Today's free limit is used up on " + model + (next ? "; switching to " + next + ". Still working." : ".");
+        if (reason === "switching model") return model + " hit its per-minute limit" + (next ? "; switching to " + next + ". Still working." : ".");
+        return (reason === "rate limit" ? "The AI service's per-minute limit was reached" : "The AI service is busy for a moment") + ", so one request will retry automatically in " + left + " s. Still working; nothing is lost.";
       };
       // Pauses a running job to ask what to do after an AI failure. Resolves "retry" or "skip".
       const aiChoiceRef = useRef(null);
@@ -5061,47 +5124,52 @@
             const a = (m.assessmentMode === "own" || m.assessmentMode === "none") ? null : moduleAssessments[n];
             const links = { readings: readingPage[n].link, materials: [], graded: [] };
 
-            // Materials as their own Canvas items (instructor-only ones stay out of the course).
-            // Materials sort into "Learn" (lecture-style) and "Practice" (optional self-study).
+            // Materials as their own Canvas items. Learn (lecture-style) and Practice (optional self-study) are
+            // for students; instructor-only ones (lecture notes, answer keys, test banks…) are exported too, but
+            // unpublished, in a hidden files folder, and left off the overview page students see.
             const LEARN_TYPES = new Set(["slides", "notes", "video"]);
             const matItems = [];
-            for (const item of (m.materials || []).filter((x) => !x.instructorOnly)) {
+            for (const item of (m.materials || [])) {
               const title = item.title || CE.typeInfo(item.type).label;
-              const cat = LEARN_TYPES.has(item.type) ? "learn" : "practice";
+              const hidden = Boolean(item.instructorOnly);
+              const cat = hidden ? "instructor" : LEARN_TYPES.has(item.type) ? "learn" : "practice";
               const minutes = parseFloat(item.minutes) > 0 ? " (about " + item.minutes + " min)" : "";
+              const pub = hidden ? { published: false } : {};
+              const link = (entry) => { if (!hidden) links.materials.push(entry); };
+              const dir = hidden ? "instructor-only/" : "";
               if (item.source === "generated" && item.problems) {
                 const qs = CC.practiceQuestions(item.problems);
                 if (qs.some((q) => q.type === "essay")) oldPractice += 1;
-                const q = pkg.quiz({ id: "quiz_prac_" + item.id, title, practice: true, published: true, questions: qs,
+                const q = pkg.quiz({ id: "quiz_prac_" + item.id, title, practice: true, published: !hidden, questions: qs,
                   description: "<p>Ungraded practice. Take it as many times as you like; each answer shows whether it's right, with a worked solution.</p>" });
-                matItems.push({ cat, id: "item_" + item.id, type: "Quizzes::Quiz", title, ref: q.id });
-                links.materials.push({ cat, title, link: q.link, minutes });
+                matItems.push({ cat, id: "item_" + item.id, type: "Quizzes::Quiz", title, ref: q.id, ...pub });
+                link({ cat, title, link: q.link, minutes });
               } else if (item.source === "generated" && item.cards) {
                 // A flip-card deck (a file, so its script runs) shown in the page, with the list as a fallback.
-                const deck = pkg.file("deck_" + item.id, "flashcards/" + CC.slugify(title) + ".html", CC.flashcardsDeckHtml(item));
+                const deck = pkg.file("deck_" + item.id, dir + "flashcards/" + CC.slugify(title) + ".html", CC.flashcardsDeckHtml(item), { hidden });
                 const pg = pkg.page("page_" + item.id, title,
                   "<p>Flip through the cards: try to answer, then click the card to check. Mark each one &ldquo;Got it&rdquo; or &ldquo;Review again&rdquo;.</p>" +
                   "<p><iframe src='" + deck.link + "' title='" + escapeXml(title) + "' width='100%' height='480' style='border:0;max-width:680px'></iframe></p>" +
                   "<p><a href='" + deck.link + "' target='_blank' rel='noopener'>Open the flashcards in a new tab</a></p>" +
-                  "<details><summary>All cards as a list</summary>" + CC.flashcardsPageBody(item) + "</details>");
-                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
-                links.materials.push({ cat, title, link: pg.link, minutes });
+                  "<details><summary>All cards as a list</summary>" + CC.flashcardsPageBody(item) + "</details>", pub);
+                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id, ...pub });
+                link({ cat, title, link: pg.link, minutes });
               } else if (item.source === "generated" && item.slides) {
                 try {
                   const blob = await CE.slidesToPptxBlob(item, item.theme || slideStyle, deckMetaFor(m));
-                  const f = pkg.file("file_" + item.id, "slides/" + CC.slugify(title) + ".pptx", blob);
-                  matItems.push({ cat, id: "item_" + item.id, type: "Attachment", title, ref: f.id });
-                  links.materials.push({ cat, title, link: f.link, minutes });
+                  const f = pkg.file("file_" + item.id, dir + "slides/" + CC.slugify(title) + ".pptx", blob, { hidden });
+                  matItems.push({ cat, id: "item_" + item.id, type: "Attachment", title, ref: f.id, ...pub });
+                  link({ cat, title, link: f.link, minutes });
                 } catch (err) { slideFailures += 1; console.warn(err); }
               } else if (item.source === "generated") {
                 const body = htmlBody(CE.materialBodyHtml(item));
                 if (!body) continue;
-                const pg = pkg.page("page_" + item.id, title, body);
-                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id });
-                links.materials.push({ cat, title, link: pg.link, minutes });
+                const pg = pkg.page("page_" + item.id, title, body, pub);
+                matItems.push({ cat, id: "item_" + item.id, type: "WikiPage", title, ref: pg.id, ...pub });
+                link({ cat, title, link: pg.link, minutes });
               } else if (item.url) {
-                matItems.push({ cat, id: "item_" + item.id, type: "ExternalUrl", title, url: item.url, newTab: true });
-                links.materials.push({ cat, title, link: item.url, minutes, external: true });
+                matItems.push({ cat, id: "item_" + item.id, type: "ExternalUrl", title, url: item.url, newTab: true, ...pub });
+                link({ cat, title, link: item.url, minutes, external: true });
               }
             }
 
@@ -5134,9 +5202,9 @@
             // Overview, then three labeled groups with their items indented: Learn, Practice, Graded work.
             cm.items.push({ id: "item_mod_" + n + "_page", type: "WikiPage", title: "Module " + n + " Overview", ref: overview.id });
             const strip = ({ cat, ...it }) => ({ ...it, indent: 1 });
-            const section = (key, label, list) => {
+            const section = (key, label, list, extra = {}) => {
               if (!list.length) return;
-              cm.items.push({ id: "item_hdr_" + n + "_" + key, type: "ContextModuleSubHeader", title: label });
+              cm.items.push({ id: "item_hdr_" + n + "_" + key, type: "ContextModuleSubHeader", title: label, ...extra });
               list.forEach((it) => cm.items.push(strip(it)));
             };
             section("learn", "Learn", [
@@ -5145,12 +5213,13 @@
             ]);
             section("practice", "Practice (optional, ungraded)", [
               ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []),
-              ...matItems.filter((it) => it.cat !== "learn")
+              ...matItems.filter((it) => it.cat === "practice")
             ]);
             section("graded", "Graded work", [
               ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
               ...(modQuiz ? [{ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id }] : [])
             ]);
+            section("instructor", "Instructor only (hidden from students)", matItems.filter((it) => it.cat === "instructor"), { published: false });
             canvasModules.push(cm);
           }
           if (checkInsFromBook.length) notes.push("Check-ins for Module" + (checkInsFromBook.length === 1 ? " " : "s ") + checkInsFromBook.join(", ") + " were built from the book's key terms because those modules were built before check-ins existed; rebuild them to have check-ins written with their assessments.");
@@ -6160,6 +6229,8 @@
                           min={MODULE_COUNT_MIN}
                           max={MODULE_COUNT_MAX}
                           onChange={(n) => handleUpdateModalityOrCount(studio.courseModality || "In-Person", n)}
+                          applyLabel={(n) => "Rebuild as " + n + " modules"}
+                          applyHint="Topics are regrouped into the new number of modules; module names, readings, assessments and materials move with their topics. Undo brings the old version back."
                           selectClassName="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
                         />
                       </div>
@@ -6265,7 +6336,7 @@
                     const allBuilt = needs.every((m) => { const a = moduleAssessments[m.moduleNumber]; return a && (a.generatedAt || (a.quiz || []).length); });
                     const exported = Boolean(studio.generatedModulePlan?.exportedOnce);
                     const steps = [
-                      { done: true, text: "Start the course (outcomes and modules drafted)" },
+                      { done: !isPlaceholderCourse(), text: "Start the course (outcomes and modules drafted)", go: () => setNewCourseChooser({ replaceSample: true }), goText: "Import a syllabus" },
                       { done: hasBook, text: "Add a textbook or other open resource", go: () => setActiveTab("oer"), goText: "OER Library" },
                       { done: hasBook && allReadings, text: "Every module has a reading (open them to check)", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
                       { done: allBuilt, text: "Build assessments (and any course materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
@@ -6641,7 +6712,7 @@
                                 )}
                               </Fold>
 
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div>
                                 <div>
                                   <div className="flex items-center justify-between gap-2 mb-1">
                                     <label className="block text-[10px] font-bold uppercase text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
@@ -6664,22 +6735,6 @@
                                       <strong>🌱 Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
                                     </p>
                                   )}
-                                </div>
-                                <div>
-                                  <div className="block text-[10px] font-bold uppercase text-emerald-800 mb-1">Check-in (ungraded)</div>
-                                  {(() => {
-                                    const ci = (moduleAssessments[mod.moduleNumber] && moduleAssessments[mod.moduleNumber].checkIn) || [];
-                                    return ci.length ? (
-                                      <div className="p-2 rounded-md border border-emerald-200 bg-emerald-50/50 text-[11px] text-slate-700" data-checkin-summary={mod.moduleNumber}>
-                                        <ol className="list-decimal pl-4 space-y-0.5">{ci.map((q, i) => <li key={i}>{q.question}</li>)}</ol>
-                                        <p className="mt-1 text-slate-500">In Canvas: &ldquo;Module {mod.moduleNumber} Check-in&rdquo;, a practice quiz students can retake. Edit the questions under the assessments&rsquo; Quiz tab.</p>
-                                      </div>
-                                    ) : (
-                                      <p className="p-2 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-600" data-checkin-summary={mod.moduleNumber}>
-                                        Three quick questions are written when this module&rsquo;s assessments are built. They become an ungraded practice quiz in Canvas so students can check their understanding.
-                                      </p>
-                                    );
-                                  })()}
                                 </div>
                               </div>
 
@@ -6785,6 +6840,7 @@
                                         ...ASSESSMENT_COMPONENTS.filter((c) => c.id !== "quiz" && modPlan.include[c.id]).map((c) => c.label.toLowerCase())
                                       ].filter(Boolean).join(" · ") || "nothing selected"}
                                       {modPlan.notes ? " · your notes" : ""}
+                                      {!modAssess?.generatedAt && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
                                     </div>
                                     )}
                                   </div>
@@ -6800,7 +6856,7 @@
                                       {generatingModNum === mod.moduleNumber && (
                                         <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
                                       )}
-                                      {isPlanOpen ? "Close Plan" : modAssess?.generatedAt ? "✨ Plan & Rebuild" : "✨ Plan & Build Assessments"}
+                                      {isPlanOpen ? "Close choices" : modAssess?.generatedAt ? "Change assessments…" : "Choose assessments…"}
                                     </button>
                                     <button
                                       type="button"
@@ -6853,6 +6909,7 @@
                                 {isPlanOpen && (
                                   <div className="p-4 border-t border-indigo-100 bg-white space-y-3" data-plan-form={mod.moduleNumber}>
                                     <div className="text-[11px] font-bold text-slate-800">What should Module {mod.moduleNumber}&rsquo;s assessments include?</div>
+                                    <p className="text-[10px] text-slate-600 -mt-1" data-plan-nothing-yet>Nothing is built until you click Build below.</p>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                       <div className="space-y-2">
                                         <div className="text-[10px] font-bold uppercase text-slate-500">Include</div>
@@ -6936,7 +6993,9 @@
                                         <div className="absolute z-20 bottom-full mb-1 left-0 w-72 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
                                       <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={(e) => {
+                                          const menu = e.currentTarget.closest("details");
+                                          if (menu) menu.open = false;
                                           const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
                                           const skipped = modules.length - targets.length;
                                           if (!window.confirm("Use this plan for " + targets.length + " modules?" + (skipped ? " " + skipped + " module(s) using your own assessments or none are left alone." : "") + " Each module keeps its own readings and notes.")) return;
@@ -6952,7 +7011,7 @@
                                       <button
                                         type="button"
                                         data-build-all
-                                        onClick={() => setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: true })}
+                                        onClick={(e) => { const menu = e.currentTarget.closest("details"); if (menu) menu.open = false; setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: true }); }}
                                         className="block w-full text-left px-3 py-2 hover:bg-indigo-50 text-[11px] font-semibold text-slate-800 border-t border-slate-100"
                                       >
                                         Use this plan and build every module…
@@ -6967,7 +7026,7 @@
                                       >
                                         {(() => {
                                           const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
-                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "");
+                                          return (studio.apiKey ? "✨ " : "") + "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
                                         })()}
                                       </button>
                                     </div>
@@ -6988,7 +7047,7 @@
                                     )}
                                     {!activeAssessData.generatedAt && (
                                       <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700">
-                                        Nothing built yet. Use <strong>Plan &amp; Build Assessments</strong> to choose what to include, or add questions yourself below.
+                                        Nothing built yet. Use <strong>Choose assessments…</strong> to pick what to include, then Build; or add questions yourself below.
                                       </div>
                                     )}
                                     <div className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2.5">
@@ -8806,6 +8865,7 @@
                           min={MODULE_COUNT_MIN}
                           max={MODULE_COUNT_MAX}
                           onChange={setImportModuleCount}
+                          live
                           selectClassName="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
                         />
                       </div>
@@ -8821,6 +8881,7 @@
                           min={1}
                           max={52}
                           onChange={setImportWeeks}
+                          live
                           selectClassName="w-full px-2.5 py-1.5 border border-indigo-300 rounded-md bg-white font-semibold text-slate-900"
                         />
                         <p className="text-[10px] text-slate-500 mt-0.5">Modules don&rsquo;t have to be one per week.</p>

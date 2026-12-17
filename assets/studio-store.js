@@ -70,9 +70,30 @@
     const [statusBanner, setStatusBannerText] = useState("");
     // An optional button on the banner, e.g. { label: "Try again", run }. A new message clears it.
     const [statusAction, setStatusAction] = useState(null);
+    // Two kinds of message: an ordinary one (replaced by the next), and problems with a button such as
+    // Try again (statusIssues), which stay listed until acted on, dismissed, or another course opens,
+    // so a later message can't hide them.
+    const [statusIssues, setStatusIssues] = useState([]); // [{ id, text, action }]
     const statusNow = React.useRef({ text: "", action: null }); // read by background jobs, whose copy of the state is old
-    const setStatusBanner = useCallback((text, action = null) => { statusNow.current = { text, action: action || null }; setStatusBannerText(text); setStatusAction(action || null); }, []);
-    const getStatusBanner = useCallback(() => statusNow.current, []);
+    const issuesNow = React.useRef([]);
+    const setIssues = (next) => { issuesNow.current = next; setStatusIssues(next); };
+    const setStatusBanner = useCallback((text, action = null) => {
+      if (action && text) {
+        const issue = { id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, action };
+        setIssues([...issuesNow.current.filter((x) => x.text !== text), issue]);
+        statusNow.current = { text, action };
+        return;
+      }
+      statusNow.current = { text, action: null };
+      setStatusBannerText(text);
+      setStatusAction(null);
+    }, []);
+    const dismissStatusIssue = useCallback((id) => setIssues(issuesNow.current.filter((x) => x.id !== id)), []);
+    const clearStatusIssues = useCallback(() => setIssues([]), []);
+    const getStatusBanner = useCallback(() => {
+      const open = issuesNow.current[issuesNow.current.length - 1];
+      return open ? { text: open.text, action: open.action } : statusNow.current;
+    }, []);
     const [isGenerating, setIsGenerating] = useState(false);
 
     // Save automatically whenever any workspace slice changes
@@ -274,7 +295,7 @@
       assessTargetId, setAssessTargetId, generatedAssessment, setGeneratedAssessment,
       targetCourseCode, setTargetCourseCode, targetCourseTitle, setTargetCourseTitle,
       targetCourseDesc, setTargetCourseDesc,
-      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, getStatusBanner, statusAction,
+      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, getStatusBanner, statusAction, statusIssues, dismissStatusIssue, clearStatusIssues,
       isGenerating, callGeminiJson, callAiJson, syncDownstreamStages,
       aiProvider, aiModel, aiProviderLabel, saveApiConfig,
       handleSelectPreset, handleGenerateGraph,
