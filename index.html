@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-17"></script>
-  <script src="assets/ai-providers.js?v=2027-01-17"></script>
-  <script src="assets/studio-store.js?v=2027-01-17"></script>
-  <script src="assets/studio-shell.js?v=2027-01-17"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-17"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-17"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-17"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-17"></script>
-  <script src="assets/openstax-content.js?v=2027-01-17"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-17"></script>
-  <script src="assets/slide-design.js?v=2027-01-17"></script>
-  <script src="assets/course-extras.js?v=2027-01-17"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-17"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-19"></script>
+  <script src="assets/ai-providers.js?v=2027-01-19"></script>
+  <script src="assets/studio-store.js?v=2027-01-19"></script>
+  <script src="assets/studio-shell.js?v=2027-01-19"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-19"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-19"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-19"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-19"></script>
+  <script src="assets/openstax-content.js?v=2027-01-19"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-19"></script>
+  <script src="assets/slide-design.js?v=2027-01-19"></script>
+  <script src="assets/course-extras.js?v=2027-01-19"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-19"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -890,6 +890,7 @@
     ];
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
+      { id: "checkin", label: "Check-in (3 ungraded self-check questions at the end of Practice)" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
@@ -898,8 +899,10 @@
     ];
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
+      // Question bank: extra questions per module outcome (0 = none), for Canvas question banks and random draws.
+      bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
+      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
       // Course materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -2058,6 +2061,50 @@
       );
     }
 
+    // A module's question bank: extra questions grouped by outcome, for Canvas question banks.
+    function QuestionBankPanel({ bank, hasAi, onChange, onAddToQuiz, onDownload, onBuild }) {
+      const groups = [];
+      bank.forEach((q) => {
+        const key = q.outcomeId || "";
+        let g = groups.find((x) => x.key === key);
+        if (!g) { g = { key, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); }
+        g.items.push(q);
+      });
+      const answer = (q) => q.type === "matching" ? (q.pairs || []).map((p) => p.left + " ↔ " + p.right).join("; ")
+        : q.type === "short_answer" ? (q.rationale || "graded by hand") : (q.options || [])[q.correctIndex || 0];
+      return (
+        <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
+          <summary className="cursor-pointer font-bold text-slate-800">
+            Question bank: {bank.length ? bank.length + " question" + (bank.length === 1 ? "" : "s") + " in " + groups.length + " group" + (groups.length === 1 ? "" : "s") : "none yet"}
+            <span className="ml-2 font-normal text-[11px] text-slate-500">extra questions by outcome, for Canvas question banks and random draws; not shown to students</span>
+          </summary>
+          <div className="mt-2 space-y-3 text-[12px]">
+            {!bank.length && (
+              <p className="text-slate-600">No bank yet. Choose a size under <button type="button" className="underline font-semibold text-indigo-700" onClick={onBuild}>Change what&rsquo;s included</button> (Question bank) and build{hasAi ? "; the AI writes the questions outcome by outcome" : "; without AI, they come from the book's glossary and objectives"}.</p>
+            )}
+            {groups.map((g) => (
+              <div key={g.key} data-bank-group={g.key || "module"}>
+                <div className="text-[11px] font-bold text-slate-700 mb-1">{g.label} · {g.items.length}</div>
+                <ol className="space-y-1 list-decimal pl-5">
+                  {g.items.map((q, i) => (
+                    <li key={i} className="pl-1" data-bank-q>
+                      <span>{q.question}</span>
+                      <span className="block text-[11px] text-emerald-800">{answer(q)}</span>
+                      <span className="flex gap-3 text-[11px]">
+                        <button type="button" data-bank-add onClick={() => onAddToQuiz(q)} className="font-semibold text-indigo-700 hover:underline">Move to the quiz</button>
+                        <button type="button" data-bank-remove onClick={() => onChange(bank.filter((x) => x !== q))} className="font-semibold text-rose-700 hover:underline">Remove</button>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+            {bank.length > 0 && <button type="button" data-bank-download onClick={onDownload} className="font-semibold underline text-slate-600">Download this bank (.xml) for another LMS</button>}
+          </div>
+        </details>
+      );
+    }
+
     // Per-question extras: the pairs of a matching question, and an optional image (any type) with alt text
     // and a credit line, for art, anatomy, maps or diagrams. Images are linked by address, not stored here.
     function QuestionExtras({ q, onChange }) {
@@ -2625,9 +2672,10 @@
         const mats = (mod.materials || []).filter((x) => !x.instructorOnly && (x.source === "generated" || x.url));
         const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
         const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" } }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))];
+        const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
         const practice = [
-          ...(a || mod.formativeCheck ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : []),
-          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))
+          ...mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } })),
+          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
         if (graded) {
@@ -2999,10 +3047,11 @@
         const assessExpect = studio.apiKey ? 40 : 2;
         const assessRows = [
           nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
-          { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" },
+          plan.include?.checkin !== false ? { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" } : null,
           plan.include?.scenario ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
           plan.include?.discussion ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
-          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null
+          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
+          Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
@@ -3102,6 +3151,19 @@
               : [];
             return { items, checkIn, missing: shortfall.multiple_choice + shortfall.true_false + shortfall.short_answer };
           };
+          // Without AI, the bank comes from the book's glossary and objectives (not tagged by outcome).
+          const bookBank = () => {
+            const per = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            if (!per) return (existing && existing.bank) || [];
+            if (!window.OerCoverage) return [];
+            const nOut = Math.max(1, mappedNodes.length);
+            const c = questionCountsForPlan({ ...plan, quizCount: per * nOut + nQuiz, include: { ...plan.include, quiz: true } });
+            const quizTexts = new Set(bookQuestions().items.map((q) => String(q.question || "").trim().toLowerCase()));
+            return OerCoverage.buildQuestions(sections, c, outcomeText).items
+              .filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase()))
+              .slice(0, per * nOut)
+              .map((q) => ({ ...q, fromBook: true, outcomeId: "", outcomeLabel: "From the book" }));
+          };
           const bookNote = (items, missing, aiFailed) =>
             wanted
               ? "Built " + items.length + " of " + wanted + " questions from the book's glossary and section learning objectives." +
@@ -3158,8 +3220,14 @@
             };
             const prev = existing || {};
             const doQuiz = wanted > 0 && (!retryParts || retryParts.includes("quiz"));
-            const doCheck = !retryParts || retryParts.includes("checkin");
+            const doCheck = plan.include.checkin !== false && (!retryParts || retryParts.includes("checkin"));
             const doW = !retryParts || retryParts.includes("written");
+            // Question bank: one request per outcome, each tagged with its outcome.
+            const perOutcome = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            const doBank = perOutcome > 0 && (!retryParts || retryParts.includes("bank"));
+            const allBankOutcomes = mappedNodes.length ? mappedNodes : [{ id: "", label: OerRemixCore.stripModulePrefix(mod.title), description: outcomeText[0] || OerRemixCore.stripModulePrefix(mod.title) }];
+            // Try again asks only for the outcomes that have no bank questions yet.
+            const bankOutcomes = retryParts ? allBankOutcomes.filter((o) => !(prev.bank || []).some((q) => q.outcomeId === o.id && !q.fromBook)) : allBankOutcomes;
             // Try again keeps the questions the AI already wrote and asks only for the rest.
             const keptQuiz = retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
             const needCounts = { ...counts };
@@ -3229,6 +3297,15 @@
                  openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
+            const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
+            const bankPrompt = (o) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
+              "Focus only on this outcome: " + (o.description || o.label) + "\n" +
+              "Vary the difficulty: a few recall questions, most applying the idea.\n" +
+              "Don't repeat or closely paraphrase these quiz questions: " + (prev.quiz || []).slice(0, 20).map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
+              "Write exactly " + total(bankCounts) + " question" + (total(bankCounts) === 1 ? "" : "s") + ": " + typeLine(bankCounts) + ".\n" + quizShape;
+            const bankAsk = (o) => aiCall(bankPrompt(o), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })
+              .then((r) => (Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : []));
+            const bankPromise = doBank ? Promise.allSettled(bankOutcomes.map(bankAsk)) : Promise.resolve(null);
             const [quizRes, checkRes, wRes] = await Promise.allSettled([
               doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
               doCheck ? aiCall(checkPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null),
@@ -3238,6 +3315,25 @@
             if (cancelled) throw cancelled.reason;
             let bookCache = null;
             const fromBook = () => bookCache || (bookCache = bookQuestions());
+            // The bank: AI questions per outcome. A full build starts it afresh; Try again keeps the outcomes
+            // that came back last time and replaces only the ones that come back now.
+            let bank = prev.bank || [];
+            if (doBank) {
+              const bankRes = await bankPromise;
+              const stopB = bankRes.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+              if (stopB) throw stopB.reason;
+              if (!retryParts) bank = [];
+              const failedOutcomes = [];
+              bankRes.forEach((r, i) => {
+                const o = bankOutcomes[i];
+                const got = r.status === "fulfilled" ? r.value.map(normQ) : [];
+                if (!got.length) { failedOutcomes.push({ o, err: r.status === "rejected" ? r.reason : "no usable reply" }); return; }
+                const rest = bank.filter((q) => q.outcomeId !== o.id);
+                const have = new Set(rest.map(qKey));
+                bank = [...rest, ...got.filter((q) => !have.has(qKey(q))).map((q) => ({ ...q, outcomeId: o.id, outcomeLabel: o.label }))];
+              });
+              if (failedOutcomes.length) aiMissed.push({ part: "bank", what: "the question bank for " + failedOutcomes.length + " of " + allBankOutcomes.length + " outcome" + (allBankOutcomes.length === 1 ? "" : "s"), why: friendlyWhy(failedOutcomes[0].err), rows: ["assess:bank"] });
+            }
 
             // Quiz: the kept questions, then the new ones; anything still missing comes from the book, marked.
             let quiz = retryParts ? prev.quiz || [] : [];
@@ -3290,7 +3386,8 @@
               skills: plan.include.skills ? normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
-              freshQuestionKeys: [...freshKeys]
+              freshQuestionKeys: [...freshKeys],
+              bank
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
             const parts = [];
@@ -3306,12 +3403,13 @@
                   (m.fromBookCount ? ", so " + m.fromBookCount + (m.fromBookCount === 1 ? " comes" : " come") + " from the book" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
               } else if (m.part === "checkin") parts.push("The check-in comes from the book because the AI didn't answer (" + m.why + ").");
+              else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ").");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
             });
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
-            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : "left a template to fill in."); } }));
+            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : "left a template to fill in."); } }));
           }
 
           if (!built) {
@@ -3322,11 +3420,12 @@
             built = {
               ...base,
               quiz: book.items,
-              checkIn: book.checkIn,
+              checkIn: plan.include.checkin !== false ? book.checkIn : [],
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
               skills: templates.skills,
+              bank: bookBank(),
               // Open pedagogy now runs as a multi-week project (see Projects); keep legacy data off by default.
               renewableAssignment: { ...base.renewableAssignment, enabled: false }
             };
@@ -3449,7 +3548,7 @@
       // from the book (or only partly) after an AI failure, and planned materials that weren't built.
       const unfinishedAiWork = () => {
         if (!studio.apiKey) return [];
-        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts" };
+        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts", bank: "question bank" };
         return modules.map((m) => {
           // Materials count whether or not the module's assessments are built; missing parts need assessments.
           const a = (m.assessmentMode || "build") === "build" ? moduleAssessments[m.moduleNumber] : null;
@@ -3525,7 +3624,11 @@
             return [{ ok: false, soft: true, key: "activity", nums: blank, text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
               dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
           })(),
-          { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
+          ...(() => {
+          const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+          return reps.length ? [{ key: "repeats", ok: false, soft: true, text: "Same reading in more than one module: " + reps.slice(0, 3).map((r) => r.section + " (Modules " + r.nums.join(", ") + ")").join("; ") + (reps.length > 3 ? "; and " + (reps.length - 3) + " more" : ""), fix: () => setActiveTab("modules"), fixText: "Split or move them" }] : [];
+        })(),
+        { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
           { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
           { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
         ];
@@ -3533,6 +3636,16 @@
       };
       const gotoModuleCard = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
       const [exportWalk, setExportWalk] = useState(null); // key of the step shown, or null
+      // The in-class activity step keeps the modules it opened with until each is confirmed, so writing or
+      // suggesting an activity doesn't make the module vanish before it's been read.
+      const [walkActivityMods, setWalkActivityMods] = useState(null);
+      useEffect(() => {
+        if (exportWalk !== "activity") { setWalkActivityMods(null); return; }
+        if (walkActivityMods == null) {
+          const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
+          setWalkActivityMods(blank);
+        }
+      }, [exportWalk]);
       // The list of what the AI didn't finish, by module, with Try again / Keep per item (used in the
       // "Show me" window and in the export walkthrough). start(entries, title) runs a retry.
       const renderUnfinishedList = (start) => {
@@ -3732,6 +3845,76 @@
         OerRemixCore.saveRemix(activeProjectId, next);
         setRemixData(next);
         updateModuleFn(modNum, { oerReadings: labels });
+      };
+      // Several modules' reading lists at once (one save), for splitting or moving a shared reading.
+      const setReaderItemsMany = (byNum) => {
+        let next = { ...remixData, remixPlan: { ...remixData.remixPlan }, synced: { ...(remixData.synced || {}) } };
+        Object.entries(byNum).forEach(([n, items]) => {
+          const labels = items.map((i) => OerRemixCore.readingLabel(i, remixSources)).filter(Boolean);
+          next.remixPlan[n] = items;
+          next.synced[n] = JSON.stringify(labels);
+          updateModuleFn(Number(n), { oerReadings: labels });
+        });
+        OerRemixCore.saveRemix(activeProjectId, next);
+        setRemixData(next);
+      };
+      // The same section assigned in more than one module: [{ key, label, nums, sourceId, section }].
+      const repeatedReadings = () => {
+        const seen = new Map();
+        modules.forEach((m) => (remixData.remixPlan[m.moduleNumber] || []).forEach((i) => {
+          if (!i || i.type !== "oer" || !String(i.section || "").trim()) return;
+          const key = i.sourceId + "|" + String(i.section).trim().toLowerCase();
+          const e = seen.get(key) || { key, sourceId: i.sourceId, section: i.section, nums: [] };
+          if (!e.nums.includes(m.moduleNumber)) e.nums.push(m.moduleNumber);
+          seen.set(key, e);
+        }));
+        // A reading already split (every module has its "which part" note) isn't a repeat any more.
+        const split = (e) => e.nums.every((n) => (remixData.remixPlan[n] || []).some((i) => i && i.type === "note" && i.splitOf === e.key));
+        return [...seen.values()].filter((e) => e.nums.length > 1 && !split(e)).map((e) => {
+          const src = remixSources.find((x) => x.id === e.sourceId);
+          return { ...e, label: e.section + (src ? " (" + src.title + ")" : "") };
+        });
+      };
+      // Splits a shared reading: each module gets a note saying which part to read. For OpenStax sections the
+      // parts follow the section's own headings; otherwise it's "the first half" / "the second half".
+      const splitRepeatedReading = async (rep) => {
+        const src = remixSources.find((x) => x.id === rep.sourceId);
+        let headings = [];
+        try {
+          const slug = window.OerCoverage && src ? OerCoverage.catalogSlugForSource(src) : "";
+          if (slug) {
+            const book = await OerCoverage.loadOpenStaxBook(slug);
+            const num = (String(rep.section).match(/(\d+\.\d+)/) || [])[1];
+            const sec = book && (book.sections || []).find((x) => (num && x.number === num) || x.title === rep.section);
+            headings = (sec && sec.headings) || [];
+          }
+        } catch (e) {}
+        const k = rep.nums.length;
+        const per = headings.length >= k ? Math.ceil(headings.length / k) : 0;
+        const partText = (j) => {
+          if (!per) return k === 2 ? (j === 0 ? "the first half" : "the second half") : "part " + (j + 1) + " of " + k + " (split the section evenly)";
+          const from = headings[j * per], to = headings[Math.min(headings.length, (j + 1) * per) - 1];
+          if (j === 0) return "from the start through \u201c" + to + "\u201d";
+          if (j === k - 1) return "from \u201c" + from + "\u201d to the end";
+          return "from \u201c" + from + "\u201d through \u201c" + to + "\u201d";
+        };
+        const byNum = {};
+        rep.nums.forEach((n, j) => {
+          const items = remixData.remixPlan[n] || [];
+          const at = items.findIndex((i) => i && i.type === "oer" && i.sourceId === rep.sourceId && String(i.section || "").trim().toLowerCase() === String(rep.section).trim().toLowerCase());
+          const note = { id: "rx_" + Date.now().toString(36) + "_" + n, type: "note", splitOf: rep.key, text: "Read " + rep.section + " " + partText(j) + ". (The section is shared with Module" + (rep.nums.length > 2 ? "s " : " ") + rep.nums.filter((x) => x !== n).join(", ") + ".)" };
+          byNum[n] = [...items.slice(0, at + 1), note, ...items.slice(at + 1)];
+        });
+        setReaderItemsMany(byNum);
+        studio.setStatusBanner("Split " + rep.section + " across Modules " + rep.nums.join(", ") + ": each module's readings now say which part to read. Edit the notes in each module's Readings.");
+      };
+      const keepReadingInFirst = (rep) => {
+        const byNum = {};
+        rep.nums.slice(1).forEach((n) => {
+          byNum[n] = (remixData.remixPlan[n] || []).filter((i) => !(i && i.type === "oer" && i.sourceId === rep.sourceId && String(i.section || "").trim().toLowerCase() === String(rep.section).trim().toLowerCase()));
+        });
+        setReaderItemsMany(byNum);
+        studio.setStatusBanner("Kept " + rep.section + " in Module " + rep.nums[0] + " only. Modules " + rep.nums.slice(1).join(", ") + " may need another reading.");
       };
       // Coverage-check matches for a module that aren't in its list yet.
       // Where a module sits in the course, for AI prompts: earlier topics questions may build on, later ones
@@ -4505,8 +4688,25 @@
               if (merged.length) return { items: [{ ...base, aiWritten: cards.length > 0, title: "Flashcards: Module " + mod.moduleNumber + " (" + merged.length + " cards)", cards: merged }] };
             } else if (kind === "practice") {
               // Two smaller requests (basics, then harder problems) keep each reply short; whatever comes back is kept.
+              // The problems under whatever key the reply uses ({"problems":[…]}, a bare list, {"practice":{"problems":[…]}}…).
+              const findProblems = (d, depth = 0) => {
+                const textOf = (x) => x && typeof x === "object" && (x.problem || x.question || x.prompt || x.statement || x.text);
+                const like = (a) => Array.isArray(a) && a.length && a.every((x) => textOf(x));
+                if (like(d)) return d;
+                if (!d || typeof d !== "object" || depth > 3) return [];
+                if (like(d.problems)) return d.problems;
+                for (const v of Object.values(d)) { const f = findProblems(v, depth + 1); if (f.length) return f; }
+                return [];
+              };
               const ask = (n, avoid) => call(CE.aiPrompt("practice", mod, sections, outs, course, { count: 4, part: { n, of: 2, avoid } }))
-                .then((r) => (Array.isArray(r?.data?.problems) ? r.data.problems.filter((x) => x && x.problem) : []));
+                .then((r) => findProblems(r && r.data).map((x) => ({
+                  ...x,
+                  problem: String(x.problem || x.question || x.prompt || x.statement || x.text || ""),
+                  solution: String(x.solution || x.worked_solution || x.workedSolution || x.explanation || ""),
+                  answerType: x.answerType || x.answer_type || x.type || "",
+                  choices: x.choices || x.options,
+                  correct: Number.isInteger(x.correct) ? x.correct : Number.isInteger(x.correctIndex) ? x.correctIndex : x.correct
+                })).filter((x) => x.problem));
               const settled = await Promise.allSettled([ask(1, []), ask(2, [])]);
               const stop = settled.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
               if (stop) throw stop.reason;
@@ -4518,7 +4718,8 @@
               }
               if (raw.length) {
                 const problems = raw.map((x) => {
-                  const t = ["multiple_choice", "numeric", "short_answer"].includes(x.answerType) ? x.answerType : "";
+                  const at = String(x.answerType || "").toLowerCase();
+                  const t = /num/.test(at) ? "numeric" : /choice|^mc$/.test(at) ? "multiple_choice" : /short|text|word/.test(at) ? "short_answer" : "";
                   return {
                     problem: String(x.problem || ""), solution: String(x.solution || ""), answerType: t,
                     ...(t === "multiple_choice" ? { choices: (x.choices || []).map(String), correct: Number.isInteger(x.correct) ? x.correct : 0 } : {}),
@@ -5087,7 +5288,17 @@
         return usedBy;
       };
       const recommendedReadings = (mod, sources, audit, list = modules) => distinctModuleReadings(mod, sources, audit, usedBefore(mod, list)).readings;
-      const readingProposals = useMemo(() => {
+      // Reading suggestions are offered only when something the faculty member did changes what readings are
+      // matched against: the course's books, its outcomes, or an AI review. The state they last settled on
+      // (built, applied or dismissed everything) is remembered, so a change in the app's own matching rules
+      // doesn't bring suggestions back for modules they already have.
+      const coverageFingerprint = useMemo(() => JSON.stringify([
+        safeOerSources.map((x) => x.id).sort(),
+        (studio.graph.nodes || []).map((n) => n.id).sort(),
+        (studio.graph.nodes || []).map((n) => (studio.aiAuditMap?.[n.id]?.aiReview?.at) || "").sort()
+      ]), [safeOerSources, studio.graph.nodes, studio.aiAuditMap]);
+      const readingsSettled = studio.generatedModulePlan?.readingsSettledFor;
+      const allReadingProposals = useMemo(() => {
         const audit = studio.aiAuditMap || {};
         const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
         const live = (r) => titles.some((t) => String(r || "").startsWith(t));
@@ -5128,6 +5339,14 @@
         }).filter(Boolean);
         return out;
       }, [modules, studio.aiAuditMap, safeOerSources, moduleAssessments]);
+      const readingProposals = readingsSettled == null || readingsSettled === coverageFingerprint ? [] : allReadingProposals;
+      // Settled: a course opened for the first time since this rule, or nothing left to suggest.
+      useEffect(() => {
+        if (!studio.generatedModulePlan || !modules.length) return;
+        if (readingsSettled == null || (!allReadingProposals.length && readingsSettled !== coverageFingerprint)) {
+          studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, readingsSettledFor: coverageFingerprint } : prev));
+        }
+      }, [coverageFingerprint, allReadingProposals.length, readingsSettled == null]);
 
       // Fills only modules with no real reading yet and no assessments built.
       const syncModuleReadings = (nextSources, nextAudit) => {
@@ -5778,8 +5997,8 @@
         const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
         const learn = ["<li>" + a(L.readings, "Module " + mod.moduleNumber + " Readings") + (readingCount ? " (" + readingCount + " reading" + (readingCount === 1 ? "" : "s") + ")" : "") + "</li>",
           ...(L.materials || []).filter((x) => x.cat === "learn").map(li)];
-        const practice = [...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding</li>"] : []),
-          ...(L.materials || []).filter((x) => x.cat !== "learn").map(li)];
+        const practice = [...(L.materials || []).filter((x) => x.cat !== "learn").map(li),
+          ...(L.checkIn ? ["<li>" + a(L.checkIn, "Module " + mod.moduleNumber + " Check-in") + ": a few quick questions to check your understanding before the graded work</li>"] : [])];
         const graded = (L.graded || []).map((x) => "<li>" + a(x.link, x.title) + "</li>");
         const msThisWeek = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
         lines.push("<h2>This module</h2>");
@@ -5862,7 +6081,9 @@
           if (i.type !== "oer" || i.hasContent) return;
           const src = remixSources.find((x) => x.id === i.sourceId);
           const label = "Module " + m.moduleNumber + ": " + (i.section || i.title) + (i.section ? " (" + i.title + ")" : "");
-          if (src && !src.contentId && window.OerCoverage && OerCoverage.catalogSlugForSource(src) && i.section) fromOpenStax.push(label);
+          // An OpenStax book's sections are brought in at export, including books that already have some
+          // sections' text in the reader (the export fetches the rest).
+          if (src && window.OerCoverage && OerCoverage.catalogSlugForSource(src) && i.section) fromOpenStax.push(label);
           else linked.push(label);
         }));
         return { linked, fromOpenStax };
@@ -6201,6 +6422,7 @@
 
           // Each module: overview, readings, materials, check-in, graded work, quiz.
           let slideFailures = 0;
+          let banksExported = 0;
           const checkInsFromBook = [];
           const noCheckIn = [];
           let oldPractice = 0;
@@ -6262,7 +6484,8 @@
 
             // Formative check-in: an ungraded practice quiz.
             let checkIn = null;
-            if (a || m.formativeCheck) {
+            const wantsCheckIn = a ? (a.include?.checkin !== false && normalizePlan(m.assessmentPlan).include.checkin !== false) : (m.formativeCheck && normalizePlan(m.assessmentPlan).include.checkin !== false);
+            if (wantsCheckIn) {
               const ci = await checkInItemsFor(m, a);
               if (ci.items.length) {
                 if (ci.from === "book") checkInsFromBook.push(n);
@@ -6270,6 +6493,14 @@
                   questions: CC.quizQuestionsFromItems(ci.items),
                   description: "<p>A few quick questions to check your understanding before you move on. Ungraded; take it as often as you like.</p>" });
               } else noCheckIn.push(n);
+            }
+
+            // Question banks: one per outcome group, named for the module and outcome (not module items).
+            if (a && (a.bank || []).length) {
+              const groups = [];
+              a.bank.forEach((q) => { const k = q.outcomeId || ""; let g = groups.find((x) => x.k === k); if (!g) { g = { k, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); } g.items.push(q); });
+              groups.forEach((g, gi) => pkg.bank({ id: "bank_m" + n + "_" + (gi + 1), title: "Module " + n + " · " + g.label, questions: CC.quizQuestionsFromItems(g.items) }));
+              banksExported += groups.length;
             }
 
             // Graded module quiz.
@@ -6298,9 +6529,10 @@
               { id: "item_read_" + n, type: "WikiPage", title: "Module " + n + " Readings", ref: readingPage[n].id },
               ...matItems.filter((it) => it.cat === "learn")
             ]);
+            // The check-in comes last in Practice: a final self-check after the readings and practice, before the graded work.
             section("practice", "Practice (optional, ungraded)", [
-              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []),
-              ...matItems.filter((it) => it.cat === "practice")
+              ...matItems.filter((it) => it.cat === "practice"),
+              ...(checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : [])
             ]);
             section("graded", "Graded work", [
               ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
@@ -6324,7 +6556,8 @@
           studio.setStatusBanner("Exported the Canvas cartridge: modules with Canvas pages, readings linking to " + destLabel + ", materials, check-ins, assignments and quizzes. In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
             (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
             (notes.length ? " " + notes.join(" ") : "") +
-            (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : ""));
+            (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
+            (banksExported ? " " + banksExported + " question bank" + (banksExported === 1 ? "" : "s") + " (by module and outcome) are under Quizzes → Manage question banks in Canvas." : ""));
         } catch (err) {
           console.error(err);
           setCanvasDialog((d) => (d ? { ...d, error: "The export didn't finish: " + (err?.message || "unknown error") } : d));
@@ -6344,6 +6577,13 @@
         }
         const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, assess.quiz || []);
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_QTI12.xml", xml, "application/xml;charset=utf-8");
+      };
+
+      const handleDownloadBankQti = (mod) => {
+        const bank = (moduleAssessments[mod.moduleNumber] || {}).bank || [];
+        if (!bank.length) return;
+        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " question bank", bank);
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_bank_QTI12.xml", xml, "application/xml;charset=utf-8");
       };
 
       const handleDownloadAllModulesQti = (lmsPrefix = "Canvas") => {
@@ -6736,7 +6976,7 @@
               const bp = normalizePlan(buildAllDialog.plan);
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
-              const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1));
+              const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (Number(bp.bankPerOutcome) > 0 ? 2 : 0));
               // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
               const free = window.AiProviders && window.AiProviders.isFreeTier();
               const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, free ? requests / 10 : 0)));
@@ -6995,7 +7235,10 @@
             })()}
 
             {exportWalk && (() => {
-              const steps = readinessItems().filter((x) => !x.ok);
+              const steps0 = readinessItems().filter((x) => !x.ok);
+              // The activity step stays while modules from its list still wait to be confirmed.
+              const steps = exportWalk === "activity" && (walkActivityMods || []).length && !steps0.some((x) => x.key === "activity")
+                ? [...steps0, { key: "activity", soft: true, nums: walkActivityMods, text: "" }] : steps0;
               const cur = steps.find((x) => x.key === exportWalk);
               const idx = cur ? steps.indexOf(cur) : -1;
               const next = steps.find((x, i) => i > idx && x.key !== exportWalk) || steps.find((x) => x.key !== exportWalk);
@@ -7003,7 +7246,7 @@
               const leave = (fn) => { close(); if (fn) fn(); };
               const modOf = (n) => modules.find((m) => m.moduleNumber === n);
               const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
-              const LABEL = { reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
+              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
               const body = () => {
                 if (!cur) return <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ That&rsquo;s done.{next ? " On to the next one." : " Everything on the list is done."}</p>;
                 switch (cur.key) {
@@ -7038,24 +7281,33 @@
                         })}
                       </div>
                     );
-                  case "activity":
+                  case "activity": {
+                    const list = walkActivityMods || cur.nums;
                     return (
                       <div className="space-y-3" data-walk-activities>
-                        <p className="text-slate-600">What students do together in class (or live online). Write one, have one suggested, or leave them blank if you plan class time yourself.</p>
-                        {cur.nums.map((n) => {
+                        <p className="text-slate-600">What students do together in class (or live online). Write one or have one suggested, check it, then mark it good. Or leave them blank if you plan class time yourself.</p>
+                        {!list.length && <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ Every module here has an activity.</p>}
+                        {list.map((n) => {
                           const m = modOf(n);
                           if (!m) return null;
+                          const text = baseActivity(m);
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
-                              <textarea rows={2} value={baseActivity(m)} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
-                              <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : "✨ Suggest one"}</button>
+                              <textarea rows={3} value={text} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                              <div className="flex gap-2 flex-wrap">
+                                <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "✨ Suggest a different one" : "✨ Suggest one"}</button>
+                                <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
+                              </div>
                             </div>
                           );
                         })}
-                        <button type="button" data-walk-activity-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true })} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the rest blank (fine as is)</button>
+                        {list.some((n) => !String((modOf(n) || {}).activeLearning || "").trim()) && (
+                          <button type="button" data-walk-activity-ok onClick={() => { commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }); setWalkActivityMods((l) => (l || []).filter((n) => String((modOf(n) || {}).activeLearning || "").trim())); }} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the blank ones blank (fine as is)</button>
+                        )}
                       </div>
                     );
+                  }
                   case "data":
                     return (
                       <div className="space-y-2" data-walk-data>
@@ -7532,6 +7784,28 @@
                       </button>
                     </div>
                   )}
+
+                  {/* The same reading in more than one module: split it, keep it in one, or leave it. */}
+                  {(() => {
+                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+                    if (!reps.length) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-2" data-repeat-note>
+                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
+                        {reps.slice(0, 6).map((r) => (
+                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
+                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
+                            <span className="flex gap-1.5">
+                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
+                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
+                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
+                            </span>
+                          </div>
+                        ))}
+                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
+                      </div>
+                    );
+                  })()}
 
                   {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
                   {(() => {
@@ -8351,7 +8625,7 @@
                                         ...ASSESSMENT_COMPONENTS.filter((c) => c.id !== "quiz" && modPlan.include[c.id]).map((c) => c.label.toLowerCase())
                                       ].filter(Boolean).join(" · ") || "nothing selected"}
                                       {modPlan.notes ? " · your notes" : ""}
-                                      {!modAssess?.generatedAt && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
+                                      {!modAssess?.generatedAt && modPlan.include.checkin !== false && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
                                     </div>
                                     )}
                                   </div>
@@ -8468,6 +8742,15 @@
                                             </label>
                                           ))}
                                         </div>
+                                        <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}>
+                                          Question bank
+                                          <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                            <option value="0">None</option>
+                                            <option value="5">5 questions per outcome</option>
+                                            <option value="10">10 questions per outcome</option>
+                                          </select>
+                                          <span className="text-[11px] text-slate-500">Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.</span>
+                                        </label>
                                         <p className="text-[11px] text-slate-500">
                                           {studio.apiKey
                                             ? (safeOerSources.length ? "AI writes the questions from the module's book sections and your notes." : "No book is attached yet, so the AI writes from the module's outcomes and your notes. Add a book on the OER Library tab to tie questions to a reading.")
@@ -8629,13 +8912,21 @@
                                             </div>
                                           );
                                         })()}
+                                        <QuestionBankPanel
+                                          bank={activeAssessData.bank || []}
+                                          hasAi={Boolean(studio.apiKey)}
+                                          onChange={(bank) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, bank })}
+                                          onAddToQuiz={(q) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: [...(activeAssessData.quiz || []), (({ outcomeId, outcomeLabel, ...rest }) => ({ ...rest, needsReview: true }))(q)], bank: (activeAssessData.bank || []).filter((x) => x !== q) })}
+                                          onDownload={() => handleDownloadBankQti(mod)}
+                                          onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
+                                        />
                                         {(activeAssessData.checkIn || []).length > 0 ? (
                                           <details className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
                                             <summary className="cursor-pointer font-bold text-emerald-900">Check-in: {activeAssessData.checkIn.length} ungraded questions (Canvas: Module {mod.moduleNumber} Check-in)</summary>
                                             <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}>{q.question} <span className="text-emerald-800">({(q.options || [])[q.correctIndex || 0]})</span></li>)}</ol>
                                           </details>
                                         ) : (
-                                          <p className="text-[11px] text-slate-500">No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile.</p>
+                                          <p className="text-[11px] text-slate-500">{activeAssessData.include && activeAssessData.include.checkin === false ? "No check-in: it's turned off in this module's choices." : "No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile."}</p>
                                         )}
                                         {(activeAssessData.quiz || []).map((q, qIdx) => (
                                           <div key={qIdx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">

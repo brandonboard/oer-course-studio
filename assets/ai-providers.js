@@ -12,14 +12,22 @@
   const cleanKey = (k) => String(k || "").trim().replace(/[^A-Za-z0-9_.:\-]/g, "");
 
   // Pull the JSON object out of a reply that may be wrapped in a code fence or prose.
+  // LaTeX commands whose first letter makes a valid JSON escape (\frac → form feed + "rac", \times → tab…):
+  // keep their backslash. Only whole command names, so ordinary escaped newlines and tabs are left alone.
+  const LATEX_ESCAPES = /\\(?=(?:frac|forall|beta|bar|binom|bmatrix|boxed|big|times|theta|tan|tau|text|textbf|tilde|neq|nu|nabla|newline|right|rightarrow|rho|rangle|rm)(?![A-Za-z]))/g;
   function parseJsonReply(text) {
-    const t = String(text || "").trim();
+    const t = String(text || "").trim().replace(LATEX_ESCAPES, "\\\\");
     try { return JSON.parse(t); } catch (e) {}
     const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fenced) { try { return JSON.parse(fenced[1]); } catch (e) {} }
     const first = t.search(/[\[{]/);
     const last = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
     if (first >= 0 && last > first) { try { return JSON.parse(t.slice(first, last + 1)); } catch (e) {} }
+    // Math written as LaTeX (\sqrt, \frac, \cdot) leaves backslashes JSON doesn't allow: double any
+    // backslash that doesn't start a valid escape, and try once more.
+    const body = first >= 0 && last > first ? t.slice(first, last + 1) : t;
+    const repaired = body.replace(/\\(?!["\\/bfnrtu])/g, "\\\\").replace(/\\u(?![0-9a-fA-F]{4})/g, "\\\\u");
+    if (repaired !== body) { try { return JSON.parse(repaired); } catch (e) {} }
     const err = new Error("The AI reply wasn't valid JSON; it was probably cut off partway.");
     err.badJson = true;
     throw err;
@@ -484,7 +492,9 @@
     await takeSlot(signal);
     try {
       if (onRetry) onRetry({ waitSec: 0, reason: "sent" });
-      return await p.call(k, prompt, m, { onRetry, signal, timeoutMs });
+      // LaTeX can't be shown in LMS quiz text and its backslashes break JSON replies: ask for plain-text math.
+      const withMath = prompt + "\nWrite any math as plain text (x^2, sqrt(x), 3/4, pi, <=), never LaTeX or backslashes.";
+      return await p.call(k, withMath, m, { onRetry, signal, timeoutMs });
     } finally {
       freeSlot();
     }
