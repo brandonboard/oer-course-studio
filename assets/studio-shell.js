@@ -280,7 +280,7 @@
             h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
           ),
           studio?.lastSavedTime
-            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "", title: "Saved in this browser only" }, "✓ Saved " + studio.lastSavedTime)
+            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "", title: "Your courses are saved only in this browser (not online). Clearing the browser's data, a private window, or another computer won't have them: use Back up to keep a copy." }, "✓ Saved in this browser " + studio.lastSavedTime)
             : null,
           onBackup
             ? h(
