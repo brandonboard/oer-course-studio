@@ -16,7 +16,7 @@
   const PROJECT_DATA_PREFIX = "iai_project_data_";
   const REMIX_PREFIX = "iai_remix_v1_";
 
-  const SETTINGS_DEFAULTS = { bookTitle: "", compiler: "", notesLicense: "CC BY 4.0", hypothesis: false };
+  const SETTINGS_DEFAULTS = { bookTitle: "", compiler: "", notesLicense: "CC BY 4.0", hypothesis: false, pbParts: "auto" };
   const DEFAULT_CHANGES = "Used unchanged; linked from the original source.";
   const INCLUDED_CHANGES = "Text reproduced without changes; formatting adapted for this collection.";
 

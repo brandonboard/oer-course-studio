@@ -93,7 +93,13 @@
   // players (iframes) become plain links, since EPUB imports drop them. Images are tagged with
   // data-oer-img="<storage key>" via resolveImage(src) so exports can package them later.
   function sanitizeImportedChapter(bodyEl, resolveImage) {
-    bodyEl.querySelectorAll("script,style,link,meta,object,embed,form,input,button,select,textarea,noscript,nav[epub\\:type='toc']").forEach((el) => el.remove());
+    // Self-check quizzes and other forms can't be kept; leave a marker so exports can say so.
+    bodyEl.querySelectorAll("form").forEach((el) => {
+      const p = bodyEl.ownerDocument.createElement("p");
+      p.textContent = INTERACTIVE_ACTIVITY_MARK;
+      el.replaceWith(p);
+    });
+    bodyEl.querySelectorAll("script,style,link,meta,object,embed,input,button,select,textarea,noscript,nav[epub\\:type='toc']").forEach((el) => el.remove());
     bodyEl.querySelectorAll("iframe,video,audio").forEach((el) => {
       const src = el.getAttribute("src") || el.querySelector("source")?.getAttribute("src") || "";
       const p = bodyEl.ownerDocument.createElement("p");
@@ -128,6 +134,52 @@
       });
     });
     return bodyEl.innerHTML.trim();
+  }
+
+  // ---------- Interactive parts of a reading ----------
+  // Importers replace what a static book can't hold (embedded video, simulations, H5P, self-check forms)
+  // with a link or a marker. These find them again, so exports can flag them.
+  const INTERACTIVE_ACTIVITY_MARK = "[Interactive activity from the original source — see the original reading.]";
+  function interactiveKinds(html) {
+    const h = String(html || "");
+    const kinds = [];
+    const add = (k, n) => { if (n > 0) kinds.push(n > 1 ? k + " (" + n + ")" : k); };
+    const count = (re) => (h.match(re) || []).length;
+    const h5pLinks = count(/<a href="[^"]*h5p[^"]*">Open the embedded media or activity/gi);
+    add("H5P activity", h5pLinks + count(/\[h5p\b/gi));
+    add("embedded media or activity", count(/Open the embedded media or activity/g) - h5pLinks + count(/\[Embedded media from the original source/g));
+    add("interactive (simulation or online activity)", count(/Open the interactive:/g));
+    add("self-check quiz or form", count(/\[Interactive activity from the original source/g));
+    return kinds;
+  }
+  // The callout that replaces an interactive part in a Pressbooks chapter.
+  function interactiveCallouts(html) {
+    const box = (inner) => "<div class='textbox shaded interactive-note'><p><strong>Interactive in the original.</strong> This part of the reading is interactive and isn't included here. " + inner + "</p></div>";
+    return String(html || "")
+      .replace(/<p[^>]*>\s*<a href="([^"]+)">(?:Open the embedded media or activity|Open the interactive:[^<]*)<\/a>\s*<\/p>/g, (m, href) => box("<a href=\"" + href + "\">Open it in the original</a>."))
+      .replace(/<p>\s*\[(?:Embedded media|Interactive activity) from the original source[^\]]*\]\s*<\/p>/g, () => box("Open the original reading to use it."));
+  }
+
+  // Parts in the Pressbooks export: one per module, or a single "Main Body". mode: auto | always | never.
+  // Automatic uses parts when at least a third of the modules have two or more chapters.
+  function pressbooksPartsPlan(pbModules, mode = "auto") {
+    const seen = new Set();
+    const counts = (pbModules || []).map((m) => (m.items || []).filter((it) => {
+      if (it.kind === "note" || it.kind === "part" || seen.has(it.dupKey)) return false;
+      seen.add(it.dupKey);
+      return true;
+    }).length).filter((n, i) => n > 0 || ((pbModules[i].items || []).length > 0));
+    const total = counts.length;
+    const multi = counts.filter((n) => n >= 2).length;
+    const auto = total > 0 && multi * 3 >= total;
+    const breaks = (pbModules || []).reduce((t, m) => t + (m.items || []).filter((it) => it.kind === "part").length, 0);
+    // "Automatic" follows the instructor's part breaks when there are any.
+    if (mode === "breaks" || (mode === "auto" && breaks)) {
+      return { mode: "breaks", useParts: true, multi, total, breaks, reason: breaks ? "Using your " + breaks + " part break" + (breaks === 1 ? "" : "s") + " from the reading list." : "No part breaks yet: add one with + Part in a module's reading list." };
+    }
+    const useParts = mode === "always" ? true : mode === "never" ? false : auto;
+    const why = multi + " of " + total + " module" + (total === 1 ? "" : "s") + (multi === 1 ? " has" : " have") + " more than one reading";
+    return { mode, useParts, multi, total, reason: mode === "auto" ? (auto ? "Using parts: " + why + "." : "No parts: only " + why + ", so one chapter list reads better.") : "" };
   }
 
   const IMAGE_MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", svg: "image/svg+xml", webp: "image/webp" };
@@ -355,6 +407,7 @@
       if (m.pacing) parts.push("<p class='pacing'>" + esc(m.pacing) + "</p>");
       const pbItems = [];
       for (const item of m.items) {
+        if (item.type === "part") { pbItems.push({ kind: "part", title: String(item.title || "").trim() }); continue; }
         if (item.type === "note") {
           if (!String(item.text || "").trim()) continue;
           const noteHtml = "<p>" + esc(item.text.trim()).replace(/\n/g, "<br/>") + "</p>";
@@ -483,7 +536,9 @@
   // license (pb_section_license) and author (pb_section_author), which Pressbooks reads on
   // import, so the license sits in the book's metadata rather than only in the text.
   // Images: web images stay linked; images from uploaded files are embedded (PNG/JPEG).
-  async function buildPressbooksWxr(book) {
+  async function buildPressbooksWxr(book, opts = {}) {
+    const partsPlan = pressbooksPartsPlan(book.pbModules, opts.parts || "auto");
+    const interactive = []; // { module, title, kinds }
     const cdata = (t) => "<![CDATA[" + String(t || "").replace(/]]>/g, "]]]]><![CDATA[>") + "]]>";
     const x = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const dataUriCache = new Map();
@@ -566,17 +621,40 @@
     post({ id: nextId++, title: "About This Reader", type: "front-matter", content: aboutHtml, order: 1, meta: [["pb_section_license", notesSlug], ["pb_section_author", book.compiler || ""], ["pb_show_title", "on"]] });
 
     const glossary = new Map();
-    // Chapters only: Pressbooks keeps chapters only when they belong to a part, so everything goes in
-    // one part with Pressbooks' default name, in module order. Instructor notes join the reading that
-    // follows them (or the one before, at the end of a module).
-    const partId = nextId++;
-    post({ id: partId, title: "Main Body", type: "part", content: "", order: 1 });
+    // Pressbooks keeps chapters only when they belong to a part. With parts, each module is a part
+    // ("Module 3: Cell Structure"); without, everything goes in one part with Pressbooks' default name,
+    // in module order. Instructor notes join the reading that follows them (or the one before, at the
+    // end of a module).
+    // With part breaks (from the reading list), each break starts a part named by the instructor; readings
+    // before the first break go in "Main Body".
+    let partId = 0, partOrder = 0;
+    const openPart = (title, content = "", slug = "") => { partId = nextId++; post({ id: partId, title, type: "part", content, order: ++partOrder, slug }); };
+    if (partsPlan.mode === "never" || (!partsPlan.useParts && partsPlan.mode !== "breaks")) openPart("Main Body");
     let chOrder = 0;
     const seen = new Set();
     for (const m of book.pbModules || []) {
+      // The module's items in segments: a part break starts a new segment.
+      const segments = [{ part: null, items: [] }];
+      (m.items || []).forEach((it) => {
+        if (it.kind === "part") { if (partsPlan.mode === "breaks") segments.push({ part: it, items: [] }); return; }
+        segments[segments.length - 1].items.push(it);
+      });
+      if (partsPlan.mode !== "breaks" && partsPlan.useParts) {
+        const hasContent = (m.items || []).some((it) => it.kind === "note" || (it.kind !== "part" && !seen.has(it.dupKey)));
+        if (!hasContent) continue;
+        openPart(m.title, m.pacing ? "<p>" + x(m.pacing) + "</p>" : "", "module-" + m.moduleNumber);
+      }
+      for (const seg of segments) {
+        if (seg.part) openPart(String(seg.part.title || "").trim() || "Part " + (partOrder + 1));
+        if (!seg.items.length) continue;
+        if (!partId) openPart("Main Body");
+        await writeSegment(m, seg.items);
+      }
+    }
+    async function writeSegment(m, segItems) {
       const chapters = [];
       let pendingNotes = [];
-      for (const it of m.items) {
+      for (const it of segItems) {
         if (it.kind === "note") { pendingNotes.push(it); continue; }
         if (seen.has(it.dupKey)) continue; // already in the book from an earlier module
         seen.add(it.dupKey);
@@ -596,7 +674,9 @@
         ? "<div class='textbox shaded instructor-note'><p class='note-label'>Instructor note</p>" + notes.map((n) => n.html).join("") + "</div>"
         : "";
       for (const { it, notesBefore, notesAfter } of chapters) {
-        const text = it.rawHtml ? await withImages(it.rawHtml, it.record) : it.linkHtml;
+        const kinds = it.rawHtml ? interactiveKinds(it.rawHtml) : [];
+        if (kinds.length) interactive.push({ module: m.title, title: it.title, kinds });
+        const text = it.rawHtml ? interactiveCallouts(await withImages(it.rawHtml, it.record)) : it.linkHtml;
         (it.glossary || []).forEach(([t, d]) => { if (!glossary.has(t.toLowerCase())) glossary.set(t.toLowerCase(), [t, d]); });
         const hasNotes = notesBefore.length || notesAfter.length;
         const notesCredit = hasNotes
@@ -636,7 +716,7 @@
       "  <generator>OER Course Studio</generator>\n" +
       items.join("\n") + "\n" +
       "</channel>\n</rss>\n";
-    return { blob: new Blob([xml], { type: "application/xml" }), chapterCount: chOrder, glossaryCount: glossary.size };
+    return { blob: new Blob([xml], { type: "application/xml" }), chapterCount: chOrder, glossaryCount: glossary.size, partCount: partsPlan.useParts ? partOrder : 0, partsPlan, interactive };
   }
 
   // Imported chapters usually open with their own title, which would repeat the reading heading.
@@ -1066,6 +1146,7 @@
   }
 
   global.OerRemixPublish = {
+    interactiveKinds, interactiveCallouts, pressbooksPartsPlan,
     pressbooksChapterSlug, pressbooksChapterLinks, bookBaseUrl, websiteReadingLink, loadEditHtml, canvasReadingPages,
     openStaxSectionForLabel, pullOpenStaxText, openStaxSummary, readerSources,
     OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText, sanitizeImportedChapter,

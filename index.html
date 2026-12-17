@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-22"></script>
-  <script src="assets/ai-providers.js?v=2027-01-22"></script>
-  <script src="assets/studio-store.js?v=2027-01-22"></script>
-  <script src="assets/studio-shell.js?v=2027-01-22"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-22"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-22"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-22"></script>
-  <script src="assets/openstax-content.js?v=2027-01-22"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-22"></script>
-  <script src="assets/slide-design.js?v=2027-01-22"></script>
-  <script src="assets/course-extras.js?v=2027-01-22"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-22"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-23"></script>
+  <script src="assets/ai-providers.js?v=2027-01-23"></script>
+  <script src="assets/studio-store.js?v=2027-01-23"></script>
+  <script src="assets/studio-shell.js?v=2027-01-23"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-23"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-23"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-23"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-23"></script>
+  <script src="assets/openstax-content.js?v=2027-01-23"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-23"></script>
+  <script src="assets/slide-design.js?v=2027-01-23"></script>
+  <script src="assets/course-extras.js?v=2027-01-23"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-23"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -899,8 +899,59 @@
       { id: "multiple_choice", label: "Multiple choice" },
       { id: "true_false", label: "True / false" },
       { id: "short_answer", label: "Short answer" },
-      { id: "matching", label: "Matching" }
+      { id: "matching", label: "Matching" },
+      { id: "numeric", label: "Numeric answer", hint: "A number, checked within a tolerance (math, science, business)" },
+      { id: "multiple_answers", label: "Select all that apply" },
+      { id: "fill_in_blanks", label: "Fill in the blanks", hint: "Good for vocabulary and languages" },
+      { id: "essay", label: "Essay", hint: "Graded by hand (humanities, writing)" }
     ];
+    // Question types that suit a course's subject, from its title and code (the quiz choices suggest them).
+    function suggestedQuestionTypes(courseText) {
+      const t = String(courseText || "").toLowerCase();
+      const out = [];
+      if (/\b(math|mth|calculus|algebra|statistic|stat|trigonometry|physics|phy|chemistry|chm|chem|accounting|acc|finance|economics|eco|business math|engineering|biochem|pharmacolog|dosage)/.test(t)) out.push("numeric");
+      if (/\b(spanish|spa|french|fre|german|ger|chinese|japanese|arabic|italian|asl|language|vocabulary|esl|eal|medical terminology|terminology)/.test(t)) out.push("fill_in_blanks");
+      if (/\b(english|eng|literature|history|his|philosophy|phi|humanities|hum|ethics|religion|art history|sociology|soc|political|psychology|psy|anthropology|ant|composition|writing)/.test(t)) out.push("essay");
+      if (/\b(biology|bio|anatomy|physiology|nursing|nur|microbiology|health)/.test(t)) out.push("multiple_answers");
+      return out;
+    }
+    // The newer question types, from an AI reply or an edit: null when q isn't one of them (or isn't usable).
+    function normalizeExtraType(q, source) {
+      const base = { question: String((q && q.question) || ""), rationale: String((q && q.rationale) || ""), ...(source ? { source } : {}) };
+      if (!q || !base.question.trim()) return null;
+      if (q.type === "numeric") {
+        const answer = Number(String(q.answer).replace(/[^0-9eE.+-]/g, ""));
+        if (!Number.isFinite(answer)) return null;
+        return { type: "numeric", ...base, options: [], correctIndex: null, answer, tolerance: Math.abs(Number(q.tolerance) || 0) };
+      }
+      if (q.type === "multiple_answers") {
+        const options = Array.isArray(q.options) ? q.options.map(String).filter(Boolean) : [];
+        const correct = [...new Set((Array.isArray(q.correctIndexes) ? q.correctIndexes : []).map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < options.length))];
+        if (options.length < 3 || !correct.length) return null;
+        return { type: "multiple_answers", ...base, options, correctIndex: null, correctIndexes: correct.sort((a, b) => a - b) };
+      }
+      if (q.type === "fill_in_blanks") {
+        const ids = [...new Set((base.question.match(/\[(b\d+)\]/g) || []).map((m) => m.slice(1, -1)))];
+        const src = q.blanks && typeof q.blanks === "object" ? q.blanks : {};
+        const blanks = {};
+        ids.forEach((id) => { const a = (Array.isArray(src[id]) ? src[id] : [src[id]]).map((x) => String(x == null ? "" : x).trim()).filter(Boolean); if (a.length) blanks[id] = a; });
+        if (!ids.length || ids.some((id) => !blanks[id])) return null;
+        return { type: "fill_in_blanks", ...base, options: [], correctIndex: null, blanks };
+      }
+      if (q.type === "essay") return { type: "essay", ...base, options: [], correctIndex: null };
+      return null;
+    }
+    // The right answer as text (question banks, review lists, check-in summaries).
+    function answerText(q) {
+      if (!q) return "";
+      if (q.type === "numeric") return String(q.answer) + (q.tolerance ? " ± " + q.tolerance : "");
+      if (q.type === "multiple_answers") return (q.correctIndexes || []).map((i) => (q.options || [])[i]).filter(Boolean).join("; ");
+      if (q.type === "fill_in_blanks") return Object.entries(q.blanks || {}).map(([b, l]) => "[" + b + "] " + (l || []).join(" / ")).join("; ");
+      if (q.type === "essay" || q.type === "short_answer") return q.rationale || "graded by hand";
+      if (q.type === "matching") return (q.pairs || []).map((p) => p.left + " → " + p.right).join("; ");
+      return (q.options || [])[q.correctIndex || 0] || "";
+    }
+    const OBJECTIVE_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks"]);
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
       { id: "checkin", label: "Check-in (3 ungraded self-check questions as the module's last item)" },
@@ -940,7 +991,7 @@
     function questionCountsForPlan(plan) {
       const p = normalizePlan(plan);
       const types = QUESTION_TYPES.map((t) => t.id).filter((id) => p.types[id]);
-      const counts = { multiple_choice: 0, true_false: 0, short_answer: 0, matching: 0 };
+      const counts = Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, 0]));
       if (!p.include.quiz || !types.length) return counts;
       for (let i = 0; i < Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0)); i++) counts[types[i % types.length]] += 1;
       return counts;
@@ -958,6 +1009,8 @@
     const TIME_ASSUMPTIONS = {
       objectiveQuestionMin: 1.5,   // app assumption: multiple choice or true/false
       shortAnswerMin: 6,           // app assumption
+      numericMin: 3,               // app assumption: a calculation
+      essayMin: 20,                // app assumption: a paragraph-length answer
       argumentPageMin: 120,        // Rice/WFU: argument, minimal drafting, 250-word page
       discussionMin: 108,          // 250-word post + two 100-word replies at 250 words/hour of composed discussion writing
       labMin: 45,                  // app assumption
@@ -995,14 +1048,15 @@
         return { items, totalMinutes: total0, hasUnknown: items.some((i) => i.unknown) };
       }
       const quiz = (assess?.quiz || []);
+      // Matching counts as two objective questions; a numeric answer usually needs working out (3 min).
       const counts = quiz.length
-        ? { obj: quiz.filter((q) => q.type !== "short_answer").length, sa: quiz.filter((q) => q.type === "short_answer").length }
-        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2, sa: c.short_answer }; })();
-      if (p.include.quiz && (counts.obj || counts.sa)) {
+        ? { obj: quiz.filter((q) => OBJECTIVE_TYPES.has(q.type) && q.type !== "numeric").length + quiz.filter((q) => q.type === "matching").length, num: quiz.filter((q) => q.type === "numeric").length, sa: quiz.filter((q) => q.type === "short_answer").length, essay: quiz.filter((q) => q.type === "essay").length }
+        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2 + c.multiple_answers + c.fill_in_blanks, num: c.numeric, sa: c.short_answer, essay: c.essay }; })();
+      if (p.include.quiz && (counts.obj || counts.sa || counts.num || counts.essay)) {
         items.push({
           label: "Quiz",
-          minutes: counts.obj * TIME_ASSUMPTIONS.objectiveQuestionMin + counts.sa * TIME_ASSUMPTIONS.shortAnswerMin,
-          basis: [counts.obj ? counts.obj + " × " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min" : "", counts.sa ? counts.sa + " short answer × " + TIME_ASSUMPTIONS.shortAnswerMin + " min" : ""].filter(Boolean).join(" + ") + " (app assumption)"
+          minutes: counts.obj * TIME_ASSUMPTIONS.objectiveQuestionMin + counts.num * TIME_ASSUMPTIONS.numericMin + counts.sa * TIME_ASSUMPTIONS.shortAnswerMin + counts.essay * TIME_ASSUMPTIONS.essayMin,
+          basis: [counts.obj ? counts.obj + " × " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min" : "", counts.num ? counts.num + " numeric × " + TIME_ASSUMPTIONS.numericMin + " min" : "", counts.sa ? counts.sa + " short answer × " + TIME_ASSUMPTIONS.shortAnswerMin + " min" : "", counts.essay ? counts.essay + " essay × " + TIME_ASSUMPTIONS.essayMin + " min" : ""].filter(Boolean).join(" + ") + " (app assumption)"
         });
       }
       if (p.include.scenario) items.push({ label: "Applied case / problem", minutes: (parseFloat(p.scenarioPages) || 1) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.scenarioPages) || 1) + " page(s) of argument writing × 2 h (Rice estimator)" });
@@ -1035,6 +1089,12 @@
 
         const qType = q.type || "multiple_choice";
         const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
+        // The newer types use the shared Common Cartridge writer (numeric, select all that apply; blanks and essays
+        // as hand-graded questions), so every LMS gets the same question.
+        if (["numeric", "multiple_answers", "fill_in_blanks", "essay"].includes(qType) && window.CanvasCartridge) {
+          const cq = window.CanvasCartridge.quizQuestionsFromItems([q])[0];
+          if (cq) { lines.push("      " + window.CanvasCartridge.questionItem(cq, qid, true)); return; }
+        }
         if (qType === "matching") {
           const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
           lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
@@ -1113,7 +1173,44 @@
           lines.push('  </question>');
           return;
         }
-        if (q.type === "short_answer") {
+        if (q.type === "numeric" && Number.isFinite(Number(q.answer))) {
+          lines.push('  <question type="numerical">');
+          lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          if (q.rationale) lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
+          lines.push('    <defaultgrade>1.0000000</defaultgrade>');
+          lines.push('    <answer fraction="100"><text>' + Number(q.answer) + '</text><tolerance>' + Math.abs(Number(q.tolerance) || 0) + '</tolerance></answer>');
+          lines.push('  </question>');
+          return;
+        }
+        if (q.type === "multiple_answers" && (q.options || []).length) {
+          const right = q.correctIndexes || [];
+          const wrong = q.options.length - right.length;
+          lines.push('  <question type="multichoice">');
+          lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          if (q.rationale) lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
+          lines.push('    <defaultgrade>1.0000000</defaultgrade>');
+          lines.push('    <single>false</single>');
+          lines.push('    <shuffleanswers>true</shuffleanswers>');
+          q.options.forEach((opt, oIdx) => {
+            const frac = right.includes(oIdx) ? (100 / Math.max(1, right.length)).toFixed(5) : (-100 / Math.max(1, wrong)).toFixed(5);
+            lines.push('    <answer fraction="' + frac + '" format="html"><text><![CDATA[<p>' + opt + '</p>]]></text></answer>');
+          });
+          lines.push('  </question>');
+          return;
+        }
+        if (q.type === "fill_in_blanks" && q.blanks) {
+          // Moodle's cloze format: {1:SHORTANSWER:=answer~=other spelling} in place of each blank.
+          const text = String(q.question || "").replace(/\[(b\d+)\]/g, (m, b) => "{1:SHORTANSWER:" + (q.blanks[b] || []).map((a) => "=" + String(a).replace(/[}~#=\\]/g, (c) => "\\" + c)).join("~") + "}");
+          lines.push('  <question type="cloze">');
+          lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + text + '</p>]]></text></questiontext>');
+          if (q.rationale) lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
+          lines.push('  </question>');
+          return;
+        }
+        if (q.type === "short_answer" || q.type === "essay") {
           lines.push('  <question type="essay">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
           lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
@@ -1222,8 +1319,11 @@
         if (!src) return;
         const ch = src === chosenSrc ? wholeChapter(section) : null;
         const part = src === chosenSrc ? wholePart(section) : null;
-        const added = ch ? secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title))
-          : part ? part.chapters.map((c) => C.newReaderItem(src, c.title, { contentChapterId: c.id, changes: C.INCLUDED_CHANGES }))
+        // A whole chapter or part starts with a part break named after it (for the Pressbooks export; rename or remove it).
+        const breakFor = (title) => ({ id: "rx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: "part", title });
+        const chInfo = ch ? chapters.find((c) => c.n === ch) : null;
+        const added = ch ? [breakFor("Chapter " + ch + (chInfo && chInfo.name ? " " + chInfo.name : "")), ...secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title))]
+          : part ? [breakFor(part.name), ...part.chapters.map((c) => C.newReaderItem(src, c.title, { contentChapterId: c.id, changes: C.INCLUDED_CHANGES }))]
           : [C.newReaderItem(src, section)];
         onChange([...items, ...added]);
         setAddSection("");
@@ -1245,10 +1345,15 @@
               const src = it.type === "oer" ? srcById(it.sourceId) : null;
               const resolved = it.type === "oer" ? C.resolveRemixItem(it, sources) : null;
               return (
-                <li key={it.id || k} className={"flex items-start gap-2 p-2 rounded-md border " + (it.type === "note" ? "bg-white border-indigo-200" : "bg-white border-blue-200")} data-reading-row>
+                <li key={it.id || k} className={"flex items-start gap-2 p-2 rounded-md border " + (it.type === "part" ? "bg-emerald-50 border-emerald-300" : it.type === "note" ? "bg-white border-indigo-200" : "bg-white border-blue-200")} data-reading-row={it.type === "part" ? "part" : ""}>
                   <span className="text-[10px] font-bold text-slate-500 mt-1 w-4 shrink-0">{k + 1}</span>
                   <div className="flex-1 min-w-0 space-y-1">
-                    {it.type === "note" ? (
+                    {it.type === "part" ? (
+                      <>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800">Part break (Pressbooks)</span>
+                        <input value={it.title || ""} onChange={(e) => patch(k, { title: e.target.value })} aria-label={"Part title " + (k + 1)} placeholder="Part title" className="w-full px-2 py-1 text-xs border border-slate-300 rounded" />
+                      </>
+                    ) : it.type === "note" ? (
                       <>
                         <span className="text-[10px] font-bold uppercase text-indigo-700">Instructor note</span>
                         <textarea rows={2} value={it.text || ""} onChange={(e) => patch(k, { text: e.target.value })} aria-label={"Instructor note " + (k + 1)} className="w-full p-1.5 text-xs border border-slate-300 rounded" placeholder="e.g., Skim section 2 first; we'll work the examples in class." />
@@ -1888,6 +1993,39 @@
 
     // Text that may hold math written as LaTeX between \( and \): typeset with KaTeX (which includes MathML,
     // so screen readers read it as math). Until KaTeX loads, or if it can't, the math shows as plain text (x²).
+    // Editing the answer for the newer question types: a number and tolerance, or each blank's accepted answers.
+    function ExtraTypeEditor({ q, onChange }) {
+      if (q.type === "numeric") {
+        return (
+          <div className="flex items-center gap-2 flex-wrap text-[11px]" data-edit-numeric>
+            <label className="flex items-center gap-1">Answer <input type="number" step="any" value={q.answer ?? ""} onChange={(e) => onChange({ answer: e.target.value === "" ? "" : Number(e.target.value) })} className="w-28 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+            <label className="flex items-center gap-1">± <input type="number" step="any" min="0" value={q.tolerance ?? 0} onChange={(e) => onChange({ tolerance: Math.abs(Number(e.target.value) || 0) })} className="w-20 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+            <span className="text-slate-500">Any answer within the tolerance counts as right. Put units in the question.</span>
+          </div>
+        );
+      }
+      if (q.type === "fill_in_blanks") {
+        const ids = [...new Set((String(q.question || "").match(/\[(b\d+)\]/g) || []).map((m) => m.slice(1, -1)))];
+        return (
+          <div className="space-y-1 text-[11px]" data-edit-blanks>
+            <p className="text-slate-500">Mark each blank in the question as [b1], [b2]…; list every accepted answer for each, separated by commas.</p>
+            {!ids.length && <p className="text-amber-800">No blanks yet: add [b1] where the first blank goes.</p>}
+            {ids.map((id) => (
+              <label key={id} className="flex items-center gap-1.5">
+                <span className="font-mono font-semibold w-8">[{id}]</span>
+                <input value={((q.blanks || {})[id] || []).join(", ")} aria-label={"Accepted answers for blank " + id}
+                  onChange={(e) => onChange({ blanks: { ...(q.blanks || {}), [id]: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })}
+                  className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+              </label>
+            ))}
+          </div>
+        );
+      }
+      if (q.type === "multiple_answers") return <p className="text-[11px] text-slate-500">Tick every correct option. Students get the point only for exactly that set.</p>;
+      if (q.type === "essay") return <p className="text-[11px] text-slate-500">Graded by hand in Canvas. The grading notes are shown to graders.</p>;
+      return null;
+    }
+
     function useKatexFor(text) {
       const CE = window.CourseExtras;
       const need = CE.hasMath(text) && !window.katex;
@@ -1915,10 +2053,25 @@
       const [checked, setChecked] = useState({});
       const [submitted, setSubmitted] = useState(false);
       // A matching answer is { leftIndex: rightText }; right when every pair is matched correctly.
-      const isRight = (q, i) => q.type === "short_answer" ? null
+      const norm = (x) => String(x == null ? "" : x).trim().toLowerCase().replace(/\s+/g, " ");
+      const isRight = (q, i) => q.type === "short_answer" || q.type === "essay" ? null
         : q.type === "matching" ? (q.pairs || []).every((p, k) => ans[i] && ans[i][k] === p.right)
+        : q.type === "numeric" ? (() => { const x = parseFloat(ans[i]); return Number.isFinite(x) && Math.abs(x - Number(q.answer)) <= (Number(q.tolerance) || 0) + 1e-9; })()
+        : q.type === "multiple_answers" ? (() => { const a = [...(ans[i] || [])].sort((x, y) => x - y); const c = [...(q.correctIndexes || [])].sort((x, y) => x - y); return a.length === c.length && a.every((x, k) => x === c[k]); })()
+        : q.type === "fill_in_blanks" ? Object.entries(q.blanks || {}).every(([b, list]) => (list || []).some((x) => norm(x) === norm((ans[i] || {})[b])))
         : ans[i] === (q.correctIndex || 0);
-      const scored = questions.filter((q) => q.type !== "short_answer");
+      const scored = questions.filter((q) => q.type !== "short_answer" && q.type !== "essay");
+      const answered = (q, i) => q.type === "matching" ? Object.keys(ans[i] || {}).length >= (q.pairs || []).length
+        : q.type === "multiple_answers" ? (ans[i] || []).length > 0
+        : q.type === "fill_in_blanks" ? Object.keys(q.blanks || {}).every((b) => String((ans[i] || {})[b] || "").trim())
+        : !(ans[i] === undefined || ans[i] === "");
+      // A fill-in-the-blanks question: its text with an input where each [b1] is.
+      const blanksLine = (q, i) => String(q.question || "").split(/(\[b\d+\])/).map((part, k) => {
+        const m = part.match(/^\[(b\d+)\]$/);
+        if (!m) return <MathText key={k} text={part} />;
+        return <input key={k} aria-label={"Blank " + m[1].slice(1) + " of question " + (i + 1)} value={(ans[i] || {})[m[1]] || ""} disabled={shown(i)}
+          onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [m[1]]: e.target.value } })} className="mx-1 w-28 px-1.5 py-0.5 border-b-2 border-slate-400 bg-white text-[13px]" />;
+      });
       const score = scored.filter((q) => isRight(q, questions.indexOf(q))).length;
       const shown = (i) => (withFeedback ? checked[i] : submitted);
       return (
@@ -1927,7 +2080,7 @@
             const opts = q.type === "true_false" && !(q.options || []).length ? ["True", "False"] : (q.options || []);
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
-                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. <MathText text={q.question} /></legend>
+                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : <MathText text={q.question} />}</legend>
                 {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
                 {q.type === "matching" ? (
                   <div className="space-y-1 mt-1" data-preview-matching>
@@ -1947,8 +2100,25 @@
                       );
                     })}
                   </div>
-                ) : q.type === "short_answer" ? (
-                  <textarea aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} rows={2} className="w-full mt-1 px-2 py-1 border border-slate-300 rounded text-[13px]" />
+                ) : q.type === "numeric" ? (
+                  <input type="text" inputMode="decimal" aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} className="mt-1 w-40 px-2 py-1 border border-slate-300 rounded text-[13px]" />
+                ) : q.type === "fill_in_blanks" ? (
+                  <p className="mt-1 text-[13px] leading-8" data-preview-blanks>{blanksLine(q, i)}</p>
+                ) : q.type === "multiple_answers" ? (
+                  <div className="space-y-1 mt-1">
+                    {(q.options || []).map((o, k) => {
+                      const on = (ans[i] || []).includes(k);
+                      const mark = shown(i) ? ((q.correctIndexes || []).includes(k) ? " bg-emerald-50 border-emerald-300" : on ? " bg-rose-50 border-rose-300" : "") : "";
+                      return (
+                        <label key={k} className={"flex items-start gap-2 px-2 py-1 rounded border border-transparent text-[13px]" + mark}>
+                          <input type="checkbox" checked={on} disabled={shown(i)} onChange={(e) => setAns({ ...ans, [i]: e.target.checked ? [...(ans[i] || []), k] : (ans[i] || []).filter((x) => x !== k) })} className="mt-1" />
+                          <MathText text={o} />
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : q.type === "short_answer" || q.type === "essay" ? (
+                  <textarea aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} rows={q.type === "essay" ? 5 : 2} className="w-full mt-1 px-2 py-1 border border-slate-300 rounded text-[13px]" />
                 ) : (
                   <div className="space-y-1 mt-1">
                     {opts.map((o, k) => {
@@ -1963,11 +2133,11 @@
                   </div>
                 )}
                 {withFeedback && !checked[i] && (
-                  <button type="button" data-preview-check={i} disabled={ans[i] === undefined || ans[i] === "" || (q.type === "matching" && Object.keys(ans[i] || {}).length < (q.pairs || []).length)} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
+                  <button type="button" data-preview-check={i} disabled={!answered(q, i)} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
                 )}
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
-                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite. </strong> : <strong>Sample answer: </strong>}
+                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite{q.type === "numeric" ? " (the answer is " + q.answer + (q.tolerance ? " ± " + q.tolerance : "") + ")" : q.type === "fill_in_blanks" ? " (" + Object.entries(q.blanks || {}).map(([b, l]) => b.slice(1) + ": " + (l || [])[0]).join("; ") + ")" : ""}. </strong> : <strong>{q.type === "essay" ? "What a strong answer includes: " : "Sample answer: "}</strong>}
                     <MathText text={q.rationale} />
                   </p>
                 )}
@@ -2092,13 +2262,16 @@
                       <>
                         <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set(i, { question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
                         <QuestionExtras q={q} onChange={(patch) => set(i, patch)} />
-                        {q.type !== "short_answer" && q.type !== "matching" && opts.map((o, k) => (
+                        <ExtraTypeEditor q={q} onChange={(patch) => set(i, patch)} />
+                        {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(q.type) && opts.map((o, k) => (
                           <label key={k} className="flex items-center gap-2">
-                            <input type="radio" name={"rq-" + i} checked={(q.correctIndex || 0) === k} onChange={() => set(i, { correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />
+                            {q.type === "multiple_answers"
+                              ? <input type="checkbox" checked={(q.correctIndexes || []).includes(k)} onChange={(e) => set(i, { correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), k] : (q.correctIndexes || []).filter((x) => x !== k)).sort((a, b) => a - b) })} aria-label={"Right answer: choice " + (k + 1)} />
+                              : <input type="radio" name={"rq-" + i} checked={(q.correctIndex || 0) === k} onChange={() => set(i, { correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />}
                             <input value={o} aria-label={"Choice " + (k + 1)} onChange={(e) => set(i, { options: opts.map((x, j) => (j === k ? e.target.value : x)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
                           </label>
                         ))}
-                        <textarea rows={2} value={q.rationale || ""} aria-label={q.type === "short_answer" ? "Grading notes" : "Why this answer is right"} placeholder={q.type === "short_answer" ? "Grading notes" : "Why this answer is right"} onChange={(e) => set(i, { rationale: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                        <textarea rows={2} value={q.rationale || ""} aria-label={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} placeholder={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} onChange={(e) => set(i, { rationale: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
                         <div className="flex gap-2">
                           <button type="button" data-review-save={i} onClick={() => { set(i, { needsReview: false }); setEditing(null); }} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Save, reviewed</button>
                           <button type="button" onClick={() => setEditing(null)} className="px-3 py-1 rounded border border-slate-300 font-semibold">Cancel</button>
@@ -2108,9 +2281,9 @@
                       <>
                         <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
                         {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
-                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
+                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
                           <>
-                            <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => <li key={k} className={(q.correctIndex || 0) === k ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{(q.correctIndex || 0) === k ? " ✓" : ""}</li>)}</ol>
+                            <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => { const ok = q.type === "multiple_answers" ? (q.correctIndexes || []).includes(k) : (q.correctIndex || 0) === k; return <li key={k} className={ok ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{ok ? " ✓" : ""}</li>; })}</ol>
                             {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
                           </>
                         )}
@@ -2149,7 +2322,7 @@
         g.items.push(q);
       });
       const answer = (q) => q.type === "matching" ? (q.pairs || []).map((p) => p.left + " ↔ " + p.right).join("; ")
-        : q.type === "short_answer" ? (q.rationale || "graded by hand") : (q.options || [])[q.correctIndex || 0];
+        : q.type === "short_answer" || q.type === "essay" ? (q.rationale || "graded by hand") : answerText(q);
       return (
         <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
           <summary className="cursor-pointer font-bold text-slate-800">
@@ -3001,6 +3174,9 @@
           return { status: "no_oer", label: "No textbook added", mappedNodes, verifiedReading: "" };
         }
         const verifiedReading = (mod.oerReadings && mod.oerReadings[0]) || (safeOerSources[0].title + " — Core Section");
+        // The badge follows the module's current reading list: a module whose readings were all removed has none.
+        const readingCount = (remixData.remixPlan[mod.moduleNumber] || (mod.oerReadings || []).map((r) => ({ type: "oer", r }))).filter((i) => i && i.type === "oer").length;
+        if (!readingCount) return { status: "no_reading", label: "No reading yet", mappedNodes, verifiedReading };
         const uncovered = mappedNodes.filter((n) => {
           const st = studio.nodeOerAuditMap[n.id]?.status;
           return st === "uncovered";
@@ -3179,7 +3355,7 @@
         const { mappedNodes, verifiedReading } = getModuleOerCoverageStatus(mod);
         const mappedNode = mappedNodes[0] || studio.graph.nodes[0] || { id: "mod_" + mod.moduleNumber, label: mod.title, description: mod.title, bloom: "Apply" };
         const counts = questionCountsForPlan(plan);
-        const wanted = counts.multiple_choice + counts.true_false + counts.short_answer;
+        const wanted = QUESTION_TYPES.reduce((t, x) => t + (counts[x.id] || 0), 0);
 
         if (!batch) {
           setGeneratingModNum(mod.moduleNumber);
@@ -3288,10 +3464,16 @@
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n";
-            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
-              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question.';
+            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching|numeric|multiple_answers|fill_in_blanks|essay", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
+              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question' +
+              '; for numeric use options [], give the number in "answer" (a plain number, no units; put units in the question) and the allowed rounding in "tolerance" (0 for exact)' +
+              '; for multiple_answers ("select all that apply") give 4-6 options and the 0-based indexes of every correct one in "correctIndexes" (at least 2 correct, at least 1 wrong) and say "Select all that apply" in the question' +
+              '; for fill_in_blanks write the question with 1-3 blanks marked [b1], [b2], [b3] and give every accepted answer for each in "blanks": { "b1": ["answer", "other spelling"] }' +
+              '; for essay use options [], ask a question that takes a paragraph or more, and put what a strong answer includes in rationale (grading notes).';
             const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
             const normQ = (q) => {
+              const extra = normalizeExtraType(q, source);
+              if (extra) return extra;
               const pairs = Array.isArray(q.pairs) ? q.pairs.map((p) => ({ left: String((p && p.left) || "").trim(), right: String((p && p.right) || "").trim() })).filter((p) => p.left && p.right) : [];
               if (q.type === "matching" && pairs.length >= 2) return { type: "matching", question: String(q.question || "Match each item with its pair."), options: [], correctIndex: null, pairs: pairs.slice(0, 8), rationale: String(q.rationale || ""), source };
               return {
@@ -7408,7 +7590,7 @@
                 switch (cur.key) {
                   case "review":
                     return <QuizReviewDialog embedded moduleNums={cur.nums} modules={modules} assessments={moduleAssessments}
-                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type === "oer").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
                       onChangeQuiz={setModuleQuiz} onClose={() => {}} />;
                   case "unfinished":
                     return renderUnfinishedList((entries, title) => retryUnfinished(entries, title));
@@ -7528,7 +7710,7 @@
                 moduleNums={quizReview}
                 modules={modules}
                 assessments={moduleAssessments}
-                readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type === "oer").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
                 onChangeQuiz={setModuleQuiz}
                 onClose={() => setQuizReview(null)}
               />
@@ -8708,62 +8890,40 @@
                                 </div>
                               )}
 
-                              <MaterialsPanel
-                                mod={mod}
-                                materials={mod.materials || []}
-                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
-                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
-                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
-                                job={materialJobs[mod.moduleNumber] || null}
-                                onStopJob={() => stopMaterialJob(mod.moduleNumber)}
-                                onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}
-                                describeRetry={(info, now) => retryNote(info, now)}
-                                hasAi={Boolean(studio.apiKey)}
-                                downloadFile={downloadFile}
-                                slideStyle={slideStyle}
-                                onEditStyle={() => setShowSlideStyle(true)}
-                                notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
-                                deckMeta={deckMetaFor(mod)}
-                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
-                                suggestions={window.CourseExtras.findSuggestions({
-                                  topic: mappedNodes[0]?.label || mod.title,
-                                  openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
-                                })}
-                              />
-
-                              <div data-time-on-task={mod.moduleNumber}>
-                              <Fold
-                                testId={"time-" + mod.moduleNumber}
-                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
-                              >
-                                <div className="flex items-center justify-end gap-2 flex-wrap">
-                                  <label className="flex items-center gap-1 text-[11px] text-slate-600">
-                                    Reading:
-                                    <select value={modPlan.readingPurpose} onChange={(e) => updatePlan({ readingPurpose: e.target.value })} className="border border-slate-300 rounded px-1 py-0.5 bg-white text-[11px]">
-                                      {Object.entries(READING_PURPOSES).map(([k, v]) => <option key={k} value={k}>{v.label} ({v.wpm} wpm)</option>)}
-                                    </select>
-                                  </label>
-                                </div>
-                                <ul className="text-[11px] text-slate-600 space-y-0.5">
-                                  {timeEst.items.map((it, i) => (
-                                    <li key={i} className="flex justify-between gap-3">
-                                      <span><strong className="text-slate-800">{it.label}:</strong> {it.basis}</span>
-                                      <span className="font-semibold text-slate-800 shrink-0">{it.unknown ? "?" : formatHours(it.minutes)}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
-                                  <label className="flex items-center gap-1">
-                                    Reading length override (pages):
-                                    <input type="number" min="0" step="1" value={modPlan.readingPagesOverride} onChange={(e) => updatePlan({ readingPagesOverride: e.target.value })} className="w-16 border border-slate-300 rounded px-1 py-0.5 bg-white" placeholder="auto" />
-                                  </label>
-                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. {isAsyncCourse()
-                                    ? " With no class meetings, a " + creditHours() + "-credit online course expects about " + formatHours(creditHours() * 180) + "/week of student work (about 3 h per credit hour), lecture included. Lecture slides and notes don't count unless they're for students."
-                                    : " A " + creditHours() + "-credit course expects about " + formatHours(creditHours() * 120) + "/week outside class (2 h per credit hour). Lecture slides and notes are delivered in class, so they don't count unless you mark them for students."}</span>
-                                </div>
-                              </Fold>
-                              </div>
-
+                              <div className="bg-white border-2 border-indigo-200 rounded-xl overflow-hidden shadow-xs" data-module-work={mod.moduleNumber}>
+                                {(() => {
+                                  // What students get in this module, grouped as in Canvas, with the time it adds up to.
+                                  const v = studentViewFor(mod);
+                                  const over = overBudget(timeEst.totalMinutes);
+                                  const groups = [["Learn", v.learn], ["Practice (optional)", v.practice], ["Graded work", v.graded], ["Before you move on", v.last]].filter(([, list]) => list.length);
+                                  return (
+                                    <div className="px-3.5 py-2.5 bg-indigo-50/70 border-b border-indigo-100 space-y-2" data-module-work-outline={mod.moduleNumber}>
+                                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">Module {mod.moduleNumber} work</span>
+                                        <span className={"text-[11px] font-semibold px-2 py-0.5 rounded border " + (over ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-white text-slate-700 border-slate-200")} data-module-work-time>
+                                          {over ? "⚠" : "⏱"} about {formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()} · {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                        {groups.map(([label, list]) => (
+                                          <div key={label} className="bg-white rounded-md border border-slate-200 p-2" data-work-group={label}>
+                                            <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">{label}</div>
+                                            <ul className="space-y-0.5">
+                                              {list.map((it, i) => (
+                                                <li key={i}>
+                                                  <button type="button" onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} title="See it as a student"
+                                                    className="text-left text-[11px] text-blue-800 hover:underline"><span aria-hidden="true">{it.icon} </span>{it.title}</button>
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          </div>
+                                        ))}
+                                        {!groups.some(([l]) => l !== "Learn") && <p className="text-[11px] text-slate-600 sm:col-span-3">Nothing for students to do yet beyond the reading: choose assessments or supporting materials below.</p>}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                                <div className="p-3 space-y-3">
                               <div className="bg-white border border-indigo-200 rounded-xl overflow-hidden shadow-xs">
                                 <div className="px-3.5 py-2.5 bg-indigo-50/70 flex items-center justify-between gap-2 flex-wrap">
                                   <div className="space-y-0.5">
@@ -8911,13 +9071,20 @@
                                           />
                                         </label>
                                         <div className="flex flex-wrap gap-3">
-                                          {QUESTION_TYPES.map((t) => (
-                                            <label key={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-800">
-                                              <input type="checkbox" disabled={!modPlan.include.quiz} checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
-                                              {t.label}
-                                            </label>
-                                          ))}
+                                          {QUESTION_TYPES.map((t) => {
+                                            const suggested = suggestedQuestionTypes(studio.courseCode + " " + studio.courseTitle).includes(t.id);
+                                            return (
+                                              <label key={t.id} title={t.hint || ""} data-qtype={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-800">
+                                                <input type="checkbox" disabled={!modPlan.include.quiz} checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
+                                                {t.label}
+                                                {suggested && !modPlan.types[t.id] && <span className="text-[10px] font-semibold text-emerald-700" data-qtype-suggested>(suits this subject)</span>}
+                                              </label>
+                                            );
+                                          })}
                                         </div>
+                                        {modPlan.include.quiz && QUESTION_TYPES.some((t) => modPlan.types[t.id] && t.hint) && (
+                                          <p className="text-[10px] text-slate-500">{QUESTION_TYPES.filter((t) => modPlan.types[t.id] && t.hint).map((t) => t.label + ": " + t.hint.charAt(0).toLowerCase() + t.hint.slice(1)).join(" · ")}</p>
+                                        )}
                                         <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}>
                                           Question bank
                                           <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
@@ -9133,12 +9300,16 @@
                                                   onChange={(e) => {
                                                     const t = e.target.value;
                                                     const nextQuiz = [...activeAssessData.quiz];
+                                                    const noChoices = ["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(t);
                                                     nextQuiz[qIdx] = {
                                                       ...q,
                                                       type: t,
-                                                      options: t === "short_answer" || t === "matching" ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
-                                                      correctIndex: t === "short_answer" || t === "matching" ? null : 0,
-                                                      ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {})
+                                                      options: noChoices ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
+                                                      correctIndex: noChoices || t === "multiple_answers" ? null : 0,
+                                                      ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {}),
+                                                      ...(t === "numeric" && !Number.isFinite(Number(q.answer)) ? { answer: 0, tolerance: 0 } : {}),
+                                                      ...(t === "multiple_answers" && !(q.correctIndexes || []).length ? { correctIndexes: [0] } : {}),
+                                                      ...(t === "fill_in_blanks" && !q.blanks ? { blanks: {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {})
                                                     };
                                                     updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                   }}
@@ -9177,7 +9348,7 @@
                                               }}
                                               className="w-full p-2 border border-slate-300 rounded bg-white font-medium"
                                             />
-                                            {q.type === "short_answer" && (
+                                            {(q.type === "short_answer" || q.type === "essay") && (
                                               <div>
                                                 <label className="block text-[10px] font-bold text-slate-600 mb-1">Grading notes</label>
                                                 <textarea
@@ -9193,15 +9364,18 @@
                                               </div>
                                             )}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                              {(q.type === "short_answer" || q.type === "matching" ? [] : (q.options || [])).map((opt, oIdx) => (
+                                              {(["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(q.type) ? [] : (q.options || [])).map((opt, oIdx) => (
                                                 <div key={oIdx} className="flex items-center gap-1.5">
                                                   <input
-                                                    type="radio"
+                                                    type={q.type === "multiple_answers" ? "checkbox" : "radio"}
+                                                    aria-label={"Correct answer: option " + (oIdx + 1)}
                                                     name={"mod_" + mod.moduleNumber + "_q_" + qIdx}
-                                                    checked={q.correctIndex === oIdx}
-                                                    onChange={() => {
+                                                    checked={q.type === "multiple_answers" ? (q.correctIndexes || []).includes(oIdx) : q.correctIndex === oIdx}
+                                                    onChange={(e) => {
                                                       const nextQuiz = [...activeAssessData.quiz];
-                                                      nextQuiz[qIdx] = { ...q, correctIndex: oIdx };
+                                                      nextQuiz[qIdx] = q.type === "multiple_answers"
+                                                        ? { ...q, correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), oIdx] : (q.correctIndexes || []).filter((x) => x !== oIdx)).sort((a, b) => a - b) }
+                                                        : { ...q, correctIndex: oIdx };
                                                       updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                     }}
                                                   />
@@ -9219,6 +9393,7 @@
                                                 </div>
                                               ))}
                                             </div>
+                                            <ExtraTypeEditor q={q} onChange={(patch) => { const nextQuiz = [...activeAssessData.quiz]; nextQuiz[qIdx] = { ...q, ...patch, needsReview: false }; updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz }); }} />
                                             <QuestionExtras q={q} onChange={(patch) => { const nextQuiz = [...activeAssessData.quiz]; nextQuiz[qIdx] = { ...q, ...patch }; updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz }); }} />
                                           </div>
                                         ))}
@@ -9419,6 +9594,64 @@
                                     )}
                                   </div>
                                 )}
+                              </div>
+                              <MaterialsPanel
+                                mod={mod}
+                                materials={mod.materials || []}
+                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
+                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
+                                job={materialJobs[mod.moduleNumber] || null}
+                                onStopJob={() => stopMaterialJob(mod.moduleNumber)}
+                                onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}
+                                describeRetry={(info, now) => retryNote(info, now)}
+                                hasAi={Boolean(studio.apiKey)}
+                                downloadFile={downloadFile}
+                                slideStyle={slideStyle}
+                                onEditStyle={() => setShowSlideStyle(true)}
+                                notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
+                                deckMeta={deckMetaFor(mod)}
+                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
+                                suggestions={window.CourseExtras.findSuggestions({
+                                  topic: mappedNodes[0]?.label || mod.title,
+                                  openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
+                                })}
+                              />
+
+                              <div data-time-on-task={mod.moduleNumber}>
+                              <Fold
+                                testId={"time-" + mod.moduleNumber}
+                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
+                              >
+                                <div className="flex items-center justify-end gap-2 flex-wrap">
+                                  <label className="flex items-center gap-1 text-[11px] text-slate-600">
+                                    Reading:
+                                    <select value={modPlan.readingPurpose} onChange={(e) => updatePlan({ readingPurpose: e.target.value })} className="border border-slate-300 rounded px-1 py-0.5 bg-white text-[11px]">
+                                      {Object.entries(READING_PURPOSES).map(([k, v]) => <option key={k} value={k}>{v.label} ({v.wpm} wpm)</option>)}
+                                    </select>
+                                  </label>
+                                </div>
+                                <ul className="text-[11px] text-slate-600 space-y-0.5">
+                                  {timeEst.items.map((it, i) => (
+                                    <li key={i} className="flex justify-between gap-3">
+                                      <span><strong className="text-slate-800">{it.label}:</strong> {it.basis}</span>
+                                      <span className="font-semibold text-slate-800 shrink-0">{it.unknown ? "?" : formatHours(it.minutes)}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                                  <label className="flex items-center gap-1">
+                                    Reading length override (pages):
+                                    <input type="number" min="0" step="1" value={modPlan.readingPagesOverride} onChange={(e) => updatePlan({ readingPagesOverride: e.target.value })} className="w-16 border border-slate-300 rounded px-1 py-0.5 bg-white" placeholder="auto" />
+                                  </label>
+                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. {isAsyncCourse()
+                                    ? " With no class meetings, a " + creditHours() + "-credit online course expects about " + formatHours(creditHours() * 180) + "/week of student work (about 3 h per credit hour), lecture included. Lecture slides and notes don't count unless they're for students."
+                                    : " A " + creditHours() + "-credit course expects about " + formatHours(creditHours() * 120) + "/week outside class (2 h per credit hour). Lecture slides and notes are delivered in class, so they don't count unless you mark them for students."}</span>
+                                </div>
+                              </Fold>
+                              </div>
+
+                                </div>
                               </div>
                             </div>
                           )}
