@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-21"></script>
-  <script src="assets/ai-providers.js?v=2027-01-21"></script>
-  <script src="assets/studio-store.js?v=2027-01-21"></script>
-  <script src="assets/studio-shell.js?v=2027-01-21"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-21"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-21"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-21"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-21"></script>
-  <script src="assets/openstax-content.js?v=2027-01-21"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-21"></script>
-  <script src="assets/slide-design.js?v=2027-01-21"></script>
-  <script src="assets/course-extras.js?v=2027-01-21"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-21"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-22"></script>
+  <script src="assets/ai-providers.js?v=2027-01-22"></script>
+  <script src="assets/studio-store.js?v=2027-01-22"></script>
+  <script src="assets/studio-shell.js?v=2027-01-22"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-22"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-22"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-22"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-22"></script>
+  <script src="assets/openstax-content.js?v=2027-01-22"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-22"></script>
+  <script src="assets/slide-design.js?v=2027-01-22"></script>
+  <script src="assets/course-extras.js?v=2027-01-22"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-22"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1206,15 +1206,30 @@
         const m = String(text || "").trim().match(/^(?:chapter|ch\.?)\s*(\d+)\b/i);
         return m && secs.some((x) => chapterNum(x) === m[1]) ? m[1] : null;
       };
+      // A Pressbooks book's parts (each a group of chapters): one choice adds all of a part's chapters.
+      const pbParts = [];
+      (chosenSrc && chosenSrc.contentChapters || []).forEach((c) => {
+        if (!c.part) return;
+        const p = pbParts.find((x) => x.name === c.part);
+        if (p) p.chapters.push(c); else pbParts.push({ name: c.part, chapters: [c] });
+      });
+      const partLabel = (p) => "Whole part: " + p.name + " (all " + p.chapters.length + " chapters)";
+      const wholePart = (text) => {
+        const t = String(text || "").trim().toLowerCase();
+        return t ? pbParts.find((p) => p.chapters.length > 1 && (partLabel(p).toLowerCase() === t || p.name.toLowerCase() === t)) || null : null;
+      };
       const add = (src, section) => {
         if (!src) return;
         const ch = src === chosenSrc ? wholeChapter(section) : null;
-        const added = ch ? secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title)) : [C.newReaderItem(src, section)];
+        const part = src === chosenSrc ? wholePart(section) : null;
+        const added = ch ? secs.filter((x) => chapterNum(x) === ch).map((x) => C.newReaderItem(src, x.number + " " + x.title))
+          : part ? part.chapters.map((c) => C.newReaderItem(src, c.title, { contentChapterId: c.id, changes: C.INCLUDED_CHANGES }))
+          : [C.newReaderItem(src, section)];
         onChange([...items, ...added]);
         setAddSection("");
       };
       const sectionOptions = chosenSrc
-        ? Array.from(new Set([...chapters.map(chapterLabel), ...secs.map((x) => x.number + " " + x.title), ...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
+        ? Array.from(new Set([...chapters.map(chapterLabel), ...pbParts.filter((p) => p.chapters.length > 1).map(partLabel), ...secs.map((x) => x.number + " " + x.title), ...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
         : [];
       const listId = "sections-" + moduleNumber;
       return (
@@ -1273,9 +1288,9 @@
               <select aria-label="Book or resource" value={chosenSrc ? chosenSrc.id : ""} onChange={(e) => setAddSource(e.target.value)} className="px-2 py-1 text-xs border border-slate-300 rounded bg-white max-w-[220px]">
                 {sources.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
               </select>
-              <input value={addSection} onChange={(e) => setAddSection(e.target.value)} list={listId} placeholder={secs.length ? "Section, or a whole chapter (e.g. Chapter 24)" : "Section or chapter"} aria-label="Section or chapter to add" data-add-section className="flex-1 min-w-[160px] px-2 py-1 text-xs border border-slate-300 rounded" />
+              <input value={addSection} onChange={(e) => setAddSection(e.target.value)} list={listId} placeholder={secs.length ? "Section, or a whole chapter (e.g. Chapter 24)" : pbParts.length ? "Chapter, or a whole part" : "Section or chapter"} aria-label="Section or chapter to add" data-add-section className="flex-1 min-w-[160px] px-2 py-1 text-xs border border-slate-300 rounded" />
               <datalist id={listId}>{sectionOptions.map((o) => <option key={o} value={o} />)}</datalist>
-              <button type="button" data-add-reading onClick={() => add(chosenSrc, addSection)} className="px-2.5 py-1 rounded bg-blue-700 text-white text-[11px] font-bold">{wholeChapter(addSection) ? "Add the chapter's " + secs.filter((x) => chapterNum(x) === wholeChapter(addSection)).length + " sections" : "Add reading"}</button>
+              <button type="button" data-add-reading onClick={() => add(chosenSrc, addSection)} className="px-2.5 py-1 rounded bg-blue-700 text-white text-[11px] font-bold">{wholeChapter(addSection) ? "Add the chapter's " + secs.filter((x) => chapterNum(x) === wholeChapter(addSection)).length + " sections" : wholePart(addSection) ? "Add the part's " + wholePart(addSection).chapters.length + " chapters" : "Add reading"}</button>
               <button type="button" onClick={() => onChange([...items, { id: "rx_" + Date.now().toString(36), type: "note", text: "" }])} className="px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 text-[11px] font-bold">+ Note</button>
             </div>
           )}
