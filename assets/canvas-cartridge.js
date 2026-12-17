@@ -46,14 +46,16 @@
     true_false: "true_false_question",
     short_answer: "short_answer_question",
     numerical: "numerical_question",
-    essay: "essay_question"
+    essay: "essay_question",
+    matching: "matching_question"
   };
   const CC_PROFILE = {
     multiple_choice: "cc.multiple_choice.v0p1",
     true_false: "cc.true_false.v0p1",
     short_answer: "cc.fib.v0p1",
     numerical: "cc.fib.v0p1",
-    essay: "cc.essay.v0p1"
+    essay: "cc.essay.v0p1",
+    matching: "cc.essay.v0p1"
   };
   const mat = (html) => '<material><mattext texttype="text/html">' + x(html) + "</mattext></material>";
   const meta = (label, value) => "<qtimetadatafield><fieldlabel>" + x(label) + "</fieldlabel><fieldentry>" + x(value) + "</fieldentry></qtimetadatafield>";
@@ -61,7 +63,18 @@
   const fb = (id, text) => (text ? '<itemfeedback ident="' + id + '"><flow_mat>' + mat(para(text)) + "</flow_mat></itemfeedback>" : "");
   const other = (cont, ref) => '<respcondition continue="' + cont + '"><conditionvar><other/></conditionvar>' + (ref ? '<displayfeedback feedbacktype="Response" linkrefid="' + ref + '"/>' : "") + "</respcondition>";
 
-  function questionItem(q, ident, forCc) {
+  function questionItem(qIn, ident, forCc) {
+    // Common Cartridge has no matching type: other LMSs get the pairs to match as an essay question.
+    const q = forCc && qIn.type === "matching"
+      ? (() => {
+          const pairs = qIn.pairs || [];
+          // Answers listed in a shifted order, so no answer sits beside its own item.
+          const answers = [...pairs.map((p) => p.right), ...(qIn.distractors || [])];
+          const shown = answers.map((_, i) => answers[(i + 1) % answers.length]);
+          return { ...qIn, type: "essay", html: (qIn.html || para(qIn.text)) + "<p>Match each numbered item with a lettered answer (write pairs like 1-C):</p><ol>" +
+            pairs.map((p) => "<li>" + x(p.left) + "</li>").join("") + "</ol><ol type='A'>" + shown.map((a) => "<li>" + x(a) + "</li>").join("") + "</ol>" };
+        })()
+      : qIn;
     const type = QTYPE[q.type] ? q.type : "essay";
     const pts = q.points != null ? q.points : 1;
     const choices = type === "true_false" ? ["True", "False"] : (q.choices || []);
@@ -71,7 +84,7 @@
       "<itemmetadata><qtimetadata>" +
       (forCc ? meta("cc_profile", CC_PROFILE[type]) + meta("cc_weighting", pts) : meta("question_type", QTYPE[type]) + meta("points_possible", pts) + meta("original_answer_ids", answerIds.join(","))) +
       "</qtimetadata></itemmetadata>";
-    let presentation = "<presentation>" + mat("<div>" + para(q.text) + "</div>");
+    let presentation = "<presentation>" + mat("<div>" + (q.html || para(q.text)) + "</div>");
     let res = '<resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>';
     if (q.generalFeedback) res += other("Yes", "general_fb");
     if (type === "multiple_choice" || type === "true_false") {
@@ -85,6 +98,18 @@
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
       res += '<respcondition continue="No"><conditionvar>' + (q.accepted || []).map((a) => '<varequal respident="response1">' + x(a) + "</varequal>").join("") +
         '</conditionvar><setvar action="Set" varname="SCORE">100</setvar>' + (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "matching") {
+      // Canvas's matching question: one response per left-hand item, each choosing from every right-hand answer.
+      const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
+      const rights = [...pairs.map((p) => p.right), ...((q.distractors || []).filter(Boolean))];
+      const rightIds = rights.map((_, i) => ident + "_m" + (i + 1));
+      const each = pairs.length ? Math.round((100 / pairs.length) * 100) / 100 : 0;
+      pairs.forEach((p, i) => {
+        presentation += '<response_lid ident="response_' + ident + "_l" + (i + 1) + '"><material><mattext texttype="text/plain">' + x(p.left) + "</mattext></material><render_choice>" +
+          rights.map((r, k) => '<response_label ident="' + rightIds[k] + '"><material><mattext>' + x(r) + "</mattext></material></response_label>").join("") +
+          "</render_choice></response_lid>";
+        res += '<respcondition><conditionvar><varequal respident="response_' + ident + "_l" + (i + 1) + '">' + rightIds[i] + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + each + "</setvar></respcondition>";
+      });
     } else if (type === "numerical") {
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib fibtype="Decimal"><response_label ident="answer1"/></render_fib></response_str>';
       const exact = Number(q.exact);
@@ -212,6 +237,7 @@
     const orgItems = [];   // organization <item> lines (for LMSs that read the CC organization)
     const pageNames = new Set();
     const hiddenFolders = new Set(); // course-file folders students can't see (instructor-only files)
+    const settingFiles = []; // extra course_settings files (rubrics.xml, …), listed with the settings resource
     const api = {
       files, resources, orgItems,
       // Adds a Canvas page; returns { id, urlName, link }.
@@ -242,6 +268,8 @@
         return { id: quiz.id, link: quizLink(quiz.id), points: q.points };
       },
       raw(path, content) { files[path] = content; },
+      // A Canvas course_settings file (e.g. course_settings/rubrics.xml), read with the course settings.
+      setting(path, content) { files[path] = content; if (!settingFiles.includes(path)) settingFiles.push(path); },
       resource(line) { resources.push(line); },
       manifest(modules) {
         files["course_settings/module_meta.xml"] = moduleMetaXml(modules);
@@ -258,7 +286,7 @@
           ].join(NL);
         }
         resources.push('    <resource identifier="' + x(identifier) + '_settings" type="' + LOR + '" href="course_settings/canvas_export.txt"><file href="course_settings/module_meta.xml"/>' +
-          (hiddenFolders.size ? '<file href="course_settings/files_meta.xml"/>' : "") + '<file href="course_settings/canvas_export.txt"/></resource>');
+          (hiddenFolders.size ? '<file href="course_settings/files_meta.xml"/>' : "") + settingFiles.map((f) => '<file href="' + x(f) + '"/>').join("") + '<file href="course_settings/canvas_export.txt"/></resource>');
         // Other LMSs read the organization and ignore Canvas's unpublished settings, so instructor-only
         // items are gathered under one clearly labeled heading there.
         const orgItem = (it) => '          <item identifier="org_' + x(it.id) + '" identifierref="' + x(it.ref) + '"><title>' + x(it.title) + "</title></item>";
@@ -456,14 +484,24 @@
     });
   }
   // Assessment quiz items from the app (multiple_choice | true_false | short_answer).
+  // A question's image (q.image: { url, alt, credit }), shown above the question text.
+  function imageHtml(img) {
+    if (!img || !img.url) return "";
+    return "<p><img src='" + x(img.url) + "' alt='" + x(img.alt || "") + "' style='max-width:100%;max-height:420px'></p>" + (img.credit ? "<p><small>" + x(img.credit) + "</small></p>" : "");
+  }
   function quizQuestionsFromItems(items, { feedback = true } = {}) {
     return (items || []).filter((q) => q && q.question).map((q) => {
       const why = q.rationale ? String(q.rationale) : "";
-      if (q.type === "short_answer") return { type: "essay", text: q.question, points: 1, generalFeedback: why };
+      const html = q.image && q.image.url ? imageHtml(q.image) + para(q.question) : null;
+      if (q.type === "matching" && (q.pairs || []).filter((p) => p && p.left && p.right).length >= 2) {
+        const pairs = q.pairs.filter((p) => p && p.left && p.right);
+        return { type: "matching", text: q.question, html, points: pairs.length, pairs, distractors: q.distractors || [], generalFeedback: feedback ? why : "" };
+      }
+      if (q.type === "short_answer") return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
       const choices = q.type === "true_false" ? ["True", "False"] : (q.options || []);
-      if (choices.length < 2) return { type: "essay", text: q.question, points: 1, generalFeedback: why };
+      if (choices.length < 2) return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
       return {
-        type: q.type === "true_false" ? "true_false" : "multiple_choice", text: q.question, points: 1, choices,
+        type: q.type === "true_false" ? "true_false" : "multiple_choice", text: q.question, html, points: 1, choices,
         correct: typeof q.correctIndex === "number" ? q.correctIndex : 0,
         correctFeedback: feedback ? "Correct." + (why ? " " + why : "") : "",
         incorrectFeedback: feedback ? "Not quite." + (why ? " " + why : "") : ""
@@ -487,7 +525,7 @@
 
   global.CanvasCartridge = {
     createPackage, pageHtml, qtiXml, quizFiles, moduleMetaXml, slugify,
-    pageLink, quizLink, assignmentLink, discussionLink, fileLink,
+    pageLink, quizLink, assignmentLink, discussionLink, fileLink, imageHtml,
     flashcardsPageBody, flashcardsDeckHtml, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
   };
 })(window);

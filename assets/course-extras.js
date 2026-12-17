@@ -125,7 +125,7 @@
     return due.toISOString();
   }
 
-  function assignmentXml({ id, title, html, points, dueAt, submissionTypes = ["online_upload", "online_text_entry"] }) {
+  function assignmentXml({ id, title, html, points, dueAt, rubricId, submissionTypes = ["online_upload", "online_text_entry"] }) {
     const cdata = (t) => "<![CDATA[" + String(t || "").replace(/]]>/g, "]]]]><![CDATA[>") + "]]>";
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -142,6 +142,9 @@
       "      <grading_type>points</grading_type>",
       "      <submission_types>" + submissionTypes.join(",") + "</submission_types>",
       "      <workflow_state>unpublished</workflow_state>",
+      rubricId ? "      <rubric_identifierref>" + esc(rubricId) + "</rubric_identifierref>" : "",
+      rubricId ? "      <rubric_use_for_grading>true</rubric_use_for_grading>" : "",
+      rubricId ? "      <rubric_hide_score_total>false</rubric_hide_score_total>" : "",
       "    </assignment>",
       "  </extensions>",
       "</assignment>"
@@ -156,6 +159,77 @@
       '  <text texttype="text/html">' + esc(html) + "</text>",
       "</topic>"
     ].join("\n");
+  }
+
+  // ---- Rubrics for written work (applied case, written assignment, discussion) ----
+  // A rubric is rows of { id, criterion, description, points }; Canvas gets three rating levels per row.
+  const DEFAULT_RUBRICS = {
+    scenario: [
+      ["Accurate use of the reading and data", "Applies the module's concepts and any data correctly.", 4],
+      ["Reasoning and analysis", "Explains each step and why it follows; considers alternatives.", 4],
+      ["Clear communication", "Organized, concise and readable, with sources cited.", 2]
+    ],
+    assignment: [
+      ["Focus and argument", "Answers the prompt with a clear central claim.", 5],
+      ["Use of course readings and evidence", "Supports points with specific, accurately cited evidence from the readings.", 6],
+      ["Analysis", "Explains how the evidence supports the claim; goes beyond summary.", 6],
+      ["Clarity and mechanics", "Well organized; few errors in grammar, spelling or citation.", 3]
+    ],
+    discussion: [
+      ["Initial post", "Answers the prompt with reasoning and at least one reference to the reading.", 6],
+      ["Replies to classmates", "Responds to two classmates with questions, evidence or a different view.", 4]
+    ]
+  };
+  function defaultRubric(kind) {
+    return (DEFAULT_RUBRICS[kind] || DEFAULT_RUBRICS.assignment).map(([criterion, description, points]) => ({ id: uid("rb"), criterion, description, points }));
+  }
+  // An AI-written rubric, cleaned; falls back to the default when it's unusable.
+  function normalizeRubric(raw, kind) {
+    const rows = (Array.isArray(raw) ? raw : []).map((r) => ({ id: uid("rb"), criterion: String((r && (r.criterion || r.name)) || "").trim(), description: String((r && r.description) || "").trim(), points: Math.max(0, parseFloat(r && r.points) || 0) }))
+      .filter((r) => r.criterion && r.points > 0).slice(0, 8);
+    return rows.length >= 2 ? rows : defaultRubric(kind);
+  }
+  const rubricTotal = (rows) => (rows || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+  function rubricTableHtml(rows, heading = "Rubric") {
+    if (!(rows || []).length) return "";
+    return "<h3>" + esc(heading) + " (" + rubricTotal(rows) + " points)</h3><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Criterion</th><th>What earns full credit</th><th>Points</th></tr>" +
+      rows.map((r) => "<tr><td>" + esc(r.criterion) + "</td><td>" + esc(r.description) + "</td><td>" + esc(r.points) + "</td></tr>").join("") + "</table>";
+  }
+  // Canvas's course_settings/rubrics.xml. rubrics: [{ id, title, rows }]. Each row gets Full / Partial / No credit.
+  function rubricsXml(rubrics) {
+    const n = (v) => (Math.round((parseFloat(v) || 0) * 100) / 100).toFixed(1);
+    const out = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<rubrics xmlns="http://canvas.instructure.com/xsd/cccv1p0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://canvas.instructure.com/xsd/cccv1p0 https://canvas.instructure.com/xsd/cccv1p0.xsd">'
+    ];
+    rubrics.forEach((rb) => {
+      out.push('  <rubric identifier="' + esc(rb.id) + '">',
+        "    <read_only>false</read_only>",
+        "    <title>" + esc(rb.title) + "</title>",
+        "    <reusable>false</reusable>",
+        "    <public>false</public>",
+        "    <points_possible>" + n(rubricTotal(rb.rows)) + "</points_possible>",
+        "    <hide_score_total>false</hide_score_total>",
+        "    <free_form_criterion_comments>false</free_form_criterion_comments>",
+        "    <criteria>");
+      rb.rows.forEach((r, i) => {
+        const cid = rb.id + "_c" + (i + 1);
+        const pts = parseFloat(r.points) || 0;
+        out.push("      <criterion>",
+          "        <criterion_id>" + esc(cid) + "</criterion_id>",
+          "        <points>" + n(pts) + "</points>",
+          "        <description>" + esc(r.criterion) + "</description>",
+          "        <long_description>" + esc(r.description || "") + "</long_description>",
+          "        <ratings>",
+          ...[["Full credit", pts], ["Partial credit", Math.round(pts * 50) / 100], ["No credit", 0]].map(([d, p], k) =>
+            "          <rating><description>" + d + "</description><long_description></long_description><points>" + n(p) + "</points><criterion_id>" + esc(cid) + "</criterion_id><id>" + esc(cid + "_r" + (k + 1)) + "</id></rating>"),
+          "        </ratings>",
+          "      </criterion>");
+      });
+      out.push("    </criteria>", "  </rubric>");
+    });
+    out.push("</rubrics>");
+    return out.join("\n");
   }
 
   function rubricHtml(project) {
@@ -416,6 +490,7 @@
   global.CourseExtras = {
     uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
+    defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
     slidesToPptxBlob, pageHtml, flashcardsCsv, flashcardsHtml, materialBodyHtml
   };

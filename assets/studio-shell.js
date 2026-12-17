@@ -1,5 +1,5 @@
 (function () {
-  const { useState, createElement: h } = React;
+  const { useState, useEffect, createElement: h } = React;
 
   function StudioShell({
     activePage,
@@ -59,6 +59,8 @@
     };
     const AI = window.AiProviders;
     const [providerDraft, setProviderDraft] = useState(studio?.aiProvider || "gemini");
+    const [freeTierDraft, setFreeTierDraft] = useState(() => AI.isFreeTier(studio?.aiProvider || "gemini"));
+    useEffect(() => { setFreeTierDraft(AI.isFreeTier(providerDraft)); }, [providerDraft]);
     const [apiKeyDraft, setApiKeyDraft] = useState(studio?.apiKey || "");
     const [modelDraft, setModelDraft] = useState(studio?.aiModel || "");
     const [testState, setTestState] = useState(null); // { busy } | { ok, text }
@@ -163,6 +165,7 @@
     };
     const handleSaveApiConfig = () => {
       if (studio && typeof studio.saveApiConfig === "function") {
+        AI.setFreeTier(providerDraft, freeTierDraft);
         studio.saveApiConfig(providerDraft, apiKeyDraft.trim(), modelDraft.trim());
       }
       setShowApiModal(false);
@@ -616,6 +619,19 @@
                 testState && !testState.busy
                   ? h("p", { "data-ai-test-result": "", role: "status", className: "text-[11px] leading-snug " + (testState.ok ? "text-emerald-700" : "text-red-700") }, testState.text)
                   : null
+              ),
+              h(
+                "label",
+                { className: "flex items-start gap-2 text-[12px] text-slate-700", "data-ai-free-tier": "" },
+                h("input", {
+                  type: "checkbox",
+                  className: "mt-0.5",
+                  checked: freeTierDraft,
+                  onChange: (e) => setFreeTierDraft(e.target.checked)
+                }),
+                h("span", null,
+                  h("strong", null, "My key is on a free tier. "),
+                  "The app spaces out requests (about 10 a minute) to stay under the free per-minute limit, which is slower but fails far less. Untick for a paid key; the app still slows down if the provider says it's busy.")
               ),
               h(
                 "div",

@@ -40,7 +40,41 @@
   // into a plain-language error. ctl: { signal, timeoutMs }.
   // Long JSON replies (a module's questions, a course map) can take a couple of minutes on a busy provider.
   const DEFAULT_TIMEOUT_MS = 180000;
+  // Pacing for free-tier keys: requests start at least gapMs apart across the page (about 10 a minute at
+  // first, under Gemini's free per-minute limit). A rate-limit reply widens the gap; a run of successes
+  // narrows it back toward the start value. Paid keys start with no gap but still slow down after a 429.
+  const PACE_FREE_MS = 6000;
+  const pacer = { gapMs: 0, baseMs: 0, next: 0, okRun: 0 };
+  function setPaceBase(ms) {
+    pacer.baseMs = ms;
+    pacer.gapMs = Math.max(ms, Math.min(pacer.gapMs, 20000));
+  }
+  async function paceWait(signal, onWait) {
+    const now = Date.now();
+    const at = Math.max(now, pacer.next);
+    pacer.next = at + pacer.gapMs;
+    if (at - now > 250) {
+      if (onWait) onWait(at - now);
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, at - now);
+        if (signal) signal.addEventListener("abort", () => { clearTimeout(t); const e = new Error("Cancelled."); e.cancelled = true; reject(e); }, { once: true });
+      });
+      if (onWait) onWait(0);
+    }
+  }
+  function paceAfter(status) {
+    if (status === 429) {
+      pacer.okRun = 0;
+      pacer.gapMs = Math.min(20000, Math.max(pacer.gapMs * 1.5, pacer.baseMs, 4000) + 2000);
+      pacer.next = Math.max(pacer.next, Date.now() + pacer.gapMs);
+    } else if (status >= 200 && status < 300) {
+      pacer.okRun += 1;
+      if (pacer.okRun >= 8 && pacer.gapMs > pacer.baseMs) { pacer.gapMs = Math.max(pacer.baseMs, Math.round(pacer.gapMs * 0.85)); pacer.okRun = 0; }
+    }
+  }
+
   async function reach(providerLabel, url, opts, ctl = {}) {
+    if (ctl.paced) await paceWait(ctl.signal, ctl.onWait);
     const ac = new AbortController();
     let why = "";
     const timeoutMs = ctl.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS;
@@ -51,6 +85,8 @@
       const res = await fetch(url, { ...opts, signal: ac.signal });
       // Read the body inside the time limit too (a reply can stall midway).
       const text = await res.text();
+      // A day's quota used up isn't helped by slowing down, so only per-minute limits widen the gap.
+      if (ctl.paced) paceAfter(res.status === 429 && /PerDay|per day|daily/i.test(text) ? 0 : res.status);
       return {
         ok: res.ok, status: res.status, headers: res.headers,
         text: async () => text,
@@ -74,6 +110,11 @@
     }
   }
 
+  // A paced wait shows as an ordinary short wait ("Still working… (about N s)"), then clears when sent.
+  const paceNotice = (opts) => (ms) => {
+    if (!opts.onRetry) return;
+    opts.onRetry(ms > 0 ? { waitSec: Math.round(ms / 1000), until: Date.now() + ms, reason: "paced" } : { waitSec: 0, reason: "sent" });
+  };
   const JSON_SYSTEM = "You are a curriculum assistant. Reply with only valid JSON that matches the requested shape. No prose, no code fences.";
 
   // ---- Gemini ----
@@ -167,7 +208,7 @@
               ...(THINKING_OPTIONS[tIdx] ? { thinkingConfig: THINKING_OPTIONS[tIdx] } : {})
             }
           })
-        }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+        }, { signal: opts.signal, timeoutMs: opts.timeoutMs, paced: true, onWait: paceNotice(opts) }).catch((e) => {
           if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m, afterSec: Math.round((opts.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS) / 1000) }); return null; }
           throw e;
         });
@@ -257,7 +298,7 @@
           method: "POST",
           headers: anthropicHeaders(key),
           body: JSON.stringify({ model: m, max_tokens: 16000, system: JSON_SYSTEM, messages: [{ role: "user", content: prompt }] })
-        }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+        }, { signal: opts.signal, timeoutMs: opts.timeoutMs, paced: true, onWait: paceNotice(opts) }).catch((e) => {
           if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model: m, afterSec: Math.round((opts.timeoutMs || (global.AiProviders && global.AiProviders.timeoutMs) || DEFAULT_TIMEOUT_MS) / 1000) }); return null; }
           throw e;
         });
@@ -295,7 +336,7 @@
         messages: [{ role: "system", content: JSON_SYSTEM }, { role: "user", content: prompt }],
         ...(jsonMode ? { response_format: { type: "json_object" } } : {})
       })
-    }, { signal: opts.signal, timeoutMs: opts.timeoutMs }).catch((e) => {
+    }, { signal: opts.signal, timeoutMs: opts.timeoutMs, paced: true, onWait: paceNotice(opts) }).catch((e) => {
       if (e.timedOut && attempt < 1) { if (opts.onRetry) opts.onRetry({ waitSec: 0, reason: "no reply", model }); return null; }
       throw e;
     });
@@ -424,8 +465,18 @@
     else running = Math.max(0, running - 1);
   }
 
+  // "My key is on a free tier": on by default for Gemini (most people use its free tier), off for others.
+  const freeTierStorage = (provider) => "iai_ai_free_tier_" + provider;
+  function isFreeTier(provider = getProvider()) {
+    let v = null;
+    try { v = localStorage.getItem(freeTierStorage(provider)); } catch (e) {}
+    return v == null ? provider === "gemini" : v === "1";
+  }
+  function setFreeTier(provider, on) { try { localStorage.setItem(freeTierStorage(provider), on ? "1" : "0"); } catch (e) {} }
+
   async function callJson(prompt, { provider = getProvider(), key, model, onRetry, signal, timeoutMs } = {}) {
     const p = PROVIDERS[provider] || PROVIDERS.gemini;
+    setPaceBase(isFreeTier(p.id) ? (global.AiProviders && global.AiProviders.paceFreeMs != null ? global.AiProviders.paceFreeMs : PACE_FREE_MS) : 0);
     const k = cleanKey(key !== undefined ? key : getKey(p.id));
     if (!k) return null;
     const m = model !== undefined ? String(model || "").trim() : getModel(p.id);
@@ -450,5 +501,5 @@
 
   const isStorageKey = (k) => k === PROVIDER_KEY || /^iai_ai_(key|model)_|^iai_gemini_api_key$/.test(k || "");
 
-  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey, timeoutMs: DEFAULT_TIMEOUT_MS };
+  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey, isFreeTier, setFreeTier, paceState: () => ({ ...pacer }), timeoutMs: DEFAULT_TIMEOUT_MS };
 })(window);

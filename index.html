@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-12"></script>
-  <script src="assets/ai-providers.js?v=2027-01-12"></script>
-  <script src="assets/studio-store.js?v=2027-01-12"></script>
-  <script src="assets/studio-shell.js?v=2027-01-12"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-12"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-12"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-12"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-12"></script>
-  <script src="assets/openstax-content.js?v=2027-01-12"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-12"></script>
-  <script src="assets/slide-design.js?v=2027-01-12"></script>
-  <script src="assets/course-extras.js?v=2027-01-12"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-12"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-17"></script>
+  <script src="assets/ai-providers.js?v=2027-01-17"></script>
+  <script src="assets/studio-store.js?v=2027-01-17"></script>
+  <script src="assets/studio-shell.js?v=2027-01-17"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-17"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-17"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-17"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-17"></script>
+  <script src="assets/openstax-content.js?v=2027-01-17"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-17"></script>
+  <script src="assets/slide-design.js?v=2027-01-17"></script>
+  <script src="assets/course-extras.js?v=2027-01-17"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-17"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -463,7 +463,27 @@
       const out = { context: String(sc.context || ""), studentPrompt: String(sc.studentPrompt || ""), deliverable: String(sc.deliverable || "") };
       const ds = normalizeDataset(sc.dataset);
       if (ds) out.dataset = ds;
+      if (Array.isArray(sc.rubric)) out.rubric = sc.rubric;
       return out.studentPrompt || out.context ? out : null;
+    }
+    // A lab or skills activity: purpose, equipment, safety, steps and a check-off list (lists of short strings).
+    function normalizeSkills(sk) {
+      if (!sk || typeof sk !== "object") return null;
+      const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/\n+/)).map((x) => String(x || "").replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter(Boolean).slice(0, 20);
+      const out = { title: String(sk.title || "Lab / skills activity").trim(), purpose: String(sk.purpose || "").trim(), equipment: list(sk.equipment), safety: list(sk.safety), steps: list(sk.steps), checklist: list(sk.checklist), submit: String(sk.submit || "").trim() };
+      return out.steps.length && out.checklist.length ? out : null;
+    }
+    // Its rubric is the check-off list: each item is worth 2 points (done well / partly / not yet).
+    const skillsRubric = (sk) => (sk && sk.checklist || []).map((c, i) => ({ id: "ck" + (i + 1), criterion: c, description: "Observed doing this correctly.", points: 2 }));
+    function skillsHtml(sk) {
+      const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const ul = (items, tag = "ul") => items.length ? "<" + tag + ">" + items.map((x) => "<li>" + esc(x) + "</li>").join("") + "</" + tag + ">" : "";
+      return (sk.purpose ? "<p>" + esc(sk.purpose) + "</p>" : "") +
+        (sk.equipment.length ? "<h3>Equipment and materials</h3>" + ul(sk.equipment) : "") +
+        (sk.safety.length ? "<h3>Safety</h3>" + ul(sk.safety) : "") +
+        "<h3>Steps</h3>" + ul(sk.steps, "ol") +
+        "<h3>Check-off list</h3><p>Your instructor checks each of these as you work:</p>" + ul(sk.checklist) +
+        (sk.submit ? "<p><strong>Submit:</strong> " + esc(sk.submit) + "</p>" : "");
     }
     function normalizeDataset(ds) {
       if (!ds || !Array.isArray(ds.columns) || !Array.isArray(ds.rows)) return null;
@@ -865,19 +885,21 @@
     const QUESTION_TYPES = [
       { id: "multiple_choice", label: "Multiple choice" },
       { id: "true_false", label: "True / false" },
-      { id: "short_answer", label: "Short answer" }
+      { id: "short_answer", label: "Short answer" },
+      { id: "matching", label: "Matching" }
     ];
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
+      { id: "skills", label: "Lab or skills activity (hands-on, with a check-off list)" },
       { id: "lab", label: "Simulation lab" }
     ];
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, scenario: true, discussion: false, assignment: false, lab: false },
+      include: { quiz: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
       // Course materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -902,7 +924,7 @@
     function questionCountsForPlan(plan) {
       const p = normalizePlan(plan);
       const types = QUESTION_TYPES.map((t) => t.id).filter((id) => p.types[id]);
-      const counts = { multiple_choice: 0, true_false: 0, short_answer: 0 };
+      const counts = { multiple_choice: 0, true_false: 0, short_answer: 0, matching: 0 };
       if (!p.include.quiz || !types.length) return counts;
       for (let i = 0; i < Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0)); i++) counts[types[i % types.length]] += 1;
       return counts;
@@ -959,7 +981,7 @@
       const quiz = (assess?.quiz || []);
       const counts = quiz.length
         ? { obj: quiz.filter((q) => q.type !== "short_answer").length, sa: quiz.filter((q) => q.type === "short_answer").length }
-        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false, sa: c.short_answer }; })();
+        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2, sa: c.short_answer }; })();
       if (p.include.quiz && (counts.obj || counts.sa)) {
         items.push({
           label: "Quiz",
@@ -996,12 +1018,29 @@
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
 
         const qType = q.type || "multiple_choice";
+        const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
+        if (qType === "matching") {
+          const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
+          lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
+          lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>matching_question</fieldentry></qtimetadatafield><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>' + pairs.length + '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
+          lines.push('        <presentation>');
+          lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + "<p>" + (q.question || "") + "</p>") + '</mattext></material>');
+          pairs.forEach((p, k) => {
+            lines.push('          <response_lid ident="response_' + qid + '_l' + k + '"><material><mattext texttype="text/plain">' + escapeXml(p.left) + '</mattext></material><render_choice>' +
+              pairs.map((r, j) => '<response_label ident="' + qid + '_m' + j + '"><material><mattext>' + escapeXml(r.right) + '</mattext></material></response_label>').join("") + '</render_choice></response_lid>');
+          });
+          lines.push('        </presentation>');
+          lines.push('        <resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>' +
+            pairs.map((p, k) => '<respcondition><conditionvar><varequal respident="response_' + qid + '_l' + k + '">' + qid + '_m' + k + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + (Math.round(10000 / pairs.length) / 100) + '</setvar></respcondition>').join("") + '</resprocessing>');
+          lines.push('      </item>');
+          return;
+        }
         lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
         lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>' +
           (qType === "short_answer" ? "essay_question" : qType === "true_false" ? "true_false_question" : "multiple_choice_question") +
           '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
         lines.push('        <presentation>');
-        lines.push('          <material><mattext texttype="text/html">' + escapeXml(q.question || "") + '</mattext></material>');
+        lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + (imgHtml ? "<p>" + (q.question || "") + "</p>" : (q.question || ""))) + '</mattext></material>');
         if (qType === "short_answer") {
           lines.push('          <response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>');
           lines.push('        </presentation>');
@@ -1045,10 +1084,23 @@
         '  </question>'
       ];
       (quizItems || []).forEach((q, idx) => {
+        const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
+        if (q.type === "matching") {
+          lines.push('  <question type="matching">');
+          lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <defaultgrade>1.0000000</defaultgrade>');
+          lines.push('    <shuffleanswers>true</shuffleanswers>');
+          (q.pairs || []).filter((p) => p && p.left && p.right).forEach((p) => {
+            lines.push('    <subquestion format="html"><text><![CDATA[<p>' + p.left + '</p>]]></text><answer><text>' + escapeXml(p.right) + '</text></answer></subquestion>');
+          });
+          lines.push('  </question>');
+          return;
+        }
         if (q.type === "short_answer") {
           lines.push('  <question type="essay">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
           if (q.rationale) lines.push('    <graderinfo format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></graderinfo>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('  </question>');
@@ -1058,7 +1110,7 @@
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
         lines.push('  <question type="multichoice">');
         lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-        lines.push('    <questiontext format="html"><text><![CDATA[<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+        lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
         if (q.rationale) {
           lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
         }
@@ -1786,7 +1838,10 @@
       const [ans, setAns] = useState({});
       const [checked, setChecked] = useState({});
       const [submitted, setSubmitted] = useState(false);
-      const isRight = (q, i) => q.type === "short_answer" ? null : ans[i] === (q.correctIndex || 0);
+      // A matching answer is { leftIndex: rightText }; right when every pair is matched correctly.
+      const isRight = (q, i) => q.type === "short_answer" ? null
+        : q.type === "matching" ? (q.pairs || []).every((p, k) => ans[i] && ans[i][k] === p.right)
+        : ans[i] === (q.correctIndex || 0);
       const scored = questions.filter((q) => q.type !== "short_answer");
       const score = scored.filter((q) => isRight(q, questions.indexOf(q))).length;
       const shown = (i) => (withFeedback ? checked[i] : submitted);
@@ -1797,7 +1852,26 @@
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
                 <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.question}</legend>
-                {q.type === "short_answer" ? (
+                {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
+                {q.type === "matching" ? (
+                  <div className="space-y-1 mt-1" data-preview-matching>
+                    {(q.pairs || []).map((p, k) => {
+                      const rights = (q.pairs || []).map((x) => x.right);
+                      const shuffled = rights.map((_, j) => rights[(j + 1) % rights.length]);
+                      const mark = shown(i) ? (ans[i] && ans[i][k] === p.right ? " text-emerald-800" : " text-rose-700") : "";
+                      return (
+                        <label key={k} className={"flex items-center gap-2 text-[13px]" + mark}>
+                          <span className="flex-1">{p.left}</span>
+                          <select aria-label={"Match for " + p.left} disabled={shown(i)} value={(ans[i] && ans[i][k]) || ""} onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [k]: e.target.value } })} className="px-1.5 py-1 border border-slate-300 rounded">
+                            <option value="">Choose…</option>
+                            {shuffled.map((r) => <option key={r} value={r}>{r}</option>)}
+                          </select>
+                          {shown(i) && !(ans[i] && ans[i][k] === p.right) && <span className="text-[11px] text-emerald-800">({p.right})</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : q.type === "short_answer" ? (
                   <textarea aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} rows={2} className="w-full mt-1 px-2 py-1 border border-slate-300 rounded text-[13px]" />
                 ) : (
                   <div className="space-y-1 mt-1">
@@ -1813,7 +1887,7 @@
                   </div>
                 )}
                 {withFeedback && !checked[i] && (
-                  <button type="button" data-preview-check={i} disabled={ans[i] === undefined || ans[i] === ""} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
+                  <button type="button" data-preview-check={i} disabled={ans[i] === undefined || ans[i] === "" || (q.type === "matching" && Object.keys(ans[i] || {}).length < (q.pairs || []).length)} onClick={() => setChecked({ ...checked, [i]: true })} className="mt-2 px-2.5 py-1 rounded bg-indigo-600 text-white text-[12px] font-semibold disabled:opacity-40">Check</button>
                 )}
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
@@ -1890,7 +1964,7 @@
 
     // Steps through every module with unreviewed quiz questions: each question with its choices, answer and
     // rationale, beside the module's readings, to approve, edit or remove; then on to the next module.
-    function QuizReviewDialog({ moduleNums, modules, assessments, readingsFor, onChangeQuiz, onClose }) {
+    function QuizReviewDialog({ moduleNums, modules, assessments, readingsFor, onChangeQuiz, onClose, embedded = false }) {
       const pendingIn = (n) => ((assessments[n] || {}).quiz || []).filter((q) => q.needsReview).length;
       const [cur, setCur] = useState(() => moduleNums.find((n) => pendingIn(n)) ?? moduleNums[0]);
       const [editing, setEditing] = useState(null); // index of the question being edited
@@ -1903,8 +1977,8 @@
       const set = (i, patch) => onChangeQuiz(cur, quiz.map((q, k) => (k === i ? { ...q, ...patch } : q)));
       const reads = readingsFor(cur);
       return (
-        <div className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4" data-quiz-review>
-          <div role="dialog" aria-modal="true" aria-labelledby="quiz-review-title" className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col text-xs">
+        <div className={embedded ? "h-full" : "fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4"} data-quiz-review>
+          <div role={embedded ? undefined : "dialog"} aria-modal={embedded ? undefined : "true"} aria-labelledby="quiz-review-title" className={embedded ? "flex flex-col text-xs h-full" : "bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col text-xs"}>
             <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
               <div>
                 <h3 id="quiz-review-title" className="text-sm font-bold text-slate-900">Review quiz questions</h3>
@@ -1913,7 +1987,7 @@
                   Check each against the reading: built questions can be wrong or too easy.
                 </p>
               </div>
-              <button type="button" onClick={onClose} data-review-close className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{totalLeft ? "Close (come back later)" : "Done"}</button>
+              {!embedded && <button type="button" onClick={onClose} data-review-close className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{totalLeft ? "Close (come back later)" : "Done"}</button>}
             </div>
             <div className="flex gap-1.5 flex-wrap px-4 pt-3" role="tablist" aria-label="Modules to review">
               {moduleNums.map((n) => (
@@ -1936,7 +2010,8 @@
                     {editing === i ? (
                       <>
                         <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set(i, { question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
-                        {q.type !== "short_answer" && opts.map((o, k) => (
+                        <QuestionExtras q={q} onChange={(patch) => set(i, patch)} />
+                        {q.type !== "short_answer" && q.type !== "matching" && opts.map((o, k) => (
                           <label key={k} className="flex items-center gap-2">
                             <input type="radio" name={"rq-" + i} checked={(q.correctIndex || 0) === k} onChange={() => set(i, { correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />
                             <input value={o} aria-label={"Choice " + (k + 1)} onChange={(e) => set(i, { options: opts.map((x, j) => (j === k ? e.target.value : x)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
@@ -1951,7 +2026,8 @@
                     ) : (
                       <>
                         <p className="text-[13px] font-semibold text-slate-900">{q.question}{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
-                        {q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
+                        {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
+                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : (
                           <>
                             <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => <li key={k} className={(q.correctIndex || 0) === k ? "text-emerald-800 font-semibold" : "text-slate-700"}>{o}{(q.correctIndex || 0) === k ? " ✓" : ""}</li>)}</ol>
                             {q.rationale && <p className="text-slate-600"><strong>Why:</strong> {q.rationale}</p>}
@@ -1975,10 +2051,106 @@
                 : <span />}
               {nextMod != null
                 ? <button type="button" data-review-next onClick={() => go(nextMod)} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Next: Module {nextMod} →</button>
-                : <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{totalLeft ? "Close" : "Done"}</button>}
+                : (embedded ? <span /> : <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{totalLeft ? "Close" : "Done"}</button>)}
             </div>
           </div>
         </div>
+      );
+    }
+
+    // Per-question extras: the pairs of a matching question, and an optional image (any type) with alt text
+    // and a credit line, for art, anatomy, maps or diagrams. Images are linked by address, not stored here.
+    function QuestionExtras({ q, onChange }) {
+      const pairs = q.pairs || [];
+      const img = q.image || null;
+      const setPair = (i, patch) => onChange({ pairs: pairs.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
+      return (
+        <div className="space-y-2 text-[11px]">
+          {q.type === "matching" && (
+            <div className="space-y-1" data-matching-editor>
+              <div className="text-[10px] font-bold text-slate-600">Pairs (students match each item on the left to one on the right; the right side is shuffled)</div>
+              {pairs.map((p, i) => (
+                <div key={i} className="flex items-center gap-1.5" data-pair={i}>
+                  <input aria-label={"Item " + (i + 1)} value={p.left} placeholder="Item" onChange={(e) => setPair(i, { left: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+                  <span aria-hidden="true">↔</span>
+                  <input aria-label={"Match for item " + (i + 1)} value={p.right} placeholder="Its match" onChange={(e) => setPair(i, { right: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+                  <button type="button" aria-label={"Remove pair " + (i + 1)} onClick={() => onChange({ pairs: pairs.filter((_, k) => k !== i) })} className="text-rose-600 font-bold">×</button>
+                </div>
+              ))}
+              {pairs.length < 8 && <button type="button" data-add-pair onClick={() => onChange({ pairs: [...pairs, { left: "", right: "" }] })} className="font-semibold text-indigo-700 hover:underline">+ Add pair</button>}
+            </div>
+          )}
+          {img ? (
+            <div className="p-2 rounded border border-slate-200 bg-white space-y-1" data-question-image>
+              {img.url && <img src={img.url} alt={img.alt || ""} className="max-h-40 rounded border border-slate-200" />}
+              <input aria-label="Image address" value={img.url || ""} placeholder="Image address (https://…), from an openly licensed source" onChange={(e) => onChange({ image: { ...img, url: e.target.value.trim() } })} className="w-full px-2 py-1 border border-slate-300 rounded" />
+              <input aria-label="Image description (alt text)" value={img.alt || ""} placeholder="Describe the image for students who can't see it (required)" onChange={(e) => onChange({ image: { ...img, alt: e.target.value } })} className={"w-full px-2 py-1 border rounded " + (img.url && !String(img.alt || "").trim() ? "border-rose-400" : "border-slate-300")} />
+              <input aria-label="Image credit" value={img.credit || ""} placeholder="Credit and license, e.g. Pablo Picasso, 1907. Public domain, via Wikimedia Commons" onChange={(e) => onChange({ image: { ...img, credit: e.target.value } })} className="w-full px-2 py-1 border border-slate-300 rounded" />
+              <button type="button" onClick={() => onChange({ image: null })} className="font-semibold text-rose-700 hover:underline">Remove image</button>
+            </div>
+          ) : (
+            <button type="button" data-add-image onClick={() => onChange({ image: { url: "", alt: "", credit: "" } })} className="font-semibold text-indigo-700 hover:underline">🖼 Add an image</button>
+          )}
+        </div>
+      );
+    }
+
+    // A lab or skills activity: lists edited one item per line. Its check-off list is its rubric in Canvas.
+    function SkillsEditor({ sk, onChange }) {
+      const lines = (arr) => (arr || []).join("\n");
+      const field = (key, label, rows, hint) => (
+        <div>
+          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{label}{hint ? <span className="font-normal text-slate-500"> · {hint}</span> : null}</label>
+          <textarea rows={rows} aria-label={label} value={lines(sk[key])} onChange={(e) => onChange({ ...sk, [key]: e.target.value.split("\n"), template: false })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+        </div>
+      );
+      return (
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-2 md:col-span-2" data-skills-editor>
+          <div className="text-[10px] font-bold uppercase text-emerald-800">Lab / skills activity{sk.template ? " · template, edit before using" : ""}</div>
+          <input aria-label="Activity title" value={sk.title || ""} onChange={(e) => onChange({ ...sk, title: e.target.value, template: false })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold" />
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Purpose</label>
+            <textarea rows={2} aria-label="Purpose" value={sk.purpose || ""} onChange={(e) => onChange({ ...sk, purpose: e.target.value, template: false })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+          </div>
+          <div className="grid md:grid-cols-2 gap-2">
+            {field("equipment", "Equipment and materials", 3, "one per line")}
+            {field("safety", "Safety", 3, "one per line; leave empty if none")}
+          </div>
+          {field("steps", "Steps", 5, "one per line, in order")}
+          {field("checklist", "Check-off list", 4, "one per line; each becomes a 2-point rubric row")}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">What students submit</label>
+            <input aria-label="What students submit" value={sk.submit || ""} onChange={(e) => onChange({ ...sk, submit: e.target.value, template: false })} className="w-full px-2 py-1 border border-slate-300 rounded bg-white" />
+          </div>
+        </div>
+      );
+    }
+
+    // A rubric for one piece of written work: criteria with what earns full credit and points.
+    // Exported to Canvas as a real rubric attached to the assignment (Full / Partial / No credit per row).
+    function RubricEditor({ rows, onChange, kind }) {
+      const CE = window.CourseExtras;
+      const list = rows || [];
+      const set = (id, patch) => onChange(list.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      return (
+        <details className="rounded-md border border-slate-200 bg-white" data-rubric-editor={kind}>
+          <summary className="cursor-pointer px-2 py-1.5 text-[11px] font-bold text-slate-700">Rubric · {list.length} criteria · {CE.rubricTotal(list)} points</summary>
+          <div className="p-2 space-y-1.5 text-[11px]">
+            {list.map((r) => (
+              <div key={r.id} className="grid grid-cols-12 gap-1.5 items-start" data-rubric-row>
+                <input aria-label="Criterion" value={r.criterion} onChange={(e) => set(r.id, { criterion: e.target.value })} className="col-span-4 px-1.5 py-1 border border-slate-300 rounded font-semibold" />
+                <textarea aria-label="What earns full credit" rows={2} value={r.description || ""} onChange={(e) => set(r.id, { description: e.target.value })} className="col-span-6 px-1.5 py-1 border border-slate-300 rounded" />
+                <input aria-label="Points" type="number" min="0" value={r.points} onChange={(e) => set(r.id, { points: e.target.value })} className="col-span-1 px-1 py-1 border border-slate-300 rounded" />
+                <button type="button" aria-label={"Remove " + r.criterion} onClick={() => onChange(list.filter((x) => x.id !== r.id))} className="col-span-1 text-rose-600 font-bold">×</button>
+              </div>
+            ))}
+            <div className="flex gap-3">
+              <button type="button" data-rubric-add onClick={() => onChange([...list, { id: CE.uid("rb"), criterion: "Criterion", description: "", points: 2 }])} className="font-semibold text-indigo-700 hover:underline">+ Add criterion</button>
+              {!list.length && <button type="button" onClick={() => onChange(CE.defaultRubric(kind))} className="font-semibold text-indigo-700 hover:underline">Use a starting rubric</button>}
+            </div>
+            <p className="text-[10px] text-slate-500">The total sets the assignment&rsquo;s points. In Canvas each criterion gets Full, Partial (half) and No credit ratings, and the rubric is used for grading.</p>
+          </div>
+        </details>
       );
     }
 
@@ -2462,6 +2634,7 @@
           courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || ""].filter(Boolean) } })));
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
           if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
+          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
           if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
         if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
@@ -2807,13 +2980,14 @@
       const handleGenerateModuleAssessment = async (mod, planArg = null, opts = {}) => {
         if (!mod) return null;
         const batch = opts.batch || null;
+        if (!batch && busyElsewhere()) return null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
         // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
         const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
         // One row per thing being built. The assessments are written in one AI request, so their rows
         // run and finish together; each material is its own request.
-        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer; })();
+        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer + c.matching; })();
         // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
         // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
         const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length
@@ -2903,6 +3077,16 @@
               title: "Module " + mod.moduleNumber + " written assignment",
               prompt: "In " + pages(plan.assignmentPages) + " pages, " + (outcomeText[0] ? outcomeText[0].charAt(0).toLowerCase() + outcomeText[0].slice(1).replace(/\.$/, "") : "apply the module's ideas") + ". Support your points with specific references to " + sectionList + ".",
               deliverable: pages(plan.assignmentPages) + " double-spaced pages."
+            } : null,
+            skills: plan.include.skills ? {
+              template: true,
+              title: "Module " + mod.moduleNumber + " lab / skills activity",
+              purpose: "Practice " + (outcomeText[0] ? outcomeText[0].charAt(0).toLowerCase() + outcomeText[0].slice(1).replace(/\.$/, "") : "the module's skills") + " hands-on.",
+              equipment: ["[List the equipment, materials or software students need.]"],
+              safety: ["[Safety rules and protective equipment, if any.]"],
+              steps: ["[Step 1: what students do first.]", "[Step 2]", "[Step 3]"],
+              checklist: ["[Something you can observe students do correctly.]", "[Another check-off item.]", "[Another check-off item.]"],
+              submit: "Your instructor checks off each item as you complete it; submit any data or photos requested."
             } : null
           };
 
@@ -2926,7 +3110,7 @@
                     "; " + (studio.apiKey || aiFailed ? "add your own" : "add your own, or set an AI key to have them written") + "."
                   : "")
               : "";
-          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || openPedagogyMode;
+          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || plan.include.skills || openPedagogyMode;
 
           let built = null;
           let note = "";
@@ -2942,22 +3126,26 @@
               (thinReading ? "" : noReading ? "Assigned reading: none attached yet. Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "Assigned reading: " + sectionList + "\n") +
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
               (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
-              (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
+              (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "") + sequenceContext(mod);
             const total = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n";
-            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
-              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale.';
+            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
+              '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question.';
             const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
-            const normQ = (q) => ({
-              type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
-              question: String(q.question),
-              options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options.map(String) : []),
-              correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
-              rationale: String(q.rationale || ""),
-              source
-            });
+            const normQ = (q) => {
+              const pairs = Array.isArray(q.pairs) ? q.pairs.map((p) => ({ left: String((p && p.left) || "").trim(), right: String((p && p.right) || "").trim() })).filter((p) => p.left && p.right) : [];
+              if (q.type === "matching" && pairs.length >= 2) return { type: "matching", question: String(q.question || "Match each item with its pair."), options: [], correctIndex: null, pairs: pairs.slice(0, 8), rationale: String(q.rationale || ""), source };
+              return {
+                type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
+                question: String(q.question),
+                options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options.map(String) : []),
+                correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
+                rationale: String(q.rationale || ""),
+                source
+              };
+            };
             const qKey = (q) => String((q && q.question) || "").trim().toLowerCase();
             // Short, plain reasons for the module note.
             const friendlyWhy = (err) => {
@@ -3031,10 +3219,13 @@
                 (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
                 (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
+                (plan.include.skills ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
+                "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
                 "Return JSON: {" +
-                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] } }' : "",
-                 plan.include.discussion ? ' "discussion": { "prompt": "..." }' : "",
-                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "..." }' : "",
+                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
+                 plan.include.discussion ? ' "discussion": { "prompt": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 plan.include.skills ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : "",
                  openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
@@ -3082,11 +3273,11 @@
             }
             // Written work.
             const wd = !doW || !writtenPrompt
-              ? (writtenPrompt ? { scenario: prev.scenario, discussion: prev.discussion, assignment: prev.assignment, renewableAssignment: prev.renewableAssignment, kept: true } : null)
+              ? (writtenPrompt ? { scenario: prev.scenario, discussion: prev.discussion, assignment: prev.assignment, skills: prev.skills, renewableAssignment: prev.renewableAssignment, kept: true } : null)
               : wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
             if (writtenPrompt && !wd) {
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
-              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
+              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment", plan.include.skills && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
             }
             const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
             built = {
@@ -3096,6 +3287,7 @@
               scenario: plan.include.scenario ? (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario : null,
               discussion: plan.include.discussion ? (wd && wd.discussion) || templates.discussion : null,
               assignment: plan.include.assignment ? (wd && wd.assignment) || templates.assignment : null,
+              skills: plan.include.skills ? normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
               freshQuestionKeys: [...freshKeys]
@@ -3134,6 +3326,7 @@
               scenario: templates.scenario,
               discussion: templates.discussion,
               assignment: templates.assignment,
+              skills: templates.skills,
               // Open pedagogy now runs as a multi-week project (see Projects); keep legacy data off by default.
               renewableAssignment: { ...base.renewableAssignment, enabled: false }
             };
@@ -3160,6 +3353,17 @@
             readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
           };
+          // Every piece of written work has a rubric: the AI's, the one it had, or a default to edit.
+          {
+            const CEr = window.CourseExtras;
+            const prevA = existing || {};
+            [["scenario", "scenario"], ["discussion", "discussion"], ["assignment", "assignment"]].forEach(([key, kind]) => {
+              const piece = built[key];
+              if (!piece) return;
+              const kept = prevA[key] && prevA[key].rubric && piece === prevA[key];
+              built[key] = { ...piece, rubric: kept ? prevA[key].rubric : (Array.isArray(piece.rubric) && piece.rubric.length ? CEr.normalizeRubric(piece.rubric, kind) : ((prevA[key] && prevA[key].rubric) || CEr.defaultRubric(kind))) };
+            });
+          }
           // The version being replaced is kept (one level) so a rebuild can be undone.
           setModuleAssessments((prev) => {
             const old = prev[mod.moduleNumber];
@@ -3183,13 +3387,12 @@
           if (batch) return { built, aiMissed, materialKinds, sections };
           const CEx = window.CourseExtras;
           const matText = materialKinds.length
-            ? " Building " + materialKinds.map((k) => CEx.typeInfo(k).label.toLowerCase()).join(", ") + " next, in the background: each appears in the module's Course materials when it's ready."
+            ? " Building " + materialKinds.map((k) => CEx.typeInfo(k).label.toLowerCase()).join(", ") + " next."
             : "";
           if (aiMissed.length) {
             studio.setStatusBanner(
               "Module " + mod.moduleNumber + " is only partly built: the AI didn't answer for " + aiMissed.map((m) => m.what).join(" or ") +
-                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText,
-              { label: "Try again", run: () => retryMissingParts(mod) }
+                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText
             );
           } else {
             studio.setStatusBanner(
@@ -3198,8 +3401,34 @@
               + matText
             );
           }
-          await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
-          if (materialKinds.length) runMaterialJob(mod, materialKinds, sections);
+          const assessLine = aiMissed.length ? "Assessments partly built: see the module's note." : "Module " + mod.moduleNumber + "'s assessments are built.";
+          if (!materialKinds.length) {
+            await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
+            return { built, aiMissed, materialKinds };
+          }
+          // The same window carries on with the course materials, then stays open with one summary.
+          setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
+            tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)),
+            step: "Assessments done; now building course materials. The module's Course materials panel shows the same progress." } : p));
+          const mr = await runMaterialJob(mod, materialKinds, sections, { quiet: true });
+          const matIssues = mr ? [...mr.partly.map((x) => x.label + " " + x.why), ...mr.notBuilt.map((x) => x.label + " not built")] : [];
+          const message = assessLine + (mr ? " Course materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
+          const retryParts2 = aiMissed.map((m) => m.part).filter(Boolean);
+          const matRedo = mr ? mr.redo : [];
+          const retryCount = aiMissed.length || matRedo.length ? 1 : 0;
+          const choice = await new Promise((resolve) => {
+            batchEndRef.current = resolve;
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount, retryLabel: "Try again for what's missing" } } : p));
+            notifyIfHidden(message);
+          });
+          batchEndRef.current = null;
+          if (choice === "retry" && retryCount) {
+            // Starts after this build's cleanup (below) has closed its window.
+            setTimeout(() => {
+              aiCancelRef.current = { controller: null, cancelled: false };
+              runModuleBatch(aiMissed.length ? [{ mod, plan, retryParts: retryParts2 }] : [], "Trying again for Module " + mod.moduleNumber, matRedo.length ? [{ mod, kinds: matRedo }] : []);
+            }, 50);
+          }
           return { built, aiMissed, materialKinds };
         } catch (err) {
           if (batch) throw err;
@@ -3210,6 +3439,7 @@
           if (!batch) {
             setGeneratingModNum(null);
             setAiProgress(null);
+            aiProgressRef.current = null;
             setPlanOpenModNum(null);
           }
         }
@@ -3221,22 +3451,116 @@
         if (!studio.apiKey) return [];
         const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts" };
         return modules.map((m) => {
-          const a = moduleAssessments[m.moduleNumber];
-          if ((m.assessmentMode || "build") !== "build" || !a) return null;
-          const parts = (a.aiMissedParts || []).filter(Boolean);
+          // Materials count whether or not the module's assessments are built; missing parts need assessments.
+          const a = (m.assessmentMode || "build") === "build" ? moduleAssessments[m.moduleNumber] : null;
+          const parts = ((a && a.aiMissedParts) || []).filter(Boolean);
           const failedMats = (m.materials || []).filter((x) => x.source === "generated" && x.aiFailed).map((x) => x.type);
-          const planned = Object.entries(normalizePlan(m.assessmentPlan).materials || {}).filter(([k, on]) => on && window.CourseExtras.typeInfo(k).generate).map(([k]) => k);
+          // Planned materials only count once the module was built with that plan.
+          const planned = !a ? [] : Object.entries(normalizePlan(m.assessmentPlan).materials || {}).filter(([k, on]) => on && window.CourseExtras.typeInfo(k).generate).map(([k]) => k);
           const missingMats = planned.filter((k) => !(m.materials || []).some((x) => x.type === k) && !(((materialJobs[m.moduleNumber] || {}).items || []).some((it) => it.kind === k && (it.status === "running" || it.status === "pending"))));
           const mats = [...new Set([...failedMats, ...missingMats])];
           if (!parts.length && !mats.length) return null;
-          return { mod: m, parts, mats, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map((k) => window.CourseExtras.typeInfo(k).label.toLowerCase())] };
+          const lbl = (k) => window.CourseExtras.typeInfo(k).label.toLowerCase();
+          const items = [
+            ...parts.map((x) => ({ type: "part", key: x, label: PART_WORDS[x] || x, why: "the AI didn't write it, so it came from the book" })),
+            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "built from the book because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
+            ...missingMats.filter((k) => !failedMats.includes(k)).map((k) => ({ type: "missing", key: k, label: lbl(k), why: "not built" }))
+          ];
+          return { mod: m, parts, mats, items, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map(lbl)] };
         }).filter(Boolean);
       };
+      // Accepts what's there for one unfinished item, so it stops being listed: a part keeps its book version,
+      // a material keeps its draft, and a planned material that wasn't built is taken out of the plan.
+      const keepAsIs = (n, item) => {
+        if (item.type === "part") {
+          setModuleAssessments((prev) => (prev[n] ? { ...prev, [n]: { ...prev[n], aiMissedParts: (prev[n].aiMissedParts || []).filter((x) => x !== item.key) } } : prev));
+        } else if (item.type === "material") {
+          updateModuleFn(n, (m) => ({ materials: (m.materials || []).map((x) => (x.type === item.key && x.aiFailed ? { ...x, aiFailed: "", partial: false, missingParts: undefined } : x)) }));
+        } else {
+          updateModuleFn(n, (m) => ({ assessmentPlan: { ...normalizePlan(m.assessmentPlan), materials: { ...normalizePlan(m.assessmentPlan).materials, [item.key]: false } } }));
+        }
+      };
+      const retryUnfinished = (entries, title) => runModuleBatch(
+        entries.filter((x) => x.parts.length).map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })),
+        title,
+        entries.filter((x) => x.mats.length).map((x) => ({ mod: x.mod, kinds: x.mats }))
+      );
+      const [unfinishedOpen, setUnfinishedOpen] = useState(false);
+      // Runs in the progress window: the missing assessment parts first, then the materials, with one summary.
       const retryUnfinishedAiWork = async () => {
         const list = unfinishedAiWork();
-        const withParts = list.filter((x) => x.parts.length);
-        list.filter((x) => x.mats.length).forEach((x) => runMaterialJob(x.mod, x.mats));
-        if (withParts.length) await runModuleBatch(withParts.map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })), "Trying again for what the AI didn't finish");
+        if (!list.length) return;
+        await runModuleBatch(
+          list.filter((x) => x.parts.length).map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })),
+          "Trying again for what the AI didn't finish",
+          list.filter((x) => x.mats.length).map((x) => ({ mod: x.mod, kinds: x.mats }))
+        );
+      };
+      // The pre-export check: one list used by the Export tab and by the walkthrough ("Work through these").
+      const readinessItems = () => {
+        const gotoModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+        const list = (nums) => nums.slice(0, 8).join(", ") + (nums.length > 8 ? " and " + (nums.length - 8) + " more" : "");
+        const noReading = modules.filter((m) => !getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") && !(m.oerReadings || []).some((r) => !isGenericReading(r))).map((m) => m.moduleNumber);
+        const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
+        const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
+        const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
+        const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment", "skills"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
+        const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
+        const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
+        const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
+        const openQuiz = (n) => { setOpenAssessModNum(n); setInlineAssessTab("quiz"); gotoModule(n); };
+        const items = [
+          { key: "reading", ok: !noReading.length, nums: noReading, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
+          { key: "unbuilt", ok: !unbuilt.length, nums: unbuilt, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
+          { key: "data", ok: !noData.length, nums: noData, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
+          { key: "templates", ok: !templates.length, nums: templates, text: templates.length ? "Starting text to finish in Module" + (templates.length === 1 ? " " : "s ") + list(templates) + ": the app wrote placeholders (the parts in [brackets]) that need your own words before students see them" : "No placeholder text left", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
+          { key: "emptyQuiz", ok: !emptyQuiz.length, nums: emptyQuiz, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
+          ...(() => {
+            const un = unfinishedAiWork();
+            return studio.apiKey ? [{ key: "unfinished", ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
+          })(),
+          ...(() => {
+            const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
+            if (!blank.length || studio.generatedModulePlan?.blankActivityOk) return [];
+            return [{ ok: false, soft: true, key: "activity", nums: blank, text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
+              dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
+          })(),
+          { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
+          { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
+          { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
+        ];
+        return items;
+      };
+      const gotoModuleCard = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+      const [exportWalk, setExportWalk] = useState(null); // key of the step shown, or null
+      // The list of what the AI didn't finish, by module, with Try again / Keep per item (used in the
+      // "Show me" window and in the export walkthrough). start(entries, title) runs a retry.
+      const renderUnfinishedList = (start) => {
+        const un = unfinishedAiWork();
+        return (
+                    <div className="p-4 overflow-y-auto space-y-3">
+                      {!un.length && <p className="text-emerald-800 font-semibold">Nothing left: everything the AI was asked to write is there.</p>}
+                      {un.map((x) => (
+                        <div key={x.mod.moduleNumber} className="border border-slate-200 rounded-lg" data-unfinished-module={x.mod.moduleNumber}>
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+                            <strong className="text-slate-900">Module {x.mod.moduleNumber}: {OerRemixCore.stripModulePrefix(x.mod.title)}</strong>
+                            <button type="button" data-unfinished-retry-module={x.mod.moduleNumber} onClick={() => start([x], "Trying again for Module " + x.mod.moduleNumber)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Try again for this module</button>
+                          </div>
+                          <ul className="divide-y divide-slate-100">
+                            {x.items.map((it) => (
+                              <li key={it.type + it.key} className="flex items-start justify-between gap-2 px-3 py-1.5" data-unfinished-item={it.key}>
+                                <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
+                                <span className="flex gap-1.5 shrink-0">
+                                  <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
+                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the book version"}</button>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+        );
       };
       // The quiz review walkthrough: null, or the module numbers it covers.
       const [quizReview, setQuizReview] = useState(null);
@@ -3410,6 +3734,39 @@
         updateModuleFn(modNum, { oerReadings: labels });
       };
       // Coverage-check matches for a module that aren't in its list yet.
+      // Where a module sits in the course, for AI prompts: earlier topics questions may build on, later ones
+      // they shouldn't need.
+      const sequenceContext = (mod) => {
+        const i = modules.findIndex((m) => m.moduleNumber === mod.moduleNumber);
+        if (i < 0) return "";
+        const name = (m) => "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title);
+        const before = modules.slice(Math.max(0, i - 6), i).map(name);
+        const after = modules.slice(i + 1, i + 4).map(name);
+        return (before.length ? "Earlier modules, which students have already studied (questions may build on these): " + before.join("; ") + "\n" : "This is the first module: assume no earlier topics from this course.\n") +
+          (after.length ? "Later modules, not taught yet (don't require these): " + after.join("; ") + "\n" : "");
+      };
+      // Readings that run backwards through a book: a module assigned a section that comes before an earlier
+      // module's section in the same book. Returns [{ mod, prev, at, prevAt }].
+      const readingOrderIssues = () => {
+        const numOf = (r) => { const m = String(r || "").split(" — ").slice(1).join(" — ").match(/^\s*(\d+)\.(\d+)/); return m ? [Number(m[1]), Number(m[2])] : null; };
+        const bookOf = (r) => String(r || "").split(" — ")[0];
+        const lastByBook = {};
+        const out = [];
+        // Each module's main reading (its first numbered one): a second reading for another part of a topic
+        // can sit anywhere in the book.
+        modules.forEach((m) => {
+          (m.oerReadings || []).filter((r) => numOf(r)).slice(0, 1).forEach((r) => {
+            const n = numOf(r);
+            const b = bookOf(r);
+            const prev = lastByBook[b];
+            if (prev && prev.mod.moduleNumber !== m.moduleNumber && (n[0] < prev.n[0] || (n[0] === prev.n[0] && n[1] < prev.n[1])) && (prev.n[0] - n[0] >= 1 || prev.n[1] - n[1] >= 2)) {
+              if (!out.some((x) => x.mod.moduleNumber === m.moduleNumber)) out.push({ mod: m, prev: prev.mod, at: n.join("."), prevAt: prev.n.join(".") });
+            }
+            if (!prev || n[0] > prev.n[0] || (n[0] === prev.n[0] && n[1] > prev.n[1])) lastByBook[b] = { n, mod: m };
+          });
+        });
+        return out;
+      };
       // A reading that only shares general words with the module's outcomes (it misses the outcome's topic
       // word, and the AI review hasn't confirmed it): say so beside the reading.
       const weakReadingNote = (mod, it) => {
@@ -4235,10 +4592,12 @@
       };
       // kinds: materials to (re)build. If the module's job is already running, they join its queue.
       const materialQueue = useRef({}); // modNum -> kinds still to build
-      const runMaterialJob = async (mod, kinds, sectionsIn = null) => {
+      // opts.quiet: the build window reports the result, so no banner here. Resolves to
+      // { n, mod, made, partly, notBuilt, redo } once this module's materials are done (null if queued onto a running job).
+      const runMaterialJob = async (mod, kinds, sectionsIn = null, opts = {}) => {
         const CE = window.CourseExtras;
         const n = mod.moduleNumber;
-        if (!kinds.length) return;
+        if (!kinds.length) return null;
         const pendingItem = (k) => ({ kind: k, label: CE.typeInfo(k).label, status: "pending" });
         if (materialJobCtl.current[n]) {
           const q = materialQueue.current[n] || (materialQueue.current[n] = []);
@@ -4249,7 +4608,7 @@
             const keep = j.items.filter((it) => !add.includes(it.kind) || it.status === "running");
             return { ...p, [n]: { items: [...keep, ...add.filter((k) => !keep.some((it) => it.kind === k)).map(pendingItem)] } };
           });
-          return;
+          return null;
         }
         const ctl = new AbortController();
         materialJobCtl.current[n] = ctl;
@@ -4294,16 +4653,18 @@
         } finally {
           if (materialJobCtl.current[n] === ctl) { delete materialJobCtl.current[n]; delete materialQueue.current[n]; }
         }
-        if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) return;
+        if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) return null;
+        const result = { n, mod, made, partly, notBuilt, redo };
+        if (opts.quiet) return result;
         // Say plainly what didn't go to plan; problems stay listed (with Try again) until retried or dismissed.
         const bits = [];
         if (made.length) bits.push(made.join(", ") + " ready");
         partly.forEach((x) => bits.push(x.label + " " + x.why));
         notBuilt.forEach((x) => bits.push(x.label + " not built"));
         const msg = "Module " + n + " materials: " + (bits.length ? bits.join("; ") : "none built") + ".";
-        if (redo.length) studio.setStatusBanner(msg + " The details are in the module's Course materials.", { label: "Try again", run: () => runMaterialJob(mod, redo) });
-        else studio.setStatusBanner(msg);
+        studio.setStatusBanner(msg); // anything unfinished is listed in the "unfinished work" strip
         notifyIfHidden(msg);
+        return result;
       };
       // Another course opened: its modules aren't the ones these jobs were writing to.
       const activeProjectIdRef = useRef(activeProjectId);
@@ -4383,6 +4744,18 @@
           throw e;
         });
       };
+      // "Keep working": the progress window shrinks to a chip in the corner until clicked.
+      const [progressMinimized, setProgressMinimized] = useState(false);
+      const aiProgressRef = useRef(null);
+      aiProgressRef.current = aiProgress;
+      // One job at a time in the progress window: a second one waits for the first to be closed.
+      const busyElsewhere = () => {
+        if (!aiProgressRef.current) return false;
+        setProgressMinimized(false);
+        studio.setStatusBanner("Another job is still in the progress window. Close it (or wait for it to finish), then try again.");
+        return true;
+      };
+      useEffect(() => { if (!aiProgress) setProgressMinimized(false); }, [Boolean(aiProgress)]);
       const PART_CAP_MS = window.__partCapMsForTests || 240000; // one part of a module's assessments: 4 minutes, then it comes from the book
       const cancelAi = () => {
         if (aiChoiceRef.current) answerAiChoice("cancel");
@@ -4408,6 +4781,11 @@
       const progressPercent = (p, now) => {
         if (!p) return 0;
         if (p.done) return 100;
+        if (p.phase === "materials") {
+          const its = (p.materialMods || []).flatMap((n) => ((materialJobs[n] || {}).items || []));
+          const fin = its.filter((it) => ["done", "failed", "cancelled"].includes(it.status)).length;
+          return Math.min(97, 60 + (its.length ? (fin / its.length) * 40 : 0));
+        }
         const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect));
         if (p.tasks) {
           const total = p.tasks.length || 1;
@@ -4480,6 +4858,7 @@
         await new Promise((r) => setTimeout(r, 900));
         notifyIfHidden(message);
         setAiProgress(null);
+        aiProgressRef.current = null;
       };
 
       const aiWait = (title, step, from, to, expectSec) =>
@@ -4887,7 +5266,8 @@
       // weren't fully built, until it's closed. Items: { mod, plan, retryParts? }.
       const batchEndRef = useRef(null);
       const answerBatchEnd = (v) => { const r = batchEndRef.current; batchEndRef.current = null; if (r) r(v); };
-      const runModuleBatch = async (items, title) => {
+      const runModuleBatch = async (items, title, extraMaterials = []) => {
+        if (busyElsewhere()) return [];
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
         const render = () => setAiProgress((p) => ({ title, tasks: tasks.map((t) => ({ ...t })), cancelling: p && p.cancelling,
           step: studio.apiKey ? "Two modules are built at a time; each usually takes a minute or two. This window stays open at the end with what happened to each module." : "Building from the book's section data.",
@@ -4921,34 +5301,60 @@
           const needAgain = results.filter((r) => !r.cancelled && (!r.ok || r.missedParts.length));
           const cancelled = results.filter((r) => r.cancelled).length;
           const fully = results.filter((r) => r.ok && !r.missedParts.length).length;
-          // Materials follow, in the background, once every module's assessments are in.
-          const withMaterials = cancelled ? [] : results.filter((x) => x.ok && x.r && x.r.materialKinds && x.r.materialKinds.length);
-          const matTail = withMaterials.length ? " Course materials are building in the background; each module shows its progress." : "";
-          const message = cancelled ? "Cancelled. " + fully + " of " + items.length + " modules were built; the rest are unchanged."
-            : needAgain.length ? fully + " of " + items.length + " modules fully built. " + needAgain.length + " need" + (needAgain.length === 1 ? "s" : "") + " another try; see the list." + matTail
-            : (items.length === 1 ? "Module " + items[0].mod.moduleNumber + "'s assessments are built." : "All " + items.length + " modules' assessments are built.") + matTail;
-          withMaterials.forEach((x) => runMaterialJob(x.mod, x.r.materialKinds, x.r.sections));
+          // Course materials follow in the same window, once every module's assessments are in.
+          const mats = cancelled ? [] : [
+            ...results.filter((x) => x.ok && x.r && x.r.materialKinds && x.r.materialKinds.length).map((x) => ({ mod: x.mod, kinds: x.r.materialKinds, sections: x.r.sections })),
+            ...extraMaterials
+          ];
+          let matResults = [];
+          if (mats.length) {
+            setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: mats.map((x) => x.mod.moduleNumber),
+              step: (items.length ? "Assessments done; now building course materials. " : "Building course materials. ") + "Each module's Course materials panel shows the same progress." } : p));
+            matResults = (await Promise.all(mats.map((x) => runMaterialJob(x.mod, x.kinds, x.sections, { quiet: true })))).filter(Boolean);
+          }
+          const matRedo = matResults.filter((r) => r.redo.length);
+          const matIssues = matResults.flatMap((r) => [
+            ...r.partly.map((x) => "Module " + r.n + " " + x.label + " " + x.why),
+            ...r.notBuilt.map((x) => "Module " + r.n + " " + x.label + " not built")
+          ]);
+          const matMade = matResults.reduce((t, r) => t + r.made.length, 0);
+          const assessPart = !items.length ? ""
+            : cancelled ? "Cancelled. " + fully + " of " + items.length + " modules were built; the rest are unchanged."
+            : needAgain.length ? fully + " of " + items.length + " modules' assessments fully built; " + needAgain.length + " need" + (needAgain.length === 1 ? "s" : "") + " another try (see the list)."
+            : items.length === 1 ? "Module " + items[0].mod.moduleNumber + "'s assessments are built." : "All " + items.length + " modules' assessments are built.";
+          const matPart = !matResults.length ? "" : " Course materials: " + matMade + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + ".";
+          const message = (assessPart + matPart).trim();
           const retryItems = needAgain.map((x) => ({ mod: x.mod, plan: x.plan, retryParts: x.ok ? x.missedParts : null }));
+          const retryMats = matRedo.map((r) => ({ mod: r.mod, kinds: r.redo }));
           const nums = needAgain.map((x) => x.mod.moduleNumber).join(", ");
+          const retryCount = new Set([...retryItems.map((x) => x.mod.moduleNumber), ...retryMats.map((x) => x.mod.moduleNumber)]).size;
           const choice = await new Promise((resolve) => {
             batchEndRef.current = resolve;
-            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount: retryItems.length },
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount },
               tasks: (p.tasks || []).map((t) => (["done", "failed", "cancelled"].includes(t.status) ? t : { ...t, status: "cancelled" })) } : p));
             notifyIfHidden(message);
           });
-          if (choice === "retry" && retryItems.length) again = retryItems;
-          else if (retryItems.length) {
-            studio.setStatusBanner("Module" + (retryItems.length === 1 ? " " : "s ") + nums + (retryItems.length === 1 ? " wasn't" : " weren't") + " fully built.",
-              { label: "Try again", run: () => runModuleBatch(retryItems, "Trying again for Module" + (retryItems.length === 1 ? " " : "s ") + nums) });
+          if (choice === "retry" && retryCount) again = { items: retryItems, mats: retryMats };
+          else {
+            // Modules that weren't built at all stay in the amber bar; parts and materials the AI didn't finish
+            // are listed together in the "unfinished work" strip, from the course itself.
+            const notBuiltAtAll = retryItems.filter((x) => !x.retryParts);
+            if (notBuiltAtAll.length) {
+              const nb = notBuiltAtAll.map((x) => x.mod.moduleNumber).join(", ");
+              studio.setStatusBanner("Module" + (notBuiltAtAll.length === 1 ? " " : "s ") + nb + (notBuiltAtAll.length === 1 ? " wasn't" : " weren't") + " built.",
+                { label: "Try again", run: () => runModuleBatch(notBuiltAtAll, "Trying again for Module" + (notBuiltAtAll.length === 1 ? " " : "s ") + nb) });
+            } else if (message) studio.setStatusBanner(message);
           }
         } finally {
           batchEndRef.current = null;
           setAiProgress(null);
+          aiProgressRef.current = null;
         }
         if (again) {
           // A fresh start for the cancel button, then the retry run.
           aiCancelRef.current = { controller: null, cancelled: false };
-          const more = await runModuleBatch(again, "Trying again for Module" + (again.length === 1 ? " " : "s ") + again.map((x) => x.mod.moduleNumber).join(", "));
+          const all = [...new Set([...again.items, ...again.mats].map((x) => x.mod.moduleNumber))].sort((x, y) => x - y);
+          const more = await runModuleBatch(again.items, "Trying again for Module" + (all.length === 1 ? " " : "s ") + all.join(", "), again.mats);
           const byNum = new Map(more.map((x) => [x.mod.moduleNumber, x]));
           return results.map((x) => byNum.get(x.mod.moduleNumber) || x);
         }
@@ -5163,6 +5569,7 @@
       // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
       const handleAiCoverageReview = async (onlySourceIds = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
+        if (busyElsewhere()) return;
         const outs = studio.graph.nodes;
         const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
         if (!sources.length) return;
@@ -5532,7 +5939,7 @@
               (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.', callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
             text = String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
-            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + (e?.message || "unknown error") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
+            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + String(e?.message || "unknown error").replace(/[.\s]+$/, "") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
           } finally { setSuggestingActivity(null); }
         }
         if (!text) {
@@ -5736,7 +6143,9 @@
                   (ms.minutes ? "<p><em>Estimated time: about " + Math.round(ms.minutes) + " minutes.</em></p>" : "") +
                   (isFinal ? CE.rubricHtml(p) : "") +
                   (p.openPedagogy && mi === 0 ? "<p><em>" + CE.esc(OPEN_PEDAGOGY_AGENCY_DEFAULT) + "</em></p>" : "");
-                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule) });
+                // The project's rubric grades the final milestone (when its points are the rubric total).
+                const useRubric = isFinal && (p.rubric || []).length && CE.milestonePoints(p, ms) === CE.rubricTotal(p.rubric);
+                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule), rubric: useRubric ? p.rubric : null });
               });
             });
           }
@@ -5755,24 +6164,36 @@
                 datasetsMissing.push(m.moduleNumber);
               }
               addGraded(m.moduleNumber, {
-                kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, points: 10,
+                kind: "assignment", id: "asg_case_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Applied case", dueAt, rubric: a.scenario.rubric, points: CE.rubricTotal(a.scenario.rubric) || 10,
                 html: (a.scenario.context ? "<p>" + CE.esc(a.scenario.context) + "</p>" : "") + "<p>" + CE.esc(a.scenario.studentPrompt || "") + "</p>" + dataHtml +
-                  (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "")
+                  (a.scenario.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.scenario.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.scenario.rubric)
               });
             }
             if (a.assignment && a.assignment.prompt && a.include?.assignment !== false) {
               addGraded(m.moduleNumber, {
-                kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, points: 20,
-                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "")
+                kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, rubric: a.assignment.rubric, points: CE.rubricTotal(a.assignment.rubric) || 20,
+                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.assignment.rubric)
+              });
+            }
+            if (a.skills && (a.skills.steps || []).length && a.include?.skills !== false) {
+              const sk = normalizeSkills(a.skills) || a.skills;
+              addGraded(m.moduleNumber, {
+                kind: "assignment", id: "asg_skills_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": " + (sk.title || "Lab / skills activity"), dueAt,
+                rubric: skillsRubric(sk), points: CE.rubricTotal(skillsRubric(sk)) || 10,
+                html: skillsHtml(sk) + CE.rubricTableHtml(skillsRubric(sk), "Check-off rubric")
               });
             }
             if (a.discussion && a.discussion.prompt && a.include?.discussion !== false) {
-              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" });
+              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" + CE.rubricTableHtml(a.discussion.rubric, "How this discussion is graded") });
             }
           }
           if (datasetsMissing.length) {
             notes.push("The applied case" + (datasetsMissing.length === 1 ? " in Module " : "s in Modules ") + datasetsMissing.join(", ") + (datasetsMissing.length === 1 ? " asks" : " ask") + " students to work with data, but no dataset is attached. Add one in the module's assessment editor (Write a dataset) and export again, or attach your own file in Canvas.");
           }
+          // Rubrics for assignments, as Canvas rubrics attached to them (course_settings/rubrics.xml).
+          const rubricList = Object.values(gradedByModule).flat().filter((g) => g.kind === "assignment" && (g.rubric || []).length).map((g) => ({ id: "rub_" + g.id, title: g.title, rows: g.rubric, g }));
+          rubricList.forEach((r) => { r.g.rubricId = r.id; });
+          if (rubricList.length) pkg.setting("course_settings/rubrics.xml", CE.rubricsXml(rubricList));
           Object.values(gradedByModule).flat().forEach((g) => {
             pkg.raw(g.id + "/" + g.id + ".xml", g.kind === "discussion" ? CE.discussionXml(g) : CE.assignmentXml(g));
             pkg.resource('    <resource identifier="' + g.id + '" type="' + (g.kind === "discussion" ? "imsdt_xmlv1p1" : "assignment_xmlv1p0") + '"><file href="' + g.id + "/" + g.id + '.xml"/></resource>');
@@ -6313,11 +6734,12 @@
               // Requests per module: the quiz in parts of up to 5, the check-in, the case/discussion/assignment,
               // and each material (slides take a plan plus about 3 parts; practice problems two parts).
               const bp = normalizePlan(buildAllDialog.plan);
-              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer || 5; })() / 5));
+              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
               const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1));
-              // Two run at once at about 20 s each, and free tiers allow roughly 10 requests a minute.
-              const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, requests / 10)));
+              // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
+              const free = window.AiProviders && window.AiProviders.isFreeTier();
+              const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, free ? requests / 10 : 0)));
               const highMin = Math.max(lowMin + 1, Math.round(lowMin * 2));
               const skipped = modules.length - targets.length;
               return (
@@ -6548,6 +6970,151 @@
               );
             })()}
 
+            {unfinishedOpen && (() => {
+              const un = unfinishedAiWork();
+              const start = (entries, title) => { setUnfinishedOpen(false); retryUnfinished(entries, title); };
+              return (
+                <div className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4" data-unfinished-dialog onClick={(e) => { if (e.target === e.currentTarget) setUnfinishedOpen(false); }}>
+                  <div role="dialog" aria-modal="true" aria-labelledby="unfinished-title" className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col text-xs">
+                    <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+                      <div>
+                        <h3 id="unfinished-title" className="text-sm font-bold text-slate-900">What the AI didn&rsquo;t finish</h3>
+                        <p className="text-slate-600 mt-0.5">Try again for anything here, or keep what&rsquo;s there and it won&rsquo;t be listed again. Trying again runs in the progress window, at a pace your key can handle.</p>
+                      </div>
+                      <button type="button" onClick={() => setUnfinishedOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">Close</button>
+                    </div>
+                    {renderUnfinishedList((entries, title) => { setUnfinishedOpen(false); retryUnfinished(entries, title); })}
+                    {un.length > 0 && (
+                      <div className="p-4 border-t border-slate-200 flex justify-end">
+                        <button type="button" data-unfinished-dialog-retry-all onClick={() => start(un, "Trying again for what the AI didn't finish")} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Try again for all ({un.reduce((t, y) => t + y.items.length, 0)})</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {exportWalk && (() => {
+              const steps = readinessItems().filter((x) => !x.ok);
+              const cur = steps.find((x) => x.key === exportWalk);
+              const idx = cur ? steps.indexOf(cur) : -1;
+              const next = steps.find((x, i) => i > idx && x.key !== exportWalk) || steps.find((x) => x.key !== exportWalk);
+              const close = () => setExportWalk(null);
+              const leave = (fn) => { close(); if (fn) fn(); };
+              const modOf = (n) => modules.find((m) => m.moduleNumber === n);
+              const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
+              const LABEL = { reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
+              const body = () => {
+                if (!cur) return <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ That&rsquo;s done.{next ? " On to the next one." : " Everything on the list is done."}</p>;
+                switch (cur.key) {
+                  case "review":
+                    return <QuizReviewDialog embedded moduleNums={cur.nums} modules={modules} assessments={moduleAssessments}
+                      readingsFor={(n) => getResolvedRemixItems(n).filter((r) => r.type !== "note").map((r) => ({ label: (r.section || r.title) + (r.section ? " (" + r.title + ")" : ""), url: r.url }))}
+                      onChangeQuiz={setModuleQuiz} onClose={() => {}} />;
+                  case "unfinished":
+                    return renderUnfinishedList((entries, title) => retryUnfinished(entries, title));
+                  case "templates":
+                    return (
+                      <div className="space-y-3" data-walk-templates>
+                        <p className="text-slate-600">These are placeholders the app wrote when there was no AI text. Replace the parts in [brackets] with your own words, then mark each one ready.</p>
+                        {cur.nums.map((n) => {
+                          const a = moduleAssessments[n] || {};
+                          const field = (key, f, label, rows = 3) => (
+                            <label className="block">
+                              <span className="block text-[10px] font-bold text-slate-600">{label}</span>
+                              <textarea rows={rows} value={a[key][f] || ""} onChange={(e) => setPiece(n, key, { [f]: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                            </label>
+                          );
+                          const ready = (key) => <button type="button" data-walk-template-ready={key} onClick={() => setPiece(n, key, { template: false })} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>;
+                          return (
+                            <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-2" data-walk-template-module={n}>
+                              <strong>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</strong>
+                              {a.scenario && a.scenario.template && <div className="space-y-1"><div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}</div>}
+                              {a.discussion && a.discussion.template && <div className="space-y-1"><div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}</div>}
+                              {a.assignment && a.assignment.template && <div className="space-y-1"><div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}</div>}
+                              {a.skills && a.skills.template && <div className="space-y-1"><div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button></div>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  case "activity":
+                    return (
+                      <div className="space-y-3" data-walk-activities>
+                        <p className="text-slate-600">What students do together in class (or live online). Write one, have one suggested, or leave them blank if you plan class time yourself.</p>
+                        {cur.nums.map((n) => {
+                          const m = modOf(n);
+                          if (!m) return null;
+                          return (
+                            <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
+                              <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
+                              <textarea rows={2} value={baseActivity(m)} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                              <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : "✨ Suggest one"}</button>
+                            </div>
+                          );
+                        })}
+                        <button type="button" data-walk-activity-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true })} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Leave the rest blank (fine as is)</button>
+                      </div>
+                    );
+                  case "data":
+                    return (
+                      <div className="space-y-2" data-walk-data>
+                        <p className="text-slate-600">These applied cases ask students to work with data, but none is attached, so students couldn&rsquo;t do them as written.</p>
+                        {cur.nums.map((n) => (
+                          <div key={n} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2">
+                            <span>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</span>
+                            {studio.apiKey
+                              ? <button type="button" onClick={() => writeCaseDataset(modOf(n), moduleAssessments[n])} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">✨ Write a dataset</button>
+                              : <button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("scenario"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Add data in the module</button>}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  default:
+                    return (
+                      <div className="space-y-2">
+                        <p className="text-slate-800">{cur.text}.</p>
+                        <p className="text-slate-500">This one is fixed elsewhere in the app; the button takes you there, and you can come back with Work through these.</p>
+                        {cur.fix && <button type="button" data-walk-go onClick={() => leave(cur.fix)} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">{cur.fixText} →</button>}
+                        {cur.dismiss && <button type="button" onClick={cur.dismiss} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">{cur.dismissText}</button>}
+                      </div>
+                    );
+                }
+              };
+              return (
+                <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4" data-export-walkthrough>
+                  <div role="dialog" aria-modal="true" aria-labelledby="walk-title" className="bg-white rounded-xl shadow-2xl w-full max-w-5xl h-[88vh] flex flex-col text-xs">
+                    <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+                      <div>
+                        <h3 id="walk-title" className="text-sm font-bold text-slate-900">Before you export</h3>
+                        <p className="text-slate-600 mt-0.5">{steps.length ? steps.length + " thing" + (steps.length === 1 ? "" : "s") + " to look at. Each one is a check, not a requirement: you can export at any time." : "Everything is ready to export."}</p>
+                      </div>
+                      <button type="button" data-walk-close onClick={close} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">{steps.length ? "Close (come back later)" : "Done"}</button>
+                    </div>
+                    <div className="flex flex-1 min-h-0">
+                      <nav className="w-56 shrink-0 border-r border-slate-200 p-2 space-y-1 overflow-y-auto" aria-label="Things to check">
+                        {steps.map((x) => (
+                          <button key={x.key} type="button" data-walk-nav={x.key} aria-current={x.key === exportWalk ? "step" : undefined} onClick={() => setExportWalk(x.key)}
+                            className={"w-full text-left px-2.5 py-1.5 rounded-md font-semibold " + (x.key === exportWalk ? "bg-indigo-600 text-white" : x.soft ? "text-slate-600 hover:bg-slate-100" : "text-amber-900 hover:bg-amber-50")}>
+                            {x.soft ? "ℹ " : "! "}{LABEL[x.key] || x.key}{x.nums && x.nums.length ? " (" + x.nums.length + ")" : ""}
+                          </button>
+                        ))}
+                        {!steps.length && <p className="px-2 text-emerald-800 font-semibold">✓ All done</p>}
+                      </nav>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <div className="flex-1 min-h-0 overflow-y-auto p-4" data-walk-body={exportWalk}>{body()}</div>
+                        <div className="p-3 border-t border-slate-200 flex justify-end gap-2">
+                          {next
+                            ? <button type="button" data-walk-next onClick={() => setExportWalk(next.key)} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Next: {LABEL[next.key] || next.key} →</button>
+                            : <button type="button" onClick={close} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Done</button>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {quizReview && (
               <QuizReviewDialog
                 moduleNums={quizReview}
@@ -6695,6 +7262,16 @@
               const usesAi = Boolean(studio.apiKey) && (Boolean(w) || (tasks || []).some((t) => (t.expect || 0) > 5));
               const elapsed = w ? Math.max(0, (now - w.since) / 1000) : 0;
               const slow = w && elapsed > w.expect * 2.5;
+              if (progressMinimized) {
+                return (
+                  <button type="button" data-progress-chip onClick={() => setProgressMinimized(false)}
+                    className={"fixed bottom-4 right-4 z-[60] flex items-center gap-2 px-3.5 py-2 rounded-full shadow-xl border text-xs font-semibold " + (aiProgress.done ? "bg-emerald-600 border-emerald-700 text-white animate-pulse" : "bg-white border-indigo-200 text-indigo-900")}
+                    title="Show the progress window" data-progress-tick={progressTick}>
+                    {aiProgress.done ? <span aria-hidden="true">✓</span> : <span className="w-3 h-3 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />}
+                    {aiProgress.done ? "Done: see what happened" : (aiProgress.phase === "materials" ? "Building materials" : aiProgress.title) + " · " + Math.round(percent) + "%"}
+                  </button>
+                );
+              }
               return (
                 <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4" data-progress-tick={progressTick}>
                   <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4">
@@ -6763,6 +7340,32 @@
                         ))}
                       </ul>
                     )}
+                    {aiProgress.phase === "materials" && (aiProgress.materialMods || []).length > 0 && (
+                      <div className="border-t border-slate-100 pt-2 space-y-1.5 text-xs" data-progress-materials aria-live="polite">
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Course materials</div>
+                        {(aiProgress.materialMods || []).map((n) => {
+                          const items = (materialJobs[n] || {}).items || [];
+                          return (
+                            <div key={n} data-progress-material-module={n}>
+                              {(aiProgress.materialMods || []).length > 1 && <div className="font-semibold text-slate-700">Module {n}</div>}
+                              <ul className="space-y-0.5">
+                                {items.map((it) => (
+                                  <li key={it.kind} className="flex items-start gap-2" data-progress-material={it.kind} data-status={it.status}>
+                                    <span className="w-4 shrink-0 text-center" aria-hidden="true">{it.status === "done" ? (it.aiFailed ? "◐" : "✓") : it.status === "failed" ? "!" : it.status === "running" ? "…" : it.status === "cancelled" ? "–" : "○"}</span>
+                                    <span className={it.status === "pending" ? "text-slate-400" : it.status === "failed" ? "text-rose-700" : "text-slate-800"}>
+                                      {it.label}
+                                      {it.status === "running" && it.step ? <span className="text-slate-500"> · {it.step}</span> : null}
+                                      {it.status === "done" && it.aiFailed ? <span className="block text-[11px] text-amber-800">{it.partial ? "Partly built: " : "Built from the book instead: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
+                                      {it.status === "failed" && it.note ? <span className="block text-[11px]">{it.note}</span> : null}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     {aiProgress.choice && (
                       <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-2" role="alert" data-ai-choice>
                         <p className="text-xs font-semibold">{aiProgress.choice.title}</p>
@@ -6777,7 +7380,7 @@
                       <div className="flex items-center justify-end gap-2 flex-wrap pt-1 border-t border-slate-100" data-batch-end>
                         {aiProgress.batchEnd.retryCount > 0 && (
                           <button type="button" data-batch-retry onClick={() => answerBatchEnd("retry")} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">
-                            Try again for {aiProgress.batchEnd.retryCount === 1 ? "this module" : "these " + aiProgress.batchEnd.retryCount + " modules"}
+                            {aiProgress.batchEnd.retryLabel || "Try again for " + (aiProgress.batchEnd.retryCount === 1 ? "this module" : "these " + aiProgress.batchEnd.retryCount + " modules")}
                           </button>
                         )}
                         <button type="button" data-batch-close onClick={() => answerBatchEnd("close")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Close</button>
@@ -6799,6 +7402,9 @@
                           )}
                           {notifyWhenDone && <span className="text-emerald-700 font-semibold">You&rsquo;ll get a notification.</span>}
                         </span>
+                        {(tasks || aiProgress.phase) && (
+                          <button type="button" data-keep-working onClick={() => setProgressMinimized(true)} className="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50" title="Hide this window and keep working; a small progress chip stays in the corner">Keep working</button>
+                        )}
                         {usesAi && (
                           <button type="button" data-cancel-ai disabled={aiProgress.cancelling} onClick={cancelAi} className="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
                             {aiProgress.cancelling ? "Cancelling…" : "Cancel"}
@@ -6926,6 +7532,27 @@
                       </button>
                     </div>
                   )}
+
+                  {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
+                  {(() => {
+                    const issues = readingOrderIssues();
+                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
+                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5" data-reading-order-note>
+                        <div className="text-slate-700">
+                          <strong>Reading order:</strong>{" "}
+                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
+                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
+                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
+                        </div>
+                        <div className="flex gap-2 flex-wrap">
+                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
+                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Outcomes with no matching section in the course's books: a plain note, not a warning. */}
                   {safeOerSources.length > 0 && unaddressedCount > 0 && (
@@ -7298,6 +7925,25 @@
                     </div>
                   )}
 
+                  {/* Everything the AI didn't finish, in one place (built from the course, so it's always current). */}
+                  {(() => {
+                    const un = unfinishedAiWork();
+                    if (!un.length) return null;
+                    const count = un.reduce((t, x) => t + x.items.length, 0);
+                    const kinds = [...new Set(un.flatMap((x) => x.items.map((i) => i.label)))];
+                    return (
+                      <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap" data-unfinished-strip>
+                        <span className="text-amber-950">
+                          <strong>The AI didn&rsquo;t finish {count} item{count === 1 ? "" : "s"} in {un.length} module{un.length === 1 ? "" : "s"}</strong>
+                          {" "}({kinds.slice(0, 4).join(", ")}{kinds.length > 4 ? ", …" : ""}). Book versions are in place where there are any.
+                        </span>
+                        <span className="flex gap-2 shrink-0">
+                          <button type="button" data-unfinished-show onClick={() => setUnfinishedOpen(true)} className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 font-semibold text-amber-950">Show me</button>
+                          <button type="button" data-unfinished-retry-all onClick={() => retryUnfinished(un, "Trying again for what the AI didn't finish")} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">Try again for all</button>
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {renderReadingProposals(true)}
 
                   {/* Module Accordion Cards (start collapsed) */}
@@ -7946,13 +8592,14 @@
                                         >
                                           🧪 Case &amp; Simulation Lab
                                         </button>
-                                        {(activeAssessData.discussion || activeAssessData.assignment) && (
+                                        {(activeAssessData.discussion || activeAssessData.assignment || activeAssessData.skills) && (
                                           <button
                                             type="button"
+                                            data-tab-writing
                                             onClick={() => setInlineAssessTab("writing")}
                                             className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "writing" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                           >
-                                            💬 Discussion &amp; Assignment
+                                            {activeAssessData.skills ? "💬 Discussion, Assignment & Lab" : "💬 Discussion & Assignment"}
                                           </button>
                                         )}
                                         {openPedagogyMode && (<button
@@ -8004,8 +8651,9 @@
                                                     nextQuiz[qIdx] = {
                                                       ...q,
                                                       type: t,
-                                                      options: t === "short_answer" ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
-                                                      correctIndex: t === "short_answer" ? null : 0
+                                                      options: t === "short_answer" || t === "matching" ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
+                                                      correctIndex: t === "short_answer" || t === "matching" ? null : 0,
+                                                      ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {})
                                                     };
                                                     updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                   }}
@@ -8060,7 +8708,7 @@
                                               </div>
                                             )}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                              {(q.type === "short_answer" ? [] : (q.options || [])).map((opt, oIdx) => (
+                                              {(q.type === "short_answer" || q.type === "matching" ? [] : (q.options || [])).map((opt, oIdx) => (
                                                 <div key={oIdx} className="flex items-center gap-1.5">
                                                   <input
                                                     type="radio"
@@ -8086,6 +8734,7 @@
                                                 </div>
                                               ))}
                                             </div>
+                                            <QuestionExtras q={q} onChange={(patch) => { const nextQuiz = [...activeAssessData.quiz]; nextQuiz[qIdx] = { ...q, ...patch }; updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz }); }} />
                                           </div>
                                         ))}
                                         <button
@@ -8138,6 +8787,7 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
+                                          <RubricEditor kind="scenario" rows={activeAssessData.scenario?.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, scenario: { ...activeAssessData.scenario, rubric } })} />
                                           <CaseDatasetEditor
                                             dataset={activeAssessData.scenario?.dataset || null}
                                             needsData={window.CanvasCartridge ? CanvasCartridge.mentionsData((activeAssessData.scenario?.studentPrompt || "") + " " + (activeAssessData.scenario?.context || "")) : false}
@@ -8168,6 +8818,7 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            <RubricEditor kind="discussion" rows={activeAssessData.discussion.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, rubric } })} />
                                           </div>
                                         )}
                                         {activeAssessData.assignment && (
@@ -8184,7 +8835,11 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            <RubricEditor kind="assignment" rows={activeAssessData.assignment.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, rubric } })} />
                                           </div>
+                                        )}
+                                        {activeAssessData.skills && (
+                                          <SkillsEditor sk={activeAssessData.skills} onChange={(skills) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, skills })} />
                                         )}
                                       </div>
                                     )}
@@ -9238,41 +9893,14 @@
                       <p className="text-xs text-slate-500 mt-0.5">Download the course for your LMS, share documents, or keep a backup.</p>
                     </div>
                     {(() => {
-                      const gotoModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
-                      const list = (nums) => nums.slice(0, 8).join(", ") + (nums.length > 8 ? " and " + (nums.length - 8) + " more" : "");
-                      const noReading = modules.filter((m) => !getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") && !(m.oerReadings || []).some((r) => !isGenericReading(r))).map((m) => m.moduleNumber);
-                      const needs = modules.filter((m) => (m.assessmentMode || "build") === "build");
-                      const unbuilt = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }).map((m) => m.moduleNumber);
-                      const noData = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.scenario && !a.scenario.dataset && window.CanvasCartridge && CanvasCartridge.mentionsData((a.scenario.studentPrompt || "") + " " + (a.scenario.context || "")); }).map((m) => m.moduleNumber);
-                      const templates = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && ["scenario", "discussion", "assignment"].some((k) => a[k] && a[k].template); }).map((m) => m.moduleNumber);
-                      const badLicense = safeOerSources.filter((x) => OerRemixCore.parseOerLicense(x.license).kind === "unknown");
-                      const unreviewed = needs.filter((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).some((q) => q.needsReview)).map((m) => m.moduleNumber);
-                      const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
-                      const openQuiz = (n) => { setOpenAssessModNum(n); setInlineAssessTab("quiz"); gotoModule(n); };
-                      const items = [
-                        { ok: !noReading.length, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
-                        { ok: !unbuilt.length, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
-                        { ok: !noData.length, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
-                        { ok: !templates.length, text: templates.length ? "Template text not edited yet: Module" + (templates.length === 1 ? " " : "s ") + list(templates) : "No unedited templates", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
-                        { ok: !emptyQuiz.length, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
-                        ...(() => {
-                          const un = unfinishedAiWork();
-                          return studio.apiKey ? [{ ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all" }] : [];
-                        })(),
-                        ...(() => {
-                          const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
-                          if (!blank.length || studio.generatedModulePlan?.blankActivityOk) return [];
-                          return [{ ok: false, soft: true, key: "activity", text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
-                            dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
-                        })(),
-                        { ok: !unreviewed.length, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
-                        { ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
-                        { ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
-                      ];
+                      const items = readinessItems();
                       const open = items.filter((x) => !x.ok && !x.soft).length;
                       return (
                         <div className={"rounded-lg border p-3 " + (open ? "border-amber-200 bg-amber-50/50" : "border-emerald-200 bg-emerald-50/50")}>
-                          <div className="text-xs font-bold text-slate-900 mb-1.5">{open ? "Before you export: " + open + " thing" + (open === 1 ? "" : "s") + " to check" : "Ready to export"}</div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="text-xs font-bold text-slate-900">{open ? "Before you export: " + open + " thing" + (open === 1 ? "" : "s") + " to check" : "Ready to export"}</div>
+                            {items.some((x) => !x.ok) && <button type="button" data-export-walk onClick={() => setExportWalk(items.find((x) => !x.ok).key)} className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold">Work through these →</button>}
+                          </div>
                           <ul className="space-y-1">
                             {items.map((x, i) => (
                               <li key={i} className="flex items-center justify-between gap-2 text-[12px]" data-readiness-item={x.ok ? "ok" : x.soft ? "info" : "todo"}>
