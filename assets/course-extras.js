@@ -381,6 +381,7 @@
     return null;
   }
 
+  const READABLE = "Make it easy to read on screen: an h2 for each main part and an h3 for each idea within it; short paragraphs of 2-4 sentences, one idea per paragraph; bulleted lists for related items; bold each key term where it's first explained.";
   // Prompt for AI expansion. Only titles, objectives, headings and key terms are sent.
   function aiPrompt(kind, mod, sections, outcomes, course, opts = {}) {
     const ctx =
@@ -392,8 +393,8 @@
         (s.terms?.length ? "\n  Key terms: " + s.terms.slice(0, 20).join(", ") : "")).join("\n") +
       "\nStay within what this reading covers.\n";
     if (kind === "slides") return ctx + 'Write a lecture slide deck (10-16 slides). Return JSON {"slides":[{"title":"...","bullets":["..."],"notes":"speaker notes"}]}. Max 6 short bullets per slide.';
-    if (kind === "notes") return ctx + (opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long; size the notes to fit. " : "") + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
-    if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "notes") return ctx + (opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long; size the notes to fit. " : "") + 'Write instructor lecture notes with explanations and 2 worked examples. ' + READABLE + ' Give each worked example its own h3 and its steps as a numbered list. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. ' + READABLE + ' Put the key terms in a bulleted list (term in <strong>, then a one-sentence meaning) and the self-check questions in a numbered list. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "flashcards") return ctx + 'Write 12-20 flashcards for this reading\'s key terms and ideas: a term or short question on the front, a plain-language definition or answer (under 35 words) on the back. Return JSON {"cards":[{"front":"...","back":"..."}]}.';
     if (kind === "practice") return ctx + (opts.part ? "This is part " + opts.part.n + " of " + opts.part.of + " of the practice set: " + (opts.part.n === 1 ? "start with the basics." : "harder, multi-step problems.") + (opts.part.avoid && opts.part.avoid.length ? " Don't repeat these problems: " + opts.part.avoid.map((x) => '"' + String(x).slice(0, 120) + '"').join("; ") + "." : "") + " " : "") + 'Write ' + (opts.count || 8) + ' practice problems of increasing difficulty with full worked solutions (keep each solution under 120 words). Each must have an answer a quiz can check: a number (answerType "numeric", with "answer" and an allowed "tolerance" for rounding), a choice among 4 options (answerType "multiple_choice", with "choices" and the 0-based index "correct"), or a short word or phrase (answerType "short_answer", with every acceptable spelling in "accepted"). Prefer numeric for calculations. Return JSON {"problems":[{"problem":"...","answerType":"numeric","answer":12.5,"tolerance":0.05,"solution":"..."},{"problem":"...","answerType":"multiple_choice","choices":["...","...","...","..."],"correct":2,"solution":"..."}]}.';
     return null;
@@ -425,6 +426,174 @@
     };
     walk(doc.body);
     return doc.body.innerHTML;
+  }
+
+  // ---- Readable pages ---------------------------------------------------------------------
+  // AI-written notes and study guides often come back as a few long paragraphs. This splits a
+  // paragraph at blank lines, before "Step 2:"-style steps and "Example:" labels, and breaks one
+  // longer than about 90 words into paragraphs of 2-3 sentences. Breaks are only made between
+  // sentences outside bold/italic text, so no tag is cut in half. Running it twice changes nothing.
+  const LONG_PARAGRAPH_WORDS = 90;
+  function readableHtml(html) {
+    const src = String(html || "").trim();
+    if (!src) return "";
+    if (typeof DOMParser === "undefined") return src;
+    // Plain text with no tags: blank lines (or single line breaks) become paragraphs.
+    if (!/<(p|h[1-6]|ul|ol|li|dl|div|table|br)\b/i.test(src)) {
+      return src.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean).map((x) => "<p>" + x + "</p>").join("");
+    }
+    const doc = new DOMParser().parseFromString("<body>" + src + "</body>", "text/html");
+    const words = (t) => (String(t).trim().match(/\S+/g) || []).length;
+    const BREAK = /(\n\s*\n)|(?<=[.!?]["\u201d)]?)\s+(?=(?:Step \d+[:.)]|Example\b[^.]{0,30}:|For example,|Note:|Tip:))/;
+    [...doc.body.querySelectorAll("p")].forEach((p) => {
+      if (p.closest("li,dd,td")) return;
+      // Pieces: groups of child nodes, split at sentence ends inside top-level text nodes.
+      const sentences = [[]];
+      [...p.childNodes].forEach((node) => {
+        if (node.nodeType !== 3) { sentences[sentences.length - 1].push(node.cloneNode(true)); return; }
+        const parts = node.nodeValue.split(/(?<=[.!?]["\u201d)]?)(\s+)(?=["\u201c(]?[A-Z0-9])|(\n\s*\n)/);
+        let hardNext = false;
+        parts.forEach((part, i) => {
+          if (part === undefined) return;
+          if (i % 3 === 0) {
+            if (part) {
+              if (hardNext) { sentences.push([]); sentences[sentences.length - 1].hard = true; hardNext = false; }
+              sentences[sentences.length - 1].push(doc.createTextNode(part));
+            }
+          } else if (i % 3 === 2 && part) hardNext = true; // blank line: always a new paragraph
+          else if (i % 3 === 1 && part) { sentences.push([]); }
+        });
+      });
+      const text = (nodes) => nodes.map((n) => n.textContent).join("");
+      if (sentences.length < 2) return;
+      const total = words(p.textContent);
+      const groups = [];
+      let cur = null;
+      sentences.forEach((sNodes) => {
+        const t = text(sNodes);
+        const starts = /^\s*(?:Step \d+[:.)]|Example\b[^.]{0,30}:|For example,|Note:|Tip:)/.test(t);
+        const curWords = cur ? words(text(cur.nodes)) : 0;
+        const tooLong = total > LONG_PARAGRAPH_WORDS && curWords >= 45 && curWords + words(t) > 70;
+        if (!cur || sNodes.hard || starts || tooLong) { cur = { nodes: [] }; groups.push(cur); }
+        cur.nodes.push(...sNodes, doc.createTextNode(" "));
+      });
+      if (groups.length < 2) return;
+      const frag = doc.createDocumentFragment();
+      groups.forEach((g) => {
+        const np = doc.createElement("p");
+        g.nodes.forEach((n) => np.appendChild(n));
+        np.innerHTML = np.innerHTML.trim();
+        if (np.textContent.trim()) frag.appendChild(np);
+      });
+      p.replaceWith(frag);
+    });
+    return doc.body.innerHTML;
+  }
+
+  // ---- Math --------------------------------------------------------------------------------
+  // The AI writes math as LaTeX between \( and \) (display math between \[ and \]). Canvas shows
+  // that as typeset math (MathJax), which screen readers can read as math. The app shows it with
+  // KaTeX (typeset, with MathML for screen readers). Where math can't be typeset (PowerPoint,
+  // CSV, an answer a student types), latexToText gives a readable plain version: x², ½, √(x), θ.
+  const MATH_RE = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g;
+  const hasMath = (t) => /\\\(|\\\[/.test(String(t || ""));
+  let katexPromise = null;
+  function loadKatex() {
+    if (global.katex) return Promise.resolve(global.katex);
+    if (katexPromise) return katexPromise;
+    katexPromise = new Promise((resolve, reject) => {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css";
+      document.head.appendChild(css);
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js";
+      s.onload = () => (global.katex ? resolve(global.katex) : reject(new Error("KaTeX didn't load")));
+      s.onerror = () => { katexPromise = null; reject(new Error("Couldn't load KaTeX")); };
+      document.head.appendChild(s);
+    });
+    return katexPromise;
+  }
+  const unEntity = (t) => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  function texHtml(tex, display) {
+    if (global.katex) {
+      try { return global.katex.renderToString(tex, { displayMode: display, throwOnError: false, output: "htmlAndMathml" }); } catch (e) {}
+    }
+    return esc(latexToText(tex));
+  }
+  // Plain text (a question, a choice) → HTML with its math typeset.
+  function mathHtml(text) {
+    const t = String(text == null ? "" : text);
+    let out = "", at = 0, m;
+    MATH_RE.lastIndex = 0;
+    while ((m = MATH_RE.exec(t))) {
+      out += esc(t.slice(at, m.index)) + texHtml(m[1] != null ? m[1] : m[2], m[2] != null);
+      at = m.index + m[0].length;
+    }
+    return out + esc(t.slice(at));
+  }
+  // HTML (notes, a study guide) → the same HTML with its math typeset.
+  function mathInHtml(html) {
+    const h = String(html || "");
+    if (!hasMath(h)) return h;
+    return h.replace(MATH_RE, (all, a, b) => texHtml(unEntity(a != null ? a : b), b != null));
+  }
+  const SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "n": "ⁿ", "(": "⁽", ")": "⁾" };
+  const SUB = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "+": "₊", "-": "₋" };
+  const SYMBOLS = {
+    times: "×", cdot: "·", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", sim: "~", equiv: "≡",
+    infty: "∞", to: "→", rightarrow: "→", Rightarrow: "⇒", leftarrow: "←", leftrightarrow: "↔", rightleftharpoons: "⇌", degree: "°", circ: "°",
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ", epsilon: "ε", varepsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", nu: "ν", pi: "π", rho: "ρ",
+    sigma: "σ", Sigma: "Σ", tau: "τ", phi: "φ", Phi: "Φ", omega: "ω", Omega: "Ω", eta: "η", kappa: "κ", chi: "χ", psi: "ψ", zeta: "ζ", xi: "ξ", Gamma: "Γ", Theta: "Θ", Lambda: "Λ", Pi: "Π",
+    sum: "Σ", prod: "Π", int: "∫", partial: "∂", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", cup: "∪", cap: "∩", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨",
+    ldots: "…", cdots: "⋯", dots: "…", percent: "%", angle: "∠", perp: "⊥", parallel: "∥", propto: "∝", therefore: "∴", quad: " ", qquad: "  ", ",": " ", ";": " ", "!": "", " ": " "
+  };
+  const FRACS = { "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/8": "⅛" };
+  // A LaTeX fragment → readable plain text ("\\frac{3}{4} x^{2}" → "¾ x²").
+  function latexToText(tex) {
+    let t = String(tex || "");
+    const group = /\{([^{}]*)\}/.source;
+    for (let i = 0; i < 6; i++) {
+      const before = t;
+      t = t.replace(new RegExp("\\\\[dt]?frac\\s*" + group + "\\s*" + group, "g"), (m, a, b) => {
+        const k = a.trim() + "/" + b.trim();
+        if (FRACS[k]) return FRACS[k];
+        const wrap = (x) => (/^(?:\d+(?:\.\d+)?|[A-Za-z]|[\w]+[²³]?)$/.test(x.trim()) && !/^\d+[A-Za-z]/.test(x.trim()) ? x.trim() : "(" + x.trim() + ")");
+        return wrap(a) + "/" + wrap(b);
+      });
+      t = t.replace(new RegExp("\\\\sqrt\\s*\\[([^\\]]*)\\]\\s*" + group, "g"), (m, n, a) => (n.trim() === "3" ? "∛" : n.trim() + "√") + "(" + a.trim() + ")");
+      t = t.replace(new RegExp("\\\\sqrt\\s*" + group, "g"), (m, a) => "√" + (/^\w+$/.test(a.trim()) ? a.trim() : "(" + a.trim() + ")"));
+      t = t.replace(new RegExp("\\\\(?:text|textbf|textit|textrm|mathrm|mathbf|mathit|operatorname|mbox|mathsf)\\s*" + group, "g"), "$1");
+      t = t.replace(new RegExp("\\\\(?:overline|bar)\\s*" + group, "g"), "$1\u0304");
+      t = t.replace(new RegExp("\\\\vec\\s*" + group, "g"), "$1\u20d7");
+      if (t === before) break;
+    }
+    t = t.replace(/\^\s*\{?\s*\\circ\s*\}?/g, "°");
+    t = t.replace(/\\(left|right|big|Big|bigg|Bigg|displaystyle)\b\s*/g, "");
+    t = t.replace(/\\([A-Za-z]+|[,;! %])/g, (m, name) => (SYMBOLS[name] != null ? SYMBOLS[name] : name === "%" ? "%" : SYMBOLS[name.toLowerCase()] != null && name.length > 1 ? SYMBOLS[name.toLowerCase()] : name));
+    t = t.replace(/\\([{}$&#_%])/g, "$1");
+    const script = (map, x) => ([...x].every((c) => map[c]) ? [...x].map((c) => map[c]).join("") : null);
+    t = t.replace(/\^\s*\{([^{}]*)\}|\^\s*([A-Za-z0-9+-])/g, (m, a, b) => { const x = a != null ? a.trim() : b; const sup = script(SUP, x); return sup != null ? sup : "^" + (x.length > 1 ? "(" + x + ")" : x); });
+    t = t.replace(/_\s*\{([^{}]*)\}|_\s*([A-Za-z0-9])/g, (m, a, b) => { const x = a != null ? a.trim() : b; const sub = script(SUB, x); return sub != null ? sub : "_" + x; });
+    t = t.replace(/[{}]/g, "");
+    return t.replace(/\s{2,}/g, " ").trim();
+  }
+  // Text with \( … \) math → the same text with the math made plain ("Find \(x^2\)" → "Find x²").
+  function plainMath(text) {
+    const t = String(text == null ? "" : text);
+    return hasMath(t) ? t.replace(MATH_RE, (all, a, b) => latexToText(a != null ? a : b)) : t;
+  }
+  // Spellings of a typed answer: x², x^2 and x2 are the same answer to a student.
+  function answerVariants(ans) {
+    const plain = plainMath(ans).trim();
+    const out = new Set([String(ans).trim(), plain]);
+    const caret = plain.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+/g, (m) => "^" + [...m].map((c) => Object.keys(SUP).find((k) => SUP[k] === c)).join(""))
+      .replace(/[₀₁₂₃₄₅₆₇₈₉]+/g, (m) => [...m].map((c) => Object.keys(SUB).find((k) => SUB[k] === c)).join(""))
+      .replace(/√\(?([^()\s]+)\)?/g, "sqrt($1)").replace(/π/g, "pi").replace(/[½⅓⅔¼¾⅕⅛]/g, (c) => Object.keys(FRACS).find((k) => FRACS[k] === c));
+    out.add(caret);
+    out.add(caret.replace(/\^\(?([0-9+-]+|n)\)?/g, (m, x) => [...x].map((c) => SUP[c]).join("")));
+    out.add(caret.replace(/\^/g, ""));
+    return [...out].filter(Boolean);
   }
 
   // ---- Downloads -------------------------------------------------------------------------
@@ -463,13 +632,14 @@
 
   function pageHtml(title, body) {
     return "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + esc(title) +
-      "</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}dt{margin-top:.5rem}</style></head><body>" +
-      body + "</body></html>";
+      "</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:1.5rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}dt{margin-top:.5rem}p{margin:.7em 0}h2{margin-top:1.6em}</style>" +
+      (hasMath(body) ? "<link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css'><script defer src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js'></script><script defer src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js' onload=\"renderMathInElement(document.body,{delimiters:[{left:'\\\\(',right:'\\\\)',display:false},{left:'\\\\[',right:'\\\\]',display:true}]})\"></script>" : "") +
+      "</head><body>" + body + "</body></html>";
   }
 
   function flashcardsCsv(cards) {
     const q = (t) => '"' + String(t).replace(/"/g, '""') + '"';
-    return cards.map(([t, d]) => q(t) + "," + q(d)).join("\n");
+    return cards.map(([t, d]) => q(plainMath(t)) + "," + q(plainMath(d))).join("\n");
   }
 
   function flashcardsHtml(item) {
@@ -479,7 +649,7 @@
 
   // Student-facing HTML for a material (for the module page / LMS export).
   function materialBodyHtml(item) {
-    if (item.html) return item.html;
+    if (item.html) return readableHtml(item.html);
     if (item.cards) return flashcardsHtml(item);
     if (item.problems) return "<h1>" + esc(item.title) + "</h1>" + practiceHtml(item.problems, false);
     if (item.slides && global.SlideDesign) return "<h1>" + esc(item.title) + "</h1>" + item.slides.map((sl) => { const x = global.SlideDesign.slideText(sl); return "<h2>" + esc(x.title) + "</h2><ul>" + x.lines.map((b) => "<li>" + esc(b) + "</li>").join("") + "</ul>"; }).join("");
@@ -492,6 +662,7 @@
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
+    readableHtml, loadKatex, hasMath, mathHtml, mathInHtml, latexToText, plainMath, answerVariants,
     slidesToPptxBlob, pageHtml, flashcardsCsv, flashcardsHtml, materialBodyHtml
   };
 })(window);

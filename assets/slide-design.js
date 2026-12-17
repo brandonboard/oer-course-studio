@@ -122,7 +122,9 @@
   ];
   const LAYOUTS = ["title", "section", "bullets", "two_column", "process", "key_term", "quote", "big_number", "comparison", "question", "summary"];
 
-  const str = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+  // Slide text is plain: PowerPoint can't typeset LaTeX, so math becomes readable text (x², ¾, √(x)).
+  const plain = (v) => (global.CourseExtras && global.CourseExtras.plainMath ? global.CourseExtras.plainMath(v) : v);
+  const str = (v, n) => String(plain(v == null ? "" : v)).replace(/\s+/g, " ").trim().slice(0, n);
   const arr = (v, n, len) => (Array.isArray(v) ? v : []).map((x) => str(x, len)).filter(Boolean).slice(0, n);
 
   // Makes any slide object (AI or older {title, bullets}) safe to render.

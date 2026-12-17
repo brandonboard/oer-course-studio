@@ -127,7 +127,11 @@
   }
 
   async function importPressbooks(info, onProgress) {
-    const order = info.toc.parts.flatMap((p) => p.chapters || []).filter((c) => c.has_post_content !== false);
+    // Each chapter with its part's title, so repeated chapter titles ("Introduction" in every part) can be told apart.
+    const order = info.toc.parts.flatMap((p) => (p.chapters || []).map((c) => ({ ...c, partTitle: P().htmlToText(p.title || "").trim() }))).filter((c) => c.has_post_content !== false);
+    const titleOf = (t, c) => P().htmlToText((c && c.title && c.title.rendered) || t.title || "").trim();
+    const titleCount = new Map();
+    order.forEach((t) => { const k = titleOf(t, null).toLowerCase(); titleCount.set(k, (titleCount.get(k) || 0) + 1); });
     const byId = new Map();
     for (let page = 1; page <= 20; page++) {
       if (onProgress) onProgress("Reading chapters " + ((page - 1) * 100 + 1) + "+ from Pressbooks…", Math.min(90, page * 15));
@@ -163,7 +167,11 @@
       const lower = text.toLowerCase();
       chapters.push({
         id: "pb" + c.id,
-        title: P().htmlToText(c.title?.rendered || t.title || "Chapter " + (i + 1)).trim(),
+        title: (() => {
+          const own = titleOf(t, c) || "Chapter " + (i + 1);
+          // "Introduction" → "Water and Electrolytes: Introduction" when the book has several.
+          return (titleCount.get(titleOf(t, null).toLowerCase()) || 0) > 1 && t.partTitle ? t.partTitle + ": " + own : own;
+        })(),
         link: c.link || t.link || "",
         // Pressbooks chapters can carry their own license (pb_section_license).
         license: (window.OerRemixCore && OerRemixCore.licenseFromPressbooksSlug(c.meta && c.meta.pb_section_license)) || "",
