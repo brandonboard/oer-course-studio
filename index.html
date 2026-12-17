@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-12"></script>
-  <script src="assets/ai-providers.js?v=2027-01-12"></script>
-  <script src="assets/studio-store.js?v=2027-01-12"></script>
-  <script src="assets/studio-shell.js?v=2027-01-12"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-12"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-12"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-12"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-12"></script>
-  <script src="assets/openstax-content.js?v=2027-01-12"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-12"></script>
-  <script src="assets/slide-design.js?v=2027-01-12"></script>
-  <script src="assets/course-extras.js?v=2027-01-12"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-12"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-13"></script>
+  <script src="assets/ai-providers.js?v=2027-01-13"></script>
+  <script src="assets/studio-store.js?v=2027-01-13"></script>
+  <script src="assets/studio-shell.js?v=2027-01-13"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-13"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-13"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-13"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-13"></script>
+  <script src="assets/openstax-content.js?v=2027-01-13"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-13"></script>
+  <script src="assets/slide-design.js?v=2027-01-13"></script>
+  <script src="assets/course-extras.js?v=2027-01-13"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-13"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -2807,6 +2807,7 @@
       const handleGenerateModuleAssessment = async (mod, planArg = null, opts = {}) => {
         if (!mod) return null;
         const batch = opts.batch || null;
+        if (!batch && busyElsewhere()) return null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
         // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
@@ -3183,7 +3184,7 @@
           if (batch) return { built, aiMissed, materialKinds, sections };
           const CEx = window.CourseExtras;
           const matText = materialKinds.length
-            ? " Building " + materialKinds.map((k) => CEx.typeInfo(k).label.toLowerCase()).join(", ") + " next, in the background: each appears in the module's Course materials when it's ready."
+            ? " Building " + materialKinds.map((k) => CEx.typeInfo(k).label.toLowerCase()).join(", ") + " next."
             : "";
           if (aiMissed.length) {
             studio.setStatusBanner(
@@ -3198,8 +3199,36 @@
               + matText
             );
           }
-          await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
-          if (materialKinds.length) runMaterialJob(mod, materialKinds, sections);
+          const assessLine = aiMissed.length ? "Assessments partly built: see the module's note." : "Module " + mod.moduleNumber + "'s assessments are built.";
+          if (!materialKinds.length) {
+            await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
+            return { built, aiMissed, materialKinds };
+          }
+          // The same window carries on with the course materials, then stays open with one summary.
+          setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
+            tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)),
+            step: "Assessments done; now building course materials. The module's Course materials panel shows the same progress." } : p));
+          const mr = await runMaterialJob(mod, materialKinds, sections, { quiet: true });
+          const matIssues = mr ? [...mr.partly.map((x) => x.label + " " + x.why), ...mr.notBuilt.map((x) => x.label + " not built")] : [];
+          const message = assessLine + (mr ? " Course materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
+          const retryParts2 = aiMissed.map((m) => m.part).filter(Boolean);
+          const matRedo = mr ? mr.redo : [];
+          const retryCount = aiMissed.length || matRedo.length ? 1 : 0;
+          const choice = await new Promise((resolve) => {
+            batchEndRef.current = resolve;
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount, retryLabel: "Try again for what's missing" } } : p));
+            notifyIfHidden(message);
+          });
+          batchEndRef.current = null;
+          if (choice === "retry" && retryCount) {
+            // Starts after this build's cleanup (below) has closed its window.
+            setTimeout(() => {
+              aiCancelRef.current = { controller: null, cancelled: false };
+              runModuleBatch(aiMissed.length ? [{ mod, plan, retryParts: retryParts2 }] : [], "Trying again for Module " + mod.moduleNumber, matRedo.length ? [{ mod, kinds: matRedo }] : []);
+            }, 50);
+          } else if (matRedo.length) {
+            studio.setStatusBanner("Module " + mod.moduleNumber + " materials: " + matIssues.join("; ") + ".", { label: "Try again", run: () => runModuleBatch([], "Trying again for Module " + mod.moduleNumber + "'s materials", [{ mod, kinds: matRedo }]) });
+          }
           return { built, aiMissed, materialKinds };
         } catch (err) {
           if (batch) throw err;
@@ -3210,6 +3239,7 @@
           if (!batch) {
             setGeneratingModNum(null);
             setAiProgress(null);
+            aiProgressRef.current = null;
             setPlanOpenModNum(null);
           }
         }
@@ -4235,10 +4265,12 @@
       };
       // kinds: materials to (re)build. If the module's job is already running, they join its queue.
       const materialQueue = useRef({}); // modNum -> kinds still to build
-      const runMaterialJob = async (mod, kinds, sectionsIn = null) => {
+      // opts.quiet: the build window reports the result, so no banner here. Resolves to
+      // { n, mod, made, partly, notBuilt, redo } once this module's materials are done (null if queued onto a running job).
+      const runMaterialJob = async (mod, kinds, sectionsIn = null, opts = {}) => {
         const CE = window.CourseExtras;
         const n = mod.moduleNumber;
-        if (!kinds.length) return;
+        if (!kinds.length) return null;
         const pendingItem = (k) => ({ kind: k, label: CE.typeInfo(k).label, status: "pending" });
         if (materialJobCtl.current[n]) {
           const q = materialQueue.current[n] || (materialQueue.current[n] = []);
@@ -4249,7 +4281,7 @@
             const keep = j.items.filter((it) => !add.includes(it.kind) || it.status === "running");
             return { ...p, [n]: { items: [...keep, ...add.filter((k) => !keep.some((it) => it.kind === k)).map(pendingItem)] } };
           });
-          return;
+          return null;
         }
         const ctl = new AbortController();
         materialJobCtl.current[n] = ctl;
@@ -4294,7 +4326,9 @@
         } finally {
           if (materialJobCtl.current[n] === ctl) { delete materialJobCtl.current[n]; delete materialQueue.current[n]; }
         }
-        if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) return;
+        if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) return null;
+        const result = { n, mod, made, partly, notBuilt, redo };
+        if (opts.quiet) return result;
         // Say plainly what didn't go to plan; problems stay listed (with Try again) until retried or dismissed.
         const bits = [];
         if (made.length) bits.push(made.join(", ") + " ready");
@@ -4304,6 +4338,7 @@
         if (redo.length) studio.setStatusBanner(msg + " The details are in the module's Course materials.", { label: "Try again", run: () => runMaterialJob(mod, redo) });
         else studio.setStatusBanner(msg);
         notifyIfHidden(msg);
+        return result;
       };
       // Another course opened: its modules aren't the ones these jobs were writing to.
       const activeProjectIdRef = useRef(activeProjectId);
@@ -4383,6 +4418,18 @@
           throw e;
         });
       };
+      // "Keep working": the progress window shrinks to a chip in the corner until clicked.
+      const [progressMinimized, setProgressMinimized] = useState(false);
+      const aiProgressRef = useRef(null);
+      aiProgressRef.current = aiProgress;
+      // One job at a time in the progress window: a second one waits for the first to be closed.
+      const busyElsewhere = () => {
+        if (!aiProgressRef.current) return false;
+        setProgressMinimized(false);
+        studio.setStatusBanner("Another job is still in the progress window. Close it (or wait for it to finish), then try again.");
+        return true;
+      };
+      useEffect(() => { if (!aiProgress) setProgressMinimized(false); }, [Boolean(aiProgress)]);
       const PART_CAP_MS = window.__partCapMsForTests || 240000; // one part of a module's assessments: 4 minutes, then it comes from the book
       const cancelAi = () => {
         if (aiChoiceRef.current) answerAiChoice("cancel");
@@ -4408,6 +4455,11 @@
       const progressPercent = (p, now) => {
         if (!p) return 0;
         if (p.done) return 100;
+        if (p.phase === "materials") {
+          const its = (p.materialMods || []).flatMap((n) => ((materialJobs[n] || {}).items || []));
+          const fin = its.filter((it) => ["done", "failed", "cancelled"].includes(it.status)).length;
+          return Math.min(97, 60 + (its.length ? (fin / its.length) * 40 : 0));
+        }
         const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect));
         if (p.tasks) {
           const total = p.tasks.length || 1;
@@ -4480,6 +4532,7 @@
         await new Promise((r) => setTimeout(r, 900));
         notifyIfHidden(message);
         setAiProgress(null);
+        aiProgressRef.current = null;
       };
 
       const aiWait = (title, step, from, to, expectSec) =>
@@ -4887,7 +4940,8 @@
       // weren't fully built, until it's closed. Items: { mod, plan, retryParts? }.
       const batchEndRef = useRef(null);
       const answerBatchEnd = (v) => { const r = batchEndRef.current; batchEndRef.current = null; if (r) r(v); };
-      const runModuleBatch = async (items, title) => {
+      const runModuleBatch = async (items, title, extraMaterials = []) => {
+        if (busyElsewhere()) return [];
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
         const render = () => setAiProgress((p) => ({ title, tasks: tasks.map((t) => ({ ...t })), cancelling: p && p.cancelling,
           step: studio.apiKey ? "Two modules are built at a time; each usually takes a minute or two. This window stays open at the end with what happened to each module." : "Building from the book's section data.",
@@ -4921,34 +4975,62 @@
           const needAgain = results.filter((r) => !r.cancelled && (!r.ok || r.missedParts.length));
           const cancelled = results.filter((r) => r.cancelled).length;
           const fully = results.filter((r) => r.ok && !r.missedParts.length).length;
-          // Materials follow, in the background, once every module's assessments are in.
-          const withMaterials = cancelled ? [] : results.filter((x) => x.ok && x.r && x.r.materialKinds && x.r.materialKinds.length);
-          const matTail = withMaterials.length ? " Course materials are building in the background; each module shows its progress." : "";
-          const message = cancelled ? "Cancelled. " + fully + " of " + items.length + " modules were built; the rest are unchanged."
-            : needAgain.length ? fully + " of " + items.length + " modules fully built. " + needAgain.length + " need" + (needAgain.length === 1 ? "s" : "") + " another try; see the list." + matTail
-            : (items.length === 1 ? "Module " + items[0].mod.moduleNumber + "'s assessments are built." : "All " + items.length + " modules' assessments are built.") + matTail;
-          withMaterials.forEach((x) => runMaterialJob(x.mod, x.r.materialKinds, x.r.sections));
+          // Course materials follow in the same window, once every module's assessments are in.
+          const mats = cancelled ? [] : [
+            ...results.filter((x) => x.ok && x.r && x.r.materialKinds && x.r.materialKinds.length).map((x) => ({ mod: x.mod, kinds: x.r.materialKinds, sections: x.r.sections })),
+            ...extraMaterials
+          ];
+          let matResults = [];
+          if (mats.length) {
+            setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: mats.map((x) => x.mod.moduleNumber),
+              step: (items.length ? "Assessments done; now building course materials. " : "Building course materials. ") + "Each module's Course materials panel shows the same progress." } : p));
+            matResults = (await Promise.all(mats.map((x) => runMaterialJob(x.mod, x.kinds, x.sections, { quiet: true })))).filter(Boolean);
+          }
+          const matRedo = matResults.filter((r) => r.redo.length);
+          const matIssues = matResults.flatMap((r) => [
+            ...r.partly.map((x) => "Module " + r.n + " " + x.label + " " + x.why),
+            ...r.notBuilt.map((x) => "Module " + r.n + " " + x.label + " not built")
+          ]);
+          const matMade = matResults.reduce((t, r) => t + r.made.length, 0);
+          const assessPart = !items.length ? ""
+            : cancelled ? "Cancelled. " + fully + " of " + items.length + " modules were built; the rest are unchanged."
+            : needAgain.length ? fully + " of " + items.length + " modules' assessments fully built; " + needAgain.length + " need" + (needAgain.length === 1 ? "s" : "") + " another try (see the list)."
+            : items.length === 1 ? "Module " + items[0].mod.moduleNumber + "'s assessments are built." : "All " + items.length + " modules' assessments are built.";
+          const matPart = !matResults.length ? "" : " Course materials: " + matMade + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + ".";
+          const message = (assessPart + matPart).trim();
           const retryItems = needAgain.map((x) => ({ mod: x.mod, plan: x.plan, retryParts: x.ok ? x.missedParts : null }));
+          const retryMats = matRedo.map((r) => ({ mod: r.mod, kinds: r.redo }));
           const nums = needAgain.map((x) => x.mod.moduleNumber).join(", ");
+          const retryCount = new Set([...retryItems.map((x) => x.mod.moduleNumber), ...retryMats.map((x) => x.mod.moduleNumber)]).size;
           const choice = await new Promise((resolve) => {
             batchEndRef.current = resolve;
-            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount: retryItems.length },
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount },
               tasks: (p.tasks || []).map((t) => (["done", "failed", "cancelled"].includes(t.status) ? t : { ...t, status: "cancelled" })) } : p));
             notifyIfHidden(message);
           });
-          if (choice === "retry" && retryItems.length) again = retryItems;
-          else if (retryItems.length) {
-            studio.setStatusBanner("Module" + (retryItems.length === 1 ? " " : "s ") + nums + (retryItems.length === 1 ? " wasn't" : " weren't") + " fully built.",
-              { label: "Try again", run: () => runModuleBatch(retryItems, "Trying again for Module" + (retryItems.length === 1 ? " " : "s ") + nums) });
+          if (choice === "retry" && retryCount) again = { items: retryItems, mats: retryMats };
+          else {
+            if (retryItems.length) {
+              studio.setStatusBanner("Module" + (retryItems.length === 1 ? " " : "s ") + nums + (retryItems.length === 1 ? " wasn't" : " weren't") + " fully built.",
+                { label: "Try again", run: () => runModuleBatch(retryItems, "Trying again for Module" + (retryItems.length === 1 ? " " : "s ") + nums) });
+            }
+            retryMats.forEach((x) => {
+              const r = matRedo.find((y) => y.n === x.mod.moduleNumber);
+              studio.setStatusBanner("Module " + x.mod.moduleNumber + " materials: " + [...r.partly.map((y) => y.label + " " + y.why), ...r.notBuilt.map((y) => y.label + " not built")].join("; ") + ".",
+                { label: "Try again", run: () => runModuleBatch([], "Trying again for Module " + x.mod.moduleNumber + "'s materials", [x]) });
+            });
+            if (!retryItems.length && !retryMats.length && message) studio.setStatusBanner(message);
           }
         } finally {
           batchEndRef.current = null;
           setAiProgress(null);
+          aiProgressRef.current = null;
         }
         if (again) {
           // A fresh start for the cancel button, then the retry run.
           aiCancelRef.current = { controller: null, cancelled: false };
-          const more = await runModuleBatch(again, "Trying again for Module" + (again.length === 1 ? " " : "s ") + again.map((x) => x.mod.moduleNumber).join(", "));
+          const all = [...new Set([...again.items, ...again.mats].map((x) => x.mod.moduleNumber))].sort((x, y) => x - y);
+          const more = await runModuleBatch(again.items, "Trying again for Module" + (all.length === 1 ? " " : "s ") + all.join(", "), again.mats);
           const byNum = new Map(more.map((x) => [x.mod.moduleNumber, x]));
           return results.map((x) => byNum.get(x.mod.moduleNumber) || x);
         }
@@ -5163,6 +5245,7 @@
       // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
       const handleAiCoverageReview = async (onlySourceIds = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
+        if (busyElsewhere()) return;
         const outs = studio.graph.nodes;
         const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
         if (!sources.length) return;
@@ -6695,6 +6778,16 @@
               const usesAi = Boolean(studio.apiKey) && (Boolean(w) || (tasks || []).some((t) => (t.expect || 0) > 5));
               const elapsed = w ? Math.max(0, (now - w.since) / 1000) : 0;
               const slow = w && elapsed > w.expect * 2.5;
+              if (progressMinimized) {
+                return (
+                  <button type="button" data-progress-chip onClick={() => setProgressMinimized(false)}
+                    className={"fixed bottom-4 right-4 z-[60] flex items-center gap-2 px-3.5 py-2 rounded-full shadow-xl border text-xs font-semibold " + (aiProgress.done ? "bg-emerald-600 border-emerald-700 text-white animate-pulse" : "bg-white border-indigo-200 text-indigo-900")}
+                    title="Show the progress window" data-progress-tick={progressTick}>
+                    {aiProgress.done ? <span aria-hidden="true">✓</span> : <span className="w-3 h-3 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />}
+                    {aiProgress.done ? "Done: see what happened" : (aiProgress.phase === "materials" ? "Building materials" : aiProgress.title) + " · " + Math.round(percent) + "%"}
+                  </button>
+                );
+              }
               return (
                 <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4" data-progress-tick={progressTick}>
                   <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4">
@@ -6763,6 +6856,32 @@
                         ))}
                       </ul>
                     )}
+                    {aiProgress.phase === "materials" && (aiProgress.materialMods || []).length > 0 && (
+                      <div className="border-t border-slate-100 pt-2 space-y-1.5 text-xs" data-progress-materials aria-live="polite">
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Course materials</div>
+                        {(aiProgress.materialMods || []).map((n) => {
+                          const items = (materialJobs[n] || {}).items || [];
+                          return (
+                            <div key={n} data-progress-material-module={n}>
+                              {(aiProgress.materialMods || []).length > 1 && <div className="font-semibold text-slate-700">Module {n}</div>}
+                              <ul className="space-y-0.5">
+                                {items.map((it) => (
+                                  <li key={it.kind} className="flex items-start gap-2" data-progress-material={it.kind} data-status={it.status}>
+                                    <span className="w-4 shrink-0 text-center" aria-hidden="true">{it.status === "done" ? (it.aiFailed ? "◐" : "✓") : it.status === "failed" ? "!" : it.status === "running" ? "…" : it.status === "cancelled" ? "–" : "○"}</span>
+                                    <span className={it.status === "pending" ? "text-slate-400" : it.status === "failed" ? "text-rose-700" : "text-slate-800"}>
+                                      {it.label}
+                                      {it.status === "running" && it.step ? <span className="text-slate-500"> · {it.step}</span> : null}
+                                      {it.status === "done" && it.aiFailed ? <span className="block text-[11px] text-amber-800">{it.partial ? "Partly built: " : "Built from the book instead: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
+                                      {it.status === "failed" && it.note ? <span className="block text-[11px]">{it.note}</span> : null}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     {aiProgress.choice && (
                       <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-2" role="alert" data-ai-choice>
                         <p className="text-xs font-semibold">{aiProgress.choice.title}</p>
@@ -6777,7 +6896,7 @@
                       <div className="flex items-center justify-end gap-2 flex-wrap pt-1 border-t border-slate-100" data-batch-end>
                         {aiProgress.batchEnd.retryCount > 0 && (
                           <button type="button" data-batch-retry onClick={() => answerBatchEnd("retry")} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">
-                            Try again for {aiProgress.batchEnd.retryCount === 1 ? "this module" : "these " + aiProgress.batchEnd.retryCount + " modules"}
+                            {aiProgress.batchEnd.retryLabel || "Try again for " + (aiProgress.batchEnd.retryCount === 1 ? "this module" : "these " + aiProgress.batchEnd.retryCount + " modules")}
                           </button>
                         )}
                         <button type="button" data-batch-close onClick={() => answerBatchEnd("close")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Close</button>
@@ -6799,6 +6918,9 @@
                           )}
                           {notifyWhenDone && <span className="text-emerald-700 font-semibold">You&rsquo;ll get a notification.</span>}
                         </span>
+                        {(tasks || aiProgress.phase) && (
+                          <button type="button" data-keep-working onClick={() => setProgressMinimized(true)} className="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50" title="Hide this window and keep working; a small progress chip stays in the corner">Keep working</button>
+                        )}
                         {usesAi && (
                           <button type="button" data-cancel-ai disabled={aiProgress.cancelling} onClick={cancelAi} className="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
                             {aiProgress.cancelling ? "Cancelling…" : "Cancel"}
