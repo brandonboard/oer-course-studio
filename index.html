@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-17"></script>
-  <script src="assets/ai-providers.js?v=2027-01-17"></script>
-  <script src="assets/studio-store.js?v=2027-01-17"></script>
-  <script src="assets/studio-shell.js?v=2027-01-17"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-17"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-17"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-17"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-17"></script>
-  <script src="assets/openstax-content.js?v=2027-01-17"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-17"></script>
-  <script src="assets/slide-design.js?v=2027-01-17"></script>
-  <script src="assets/course-extras.js?v=2027-01-17"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-17"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-18"></script>
+  <script src="assets/ai-providers.js?v=2027-01-18"></script>
+  <script src="assets/studio-store.js?v=2027-01-18"></script>
+  <script src="assets/studio-shell.js?v=2027-01-18"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-18"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-18"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-18"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-18"></script>
+  <script src="assets/openstax-content.js?v=2027-01-18"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-18"></script>
+  <script src="assets/slide-design.js?v=2027-01-18"></script>
+  <script src="assets/course-extras.js?v=2027-01-18"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-18"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -898,6 +898,8 @@
     ];
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
+      // Question bank: extra questions per module outcome (0 = none), for Canvas question banks and random draws.
+      bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
       include: { quiz: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
       // Course materials to generate together with the assessments.
@@ -2058,6 +2060,50 @@
       );
     }
 
+    // A module's question bank: extra questions grouped by outcome, for Canvas question banks.
+    function QuestionBankPanel({ bank, hasAi, onChange, onAddToQuiz, onDownload, onBuild }) {
+      const groups = [];
+      bank.forEach((q) => {
+        const key = q.outcomeId || "";
+        let g = groups.find((x) => x.key === key);
+        if (!g) { g = { key, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); }
+        g.items.push(q);
+      });
+      const answer = (q) => q.type === "matching" ? (q.pairs || []).map((p) => p.left + " ↔ " + p.right).join("; ")
+        : q.type === "short_answer" ? (q.rationale || "graded by hand") : (q.options || [])[q.correctIndex || 0];
+      return (
+        <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
+          <summary className="cursor-pointer font-bold text-slate-800">
+            Question bank: {bank.length ? bank.length + " question" + (bank.length === 1 ? "" : "s") + " in " + groups.length + " group" + (groups.length === 1 ? "" : "s") : "none yet"}
+            <span className="ml-2 font-normal text-[11px] text-slate-500">extra questions by outcome, for Canvas question banks and random draws; not shown to students</span>
+          </summary>
+          <div className="mt-2 space-y-3 text-[12px]">
+            {!bank.length && (
+              <p className="text-slate-600">No bank yet. Choose a size under <button type="button" className="underline font-semibold text-indigo-700" onClick={onBuild}>Change what&rsquo;s included</button> (Question bank) and build{hasAi ? "; the AI writes the questions outcome by outcome" : "; without AI, they come from the book's glossary and objectives"}.</p>
+            )}
+            {groups.map((g) => (
+              <div key={g.key} data-bank-group={g.key || "module"}>
+                <div className="text-[11px] font-bold text-slate-700 mb-1">{g.label} · {g.items.length}</div>
+                <ol className="space-y-1 list-decimal pl-5">
+                  {g.items.map((q, i) => (
+                    <li key={i} className="pl-1" data-bank-q>
+                      <span>{q.question}</span>
+                      <span className="block text-[11px] text-emerald-800">{answer(q)}</span>
+                      <span className="flex gap-3 text-[11px]">
+                        <button type="button" data-bank-add onClick={() => onAddToQuiz(q)} className="font-semibold text-indigo-700 hover:underline">Move to the quiz</button>
+                        <button type="button" data-bank-remove onClick={() => onChange(bank.filter((x) => x !== q))} className="font-semibold text-rose-700 hover:underline">Remove</button>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+            {bank.length > 0 && <button type="button" data-bank-download onClick={onDownload} className="font-semibold underline text-slate-600">Download this bank (.xml) for another LMS</button>}
+          </div>
+        </details>
+      );
+    }
+
     // Per-question extras: the pairs of a matching question, and an optional image (any type) with alt text
     // and a credit line, for art, anatomy, maps or diagrams. Images are linked by address, not stored here.
     function QuestionExtras({ q, onChange }) {
@@ -3002,7 +3048,8 @@
           { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" },
           plan.include?.scenario ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
           plan.include?.discussion ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
-          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null
+          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
+          Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
@@ -3102,6 +3149,19 @@
               : [];
             return { items, checkIn, missing: shortfall.multiple_choice + shortfall.true_false + shortfall.short_answer };
           };
+          // Without AI, the bank comes from the book's glossary and objectives (not tagged by outcome).
+          const bookBank = () => {
+            const per = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            if (!per) return (existing && existing.bank) || [];
+            if (!window.OerCoverage) return [];
+            const nOut = Math.max(1, mappedNodes.length);
+            const c = questionCountsForPlan({ ...plan, quizCount: per * nOut + nQuiz, include: { ...plan.include, quiz: true } });
+            const quizTexts = new Set(bookQuestions().items.map((q) => String(q.question || "").trim().toLowerCase()));
+            return OerCoverage.buildQuestions(sections, c, outcomeText).items
+              .filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase()))
+              .slice(0, per * nOut)
+              .map((q) => ({ ...q, fromBook: true, outcomeId: "", outcomeLabel: "From the book" }));
+          };
           const bookNote = (items, missing, aiFailed) =>
             wanted
               ? "Built " + items.length + " of " + wanted + " questions from the book's glossary and section learning objectives." +
@@ -3160,6 +3220,12 @@
             const doQuiz = wanted > 0 && (!retryParts || retryParts.includes("quiz"));
             const doCheck = !retryParts || retryParts.includes("checkin");
             const doW = !retryParts || retryParts.includes("written");
+            // Question bank: one request per outcome, each tagged with its outcome.
+            const perOutcome = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            const doBank = perOutcome > 0 && (!retryParts || retryParts.includes("bank"));
+            const allBankOutcomes = mappedNodes.length ? mappedNodes : [{ id: "", label: OerRemixCore.stripModulePrefix(mod.title), description: outcomeText[0] || OerRemixCore.stripModulePrefix(mod.title) }];
+            // Try again asks only for the outcomes that have no bank questions yet.
+            const bankOutcomes = retryParts ? allBankOutcomes.filter((o) => !(prev.bank || []).some((q) => q.outcomeId === o.id && !q.fromBook)) : allBankOutcomes;
             // Try again keeps the questions the AI already wrote and asks only for the rest.
             const keptQuiz = retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
             const needCounts = { ...counts };
@@ -3229,6 +3295,15 @@
                  openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
+            const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
+            const bankPrompt = (o) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
+              "Focus only on this outcome: " + (o.description || o.label) + "\n" +
+              "Vary the difficulty: a few recall questions, most applying the idea.\n" +
+              "Don't repeat or closely paraphrase these quiz questions: " + (prev.quiz || []).slice(0, 20).map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
+              "Write exactly " + total(bankCounts) + " question" + (total(bankCounts) === 1 ? "" : "s") + ": " + typeLine(bankCounts) + ".\n" + quizShape;
+            const bankAsk = (o) => aiCall(bankPrompt(o), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })
+              .then((r) => (Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : []));
+            const bankPromise = doBank ? Promise.allSettled(bankOutcomes.map(bankAsk)) : Promise.resolve(null);
             const [quizRes, checkRes, wRes] = await Promise.allSettled([
               doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
               doCheck ? aiCall(checkPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null),
@@ -3238,6 +3313,25 @@
             if (cancelled) throw cancelled.reason;
             let bookCache = null;
             const fromBook = () => bookCache || (bookCache = bookQuestions());
+            // The bank: AI questions per outcome. A full build starts it afresh; Try again keeps the outcomes
+            // that came back last time and replaces only the ones that come back now.
+            let bank = prev.bank || [];
+            if (doBank) {
+              const bankRes = await bankPromise;
+              const stopB = bankRes.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+              if (stopB) throw stopB.reason;
+              if (!retryParts) bank = [];
+              const failedOutcomes = [];
+              bankRes.forEach((r, i) => {
+                const o = bankOutcomes[i];
+                const got = r.status === "fulfilled" ? r.value.map(normQ) : [];
+                if (!got.length) { failedOutcomes.push({ o, err: r.status === "rejected" ? r.reason : "no usable reply" }); return; }
+                const rest = bank.filter((q) => q.outcomeId !== o.id);
+                const have = new Set(rest.map(qKey));
+                bank = [...rest, ...got.filter((q) => !have.has(qKey(q))).map((q) => ({ ...q, outcomeId: o.id, outcomeLabel: o.label }))];
+              });
+              if (failedOutcomes.length) aiMissed.push({ part: "bank", what: "the question bank for " + failedOutcomes.length + " of " + allBankOutcomes.length + " outcome" + (allBankOutcomes.length === 1 ? "" : "s"), why: friendlyWhy(failedOutcomes[0].err), rows: ["assess:bank"] });
+            }
 
             // Quiz: the kept questions, then the new ones; anything still missing comes from the book, marked.
             let quiz = retryParts ? prev.quiz || [] : [];
@@ -3290,7 +3384,8 @@
               skills: plan.include.skills ? normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
-              freshQuestionKeys: [...freshKeys]
+              freshQuestionKeys: [...freshKeys],
+              bank
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
             const parts = [];
@@ -3306,12 +3401,13 @@
                   (m.fromBookCount ? ", so " + m.fromBookCount + (m.fromBookCount === 1 ? " comes" : " come") + " from the book" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
               } else if (m.part === "checkin") parts.push("The check-in comes from the book because the AI didn't answer (" + m.why + ").");
+              else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ").");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
             });
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
-            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : "left a template to fill in."); } }));
+            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : "left a template to fill in."); } }));
           }
 
           if (!built) {
@@ -3327,6 +3423,7 @@
               discussion: templates.discussion,
               assignment: templates.assignment,
               skills: templates.skills,
+              bank: bookBank(),
               // Open pedagogy now runs as a multi-week project (see Projects); keep legacy data off by default.
               renewableAssignment: { ...base.renewableAssignment, enabled: false }
             };
@@ -3449,7 +3546,7 @@
       // from the book (or only partly) after an AI failure, and planned materials that weren't built.
       const unfinishedAiWork = () => {
         if (!studio.apiKey) return [];
-        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts" };
+        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", written: "case and prompts", bank: "question bank" };
         return modules.map((m) => {
           // Materials count whether or not the module's assessments are built; missing parts need assessments.
           const a = (m.assessmentMode || "build") === "build" ? moduleAssessments[m.moduleNumber] : null;
@@ -5087,7 +5184,17 @@
         return usedBy;
       };
       const recommendedReadings = (mod, sources, audit, list = modules) => distinctModuleReadings(mod, sources, audit, usedBefore(mod, list)).readings;
-      const readingProposals = useMemo(() => {
+      // Reading suggestions are offered only when something the faculty member did changes what readings are
+      // matched against: the course's books, its outcomes, or an AI review. The state they last settled on
+      // (built, applied or dismissed everything) is remembered, so a change in the app's own matching rules
+      // doesn't bring suggestions back for modules they already have.
+      const coverageFingerprint = useMemo(() => JSON.stringify([
+        safeOerSources.map((x) => x.id).sort(),
+        (studio.graph.nodes || []).map((n) => n.id).sort(),
+        (studio.graph.nodes || []).map((n) => (studio.aiAuditMap?.[n.id]?.aiReview?.at) || "").sort()
+      ]), [safeOerSources, studio.graph.nodes, studio.aiAuditMap]);
+      const readingsSettled = studio.generatedModulePlan?.readingsSettledFor;
+      const allReadingProposals = useMemo(() => {
         const audit = studio.aiAuditMap || {};
         const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
         const live = (r) => titles.some((t) => String(r || "").startsWith(t));
@@ -5128,6 +5235,14 @@
         }).filter(Boolean);
         return out;
       }, [modules, studio.aiAuditMap, safeOerSources, moduleAssessments]);
+      const readingProposals = readingsSettled == null || readingsSettled === coverageFingerprint ? [] : allReadingProposals;
+      // Settled: a course opened for the first time since this rule, or nothing left to suggest.
+      useEffect(() => {
+        if (!studio.generatedModulePlan || !modules.length) return;
+        if (readingsSettled == null || (!allReadingProposals.length && readingsSettled !== coverageFingerprint)) {
+          studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, readingsSettledFor: coverageFingerprint } : prev));
+        }
+      }, [coverageFingerprint, allReadingProposals.length, readingsSettled == null]);
 
       // Fills only modules with no real reading yet and no assessments built.
       const syncModuleReadings = (nextSources, nextAudit) => {
@@ -6201,6 +6316,7 @@
 
           // Each module: overview, readings, materials, check-in, graded work, quiz.
           let slideFailures = 0;
+          let banksExported = 0;
           const checkInsFromBook = [];
           const noCheckIn = [];
           let oldPractice = 0;
@@ -6272,6 +6388,14 @@
               } else noCheckIn.push(n);
             }
 
+            // Question banks: one per outcome group, named for the module and outcome (not module items).
+            if (a && (a.bank || []).length) {
+              const groups = [];
+              a.bank.forEach((q) => { const k = q.outcomeId || ""; let g = groups.find((x) => x.k === k); if (!g) { g = { k, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); } g.items.push(q); });
+              groups.forEach((g, gi) => pkg.bank({ id: "bank_m" + n + "_" + (gi + 1), title: "Module " + n + " · " + g.label, questions: CC.quizQuestionsFromItems(g.items) }));
+              banksExported += groups.length;
+            }
+
             // Graded module quiz.
             let modQuiz = null;
             if (a && (a.quiz || []).length && a.include?.quiz !== false) {
@@ -6324,7 +6448,8 @@
           studio.setStatusBanner("Exported the Canvas cartridge: modules with Canvas pages, readings linking to " + destLabel + ", materials, check-ins, assignments and quizzes. In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
             (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
             (notes.length ? " " + notes.join(" ") : "") +
-            (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : ""));
+            (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
+            (banksExported ? " " + banksExported + " question bank" + (banksExported === 1 ? "" : "s") + " (by module and outcome) are under Quizzes → Manage question banks in Canvas." : ""));
         } catch (err) {
           console.error(err);
           setCanvasDialog((d) => (d ? { ...d, error: "The export didn't finish: " + (err?.message || "unknown error") } : d));
@@ -6344,6 +6469,13 @@
         }
         const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, assess.quiz || []);
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_QTI12.xml", xml, "application/xml;charset=utf-8");
+      };
+
+      const handleDownloadBankQti = (mod) => {
+        const bank = (moduleAssessments[mod.moduleNumber] || {}).bank || [];
+        if (!bank.length) return;
+        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " question bank", bank);
+        downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_bank_QTI12.xml", xml, "application/xml;charset=utf-8");
       };
 
       const handleDownloadAllModulesQti = (lmsPrefix = "Canvas") => {
@@ -6736,7 +6868,7 @@
               const bp = normalizePlan(buildAllDialog.plan);
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
-              const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1));
+              const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (Number(bp.bankPerOutcome) > 0 ? 2 : 0));
               // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
               const free = window.AiProviders && window.AiProviders.isFreeTier();
               const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, free ? requests / 10 : 0)));
@@ -8468,6 +8600,15 @@
                                             </label>
                                           ))}
                                         </div>
+                                        <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}>
+                                          Question bank
+                                          <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                            <option value="0">None</option>
+                                            <option value="5">5 questions per outcome</option>
+                                            <option value="10">10 questions per outcome</option>
+                                          </select>
+                                          <span className="text-[11px] text-slate-500">Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.</span>
+                                        </label>
                                         <p className="text-[11px] text-slate-500">
                                           {studio.apiKey
                                             ? (safeOerSources.length ? "AI writes the questions from the module's book sections and your notes." : "No book is attached yet, so the AI writes from the module's outcomes and your notes. Add a book on the OER Library tab to tie questions to a reading.")
@@ -8629,6 +8770,14 @@
                                             </div>
                                           );
                                         })()}
+                                        <QuestionBankPanel
+                                          bank={activeAssessData.bank || []}
+                                          hasAi={Boolean(studio.apiKey)}
+                                          onChange={(bank) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, bank })}
+                                          onAddToQuiz={(q) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: [...(activeAssessData.quiz || []), (({ outcomeId, outcomeLabel, ...rest }) => ({ ...rest, needsReview: true }))(q)], bank: (activeAssessData.bank || []).filter((x) => x !== q) })}
+                                          onDownload={() => handleDownloadBankQti(mod)}
+                                          onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
+                                        />
                                         {(activeAssessData.checkIn || []).length > 0 ? (
                                           <details className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
                                             <summary className="cursor-pointer font-bold text-emerald-900">Check-in: {activeAssessData.checkIn.length} ungraded questions (Canvas: Module {mod.moduleNumber} Check-in)</summary>

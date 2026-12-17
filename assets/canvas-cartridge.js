@@ -267,6 +267,22 @@
         resources.push(...q.resources);
         return { id: quiz.id, link: quizLink(quiz.id), points: q.points };
       },
+      // A Canvas question bank (non_cc_assessments/<id>.xml.qti with an objectbank); Canvas lists it under
+      // Quizzes → Manage question banks, for random question groups.
+      bank({ id, title, questions }) {
+        const href = "non_cc_assessments/" + id + ".xml.qti";
+        files[href] = [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<questestinterop xmlns="http://www.imsglobal.org/xsd/ims_qtiasiv1p2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.imsglobal.org/xsd/ims_qtiasiv1p2 http://www.imsglobal.org/xsd/ims_qtiasiv1p2p1.xsd">',
+          '  <objectbank ident="' + x(id) + '">',
+          "    <qtimetadata>" + meta("bank_title", title) + "</qtimetadata>",
+          questions.map((q, i) => "    " + questionItem(q, id + "_q" + (i + 1), false)).join(NL),
+          "  </objectbank>",
+          "</questestinterop>"
+        ].join(NL);
+        resources.push('    <resource identifier="' + x(id) + '" type="associatedcontent/imscc_xmlv1p1/learning-application-resource" href="' + href + '"><file href="' + href + '"/></resource>');
+        return { id };
+      },
       raw(path, content) { files[path] = content; },
       // A Canvas course_settings file (e.g. course_settings/rubrics.xml), read with the course settings.
       setting(path, content) { files[path] = content; if (!settingFiles.includes(path)) settingFiles.push(path); },
