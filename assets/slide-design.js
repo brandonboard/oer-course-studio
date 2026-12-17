@@ -259,11 +259,19 @@
       "\nStay within what this reading covers. Don't invent statistics, quotes or sources.\n" +
       (s.describe ? "The instructor describes the style they want: \"" + str(s.describe, 400) + "\". Match its tone and pacing.\n" : "");
   }
-  function outlinePrompt(mod, sections, outcomes, course, style, cleanTitle) {
+  // About one slide per 3 minutes of lecture.
+  function slideRange(minutes) {
+    if (!(minutes > 0)) return [12, 18];
+    const n = Math.max(6, Math.min(40, Math.round(minutes / 3)));
+    return [Math.max(5, n - 2), n + 2];
+  }
+  function outlinePrompt(mod, sections, outcomes, course, style, cleanTitle, opts = {}) {
     const s = style || {};
+    const [lo, hi] = slideRange(opts.lectureMinutes);
     return "Plan a lecture slide deck for one module of a college course. Don't write the slides yet: only the plan.\n" +
       deckContext(mod, sections, outcomes, course, style, cleanTitle) +
-      "Plan 12-18 slides in 3 or 4 parts. The first part starts with a title slide; the last part ends with a summary slide. Across the deck, include at least one process or two_column slide, at least two key_term slides and one question slide, and start each part after the first with a section slide.\n" +
+      (opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long. " : "") +
+      "Plan " + lo + "-" + hi + " slides in " + (hi > 24 ? "4 to 6" : "3 or 4") + " parts. The first part starts with a title slide; the last part ends with a summary slide. Across the deck, include at least one process or two_column slide, at least two key_term slides and one question slide, and start each part after the first with a section slide.\n" +
       "Layouts: " + LAYOUTS.join(", ") + ".\n" +
       (s.aiColors
         ? 'Also choose colors and fonts for the style described: "theme":{"bg":"RRGGBB","text":"RRGGBB","primary":"RRGGBB","accent":"RRGGBB","headingFont":"one of ' + FONTS.join(", ") + '","bodyFont":"one of the same","look":"light|bold|dark"}. Keep text readable.\n'
@@ -521,5 +529,5 @@
     return "<div class='slide-preview' role='img' aria-label='" + esc("Slide " + (index + 1) + ": " + (s.title || s.term || s.question || s.layout)) + "' style='position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:6px;background:" + c(bg) + ";" + bf + "color:" + c(t.text) + ";font-size:var(--slide-font,7px);box-sizing:border-box;" + pad + "'>" + chrome + body + footer + "</div>";
   }
 
-  global.SlideDesign = { FONTS, PRESETS, LOOKS, normalizeTheme, themeFromPptx, normalizeSlide, slideText, localDeck, aiPrompt, outlinePrompt, partPrompt, normalizeOutline, renderPptx, previewHtml, contrast };
+  global.SlideDesign = { FONTS, PRESETS, LOOKS, normalizeTheme, themeFromPptx, normalizeSlide, slideText, localDeck, aiPrompt, slideRange, outlinePrompt, partPrompt, normalizeOutline, renderPptx, previewHtml, contrast };
 })(window);

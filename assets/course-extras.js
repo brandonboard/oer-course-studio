@@ -178,8 +178,10 @@
   // ---- Course materials (ancillaries) -------------------------------------------------
 
   const MATERIAL_TYPES = [
-    { id: "slides", label: "Lecture slides", generate: true },
-    { id: "notes", label: "Lecture notes", generate: true },
+    // Lecture slides and notes are delivered in class, so they're instructor-only by default (exported hidden);
+    // untick "instructor only" to post them for students.
+    { id: "slides", label: "Lecture slides", generate: true, instructorOnly: true },
+    { id: "notes", label: "Lecture notes", generate: true, instructorOnly: true },
     { id: "study_guide", label: "Study guide", generate: true },
     { id: "flashcards", label: "Flashcards", generate: true },
     { id: "practice", label: "Practice problems", generate: true, needsAi: true },
@@ -288,7 +290,7 @@
 
   // Builds a material without AI. Returns null when the book has nothing to build from.
   function generateMaterial(kind, mod, sections, outcomes) {
-    const base = { id: uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "" };
+    const base = { id: uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "", instructorOnly: Boolean(typeInfo(kind).instructorOnly) };
     if (kind === "slides") {
       const slides = global.SlideDesign ? global.SlideDesign.localDeck(mod, sections, outcomes, "", mod.cleanTitle) : slideOutline(mod, sections, outcomes);
       return { ...base, title: "Slides: Module " + mod.moduleNumber, slides };
@@ -306,7 +308,7 @@
   }
 
   // Prompt for AI expansion. Only titles, objectives, headings and key terms are sent.
-  function aiPrompt(kind, mod, sections, outcomes, course) {
+  function aiPrompt(kind, mod, sections, outcomes, course, opts = {}) {
     const ctx =
       "Course: " + course + "\nModule " + mod.moduleNumber + ": " + mod.title + "\n" +
       "Outcomes: " + (outcomes || []).map((o) => o.description || o.label).join(" | ") + "\n" +
@@ -316,7 +318,7 @@
         (s.terms?.length ? "\n  Key terms: " + s.terms.slice(0, 20).join(", ") : "")).join("\n") +
       "\nStay within what this reading covers.\n";
     if (kind === "slides") return ctx + 'Write a lecture slide deck (10-16 slides). Return JSON {"slides":[{"title":"...","bullets":["..."],"notes":"speaker notes"}]}. Max 6 short bullets per slide.';
-    if (kind === "notes") return ctx + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
+    if (kind === "notes") return ctx + (opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long; size the notes to fit. " : "") + 'Write instructor lecture notes with explanations and 2 worked examples. Return JSON {"html":"<h2>…</h2><p>…</p>"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "study_guide") return ctx + 'Write a student study guide: main ideas, key terms in plain language, 5 self-check questions. Return JSON {"html":"…"} using only h2,h3,p,ul,ol,li,strong,em.';
     if (kind === "flashcards") return ctx + 'Write 12-20 flashcards for this reading\'s key terms and ideas: a term or short question on the front, a plain-language definition or answer (under 35 words) on the back. Return JSON {"cards":[{"front":"...","back":"..."}]}.';
     if (kind === "practice") return ctx + 'Write 8 practice problems of increasing difficulty with full worked solutions. Each must have an answer a quiz can check: a number (answerType "numeric", with "answer" and an allowed "tolerance" for rounding), a choice among 4 options (answerType "multiple_choice", with "choices" and the 0-based index "correct"), or a short word or phrase (answerType "short_answer", with every acceptable spelling in "accepted"). Prefer numeric for calculations. Return JSON {"problems":[{"problem":"...","answerType":"numeric","answer":12.5,"tolerance":0.05,"solution":"..."},{"problem":"...","answerType":"multiple_choice","choices":["...","...","...","..."],"correct":2,"solution":"..."}]}.';
