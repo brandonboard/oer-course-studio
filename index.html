@@ -3001,6 +3001,9 @@
           return { status: "no_oer", label: "No textbook added", mappedNodes, verifiedReading: "" };
         }
         const verifiedReading = (mod.oerReadings && mod.oerReadings[0]) || (safeOerSources[0].title + " — Core Section");
+        // The badge follows the module's current reading list: a module whose readings were all removed has none.
+        const readingCount = (remixData.remixPlan[mod.moduleNumber] || (mod.oerReadings || []).map((r) => ({ type: "oer", r }))).filter((i) => i && i.type === "oer").length;
+        if (!readingCount) return { status: "no_reading", label: "No reading yet", mappedNodes, verifiedReading };
         const uncovered = mappedNodes.filter((n) => {
           const st = studio.nodeOerAuditMap[n.id]?.status;
           return st === "uncovered";
