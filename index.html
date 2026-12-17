@@ -3622,7 +3622,11 @@
             return [{ ok: false, soft: true, key: "activity", nums: blank, text: "No in-class activity yet: Module" + (blank.length === 1 ? " " : "s ") + list(blank) + ". Fine if you plan class time yourself.", fix: () => gotoModule(blank[0]), fixText: "Add one",
               dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), blankActivityOk: true }), dismissText: "Fine as is" }];
           })(),
-          { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
+          ...(() => {
+          const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+          return reps.length ? [{ key: "repeats", ok: false, soft: true, text: "Same reading in more than one module: " + reps.slice(0, 3).map((r) => r.section + " (Modules " + r.nums.join(", ") + ")").join("; ") + (reps.length > 3 ? "; and " + (reps.length - 3) + " more" : ""), fix: () => setActiveTab("modules"), fixText: "Split or move them" }] : [];
+        })(),
+        { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
           { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
           { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
         ];
@@ -3839,6 +3843,76 @@
         OerRemixCore.saveRemix(activeProjectId, next);
         setRemixData(next);
         updateModuleFn(modNum, { oerReadings: labels });
+      };
+      // Several modules' reading lists at once (one save), for splitting or moving a shared reading.
+      const setReaderItemsMany = (byNum) => {
+        let next = { ...remixData, remixPlan: { ...remixData.remixPlan }, synced: { ...(remixData.synced || {}) } };
+        Object.entries(byNum).forEach(([n, items]) => {
+          const labels = items.map((i) => OerRemixCore.readingLabel(i, remixSources)).filter(Boolean);
+          next.remixPlan[n] = items;
+          next.synced[n] = JSON.stringify(labels);
+          updateModuleFn(Number(n), { oerReadings: labels });
+        });
+        OerRemixCore.saveRemix(activeProjectId, next);
+        setRemixData(next);
+      };
+      // The same section assigned in more than one module: [{ key, label, nums, sourceId, section }].
+      const repeatedReadings = () => {
+        const seen = new Map();
+        modules.forEach((m) => (remixData.remixPlan[m.moduleNumber] || []).forEach((i) => {
+          if (!i || i.type !== "oer" || !String(i.section || "").trim()) return;
+          const key = i.sourceId + "|" + String(i.section).trim().toLowerCase();
+          const e = seen.get(key) || { key, sourceId: i.sourceId, section: i.section, nums: [] };
+          if (!e.nums.includes(m.moduleNumber)) e.nums.push(m.moduleNumber);
+          seen.set(key, e);
+        }));
+        // A reading already split (every module has its "which part" note) isn't a repeat any more.
+        const split = (e) => e.nums.every((n) => (remixData.remixPlan[n] || []).some((i) => i && i.type === "note" && i.splitOf === e.key));
+        return [...seen.values()].filter((e) => e.nums.length > 1 && !split(e)).map((e) => {
+          const src = remixSources.find((x) => x.id === e.sourceId);
+          return { ...e, label: e.section + (src ? " (" + src.title + ")" : "") };
+        });
+      };
+      // Splits a shared reading: each module gets a note saying which part to read. For OpenStax sections the
+      // parts follow the section's own headings; otherwise it's "the first half" / "the second half".
+      const splitRepeatedReading = async (rep) => {
+        const src = remixSources.find((x) => x.id === rep.sourceId);
+        let headings = [];
+        try {
+          const slug = window.OerCoverage && src ? OerCoverage.catalogSlugForSource(src) : "";
+          if (slug) {
+            const book = await OerCoverage.loadOpenStaxBook(slug);
+            const num = (String(rep.section).match(/(\d+\.\d+)/) || [])[1];
+            const sec = book && (book.sections || []).find((x) => (num && x.number === num) || x.title === rep.section);
+            headings = (sec && sec.headings) || [];
+          }
+        } catch (e) {}
+        const k = rep.nums.length;
+        const per = headings.length >= k ? Math.ceil(headings.length / k) : 0;
+        const partText = (j) => {
+          if (!per) return k === 2 ? (j === 0 ? "the first half" : "the second half") : "part " + (j + 1) + " of " + k + " (split the section evenly)";
+          const from = headings[j * per], to = headings[Math.min(headings.length, (j + 1) * per) - 1];
+          if (j === 0) return "from the start through \u201c" + to + "\u201d";
+          if (j === k - 1) return "from \u201c" + from + "\u201d to the end";
+          return "from \u201c" + from + "\u201d through \u201c" + to + "\u201d";
+        };
+        const byNum = {};
+        rep.nums.forEach((n, j) => {
+          const items = remixData.remixPlan[n] || [];
+          const at = items.findIndex((i) => i && i.type === "oer" && i.sourceId === rep.sourceId && String(i.section || "").trim().toLowerCase() === String(rep.section).trim().toLowerCase());
+          const note = { id: "rx_" + Date.now().toString(36) + "_" + n, type: "note", splitOf: rep.key, text: "Read " + rep.section + " " + partText(j) + ". (The section is shared with Module" + (rep.nums.length > 2 ? "s " : " ") + rep.nums.filter((x) => x !== n).join(", ") + ".)" };
+          byNum[n] = [...items.slice(0, at + 1), note, ...items.slice(at + 1)];
+        });
+        setReaderItemsMany(byNum);
+        studio.setStatusBanner("Split " + rep.section + " across Modules " + rep.nums.join(", ") + ": each module's readings now say which part to read. Edit the notes in each module's Readings.");
+      };
+      const keepReadingInFirst = (rep) => {
+        const byNum = {};
+        rep.nums.slice(1).forEach((n) => {
+          byNum[n] = (remixData.remixPlan[n] || []).filter((i) => !(i && i.type === "oer" && i.sourceId === rep.sourceId && String(i.section || "").trim().toLowerCase() === String(rep.section).trim().toLowerCase()));
+        });
+        setReaderItemsMany(byNum);
+        studio.setStatusBanner("Kept " + rep.section + " in Module " + rep.nums[0] + " only. Modules " + rep.nums.slice(1).join(", ") + " may need another reading.");
       };
       // Coverage-check matches for a module that aren't in its list yet.
       // Where a module sits in the course, for AI prompts: earlier topics questions may build on, later ones
@@ -6005,7 +6079,9 @@
           if (i.type !== "oer" || i.hasContent) return;
           const src = remixSources.find((x) => x.id === i.sourceId);
           const label = "Module " + m.moduleNumber + ": " + (i.section || i.title) + (i.section ? " (" + i.title + ")" : "");
-          if (src && !src.contentId && window.OerCoverage && OerCoverage.catalogSlugForSource(src) && i.section) fromOpenStax.push(label);
+          // An OpenStax book's sections are brought in at export, including books that already have some
+          // sections' text in the reader (the export fetches the rest).
+          if (src && window.OerCoverage && OerCoverage.catalogSlugForSource(src) && i.section) fromOpenStax.push(label);
           else linked.push(label);
         }));
         return { linked, fromOpenStax };
@@ -7166,7 +7242,7 @@
               const leave = (fn) => { close(); if (fn) fn(); };
               const modOf = (n) => modules.find((m) => m.moduleNumber === n);
               const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
-              const LABEL = { reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
+              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
               const body = () => {
                 if (!cur) return <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ That&rsquo;s done.{next ? " On to the next one." : " Everything on the list is done."}</p>;
                 switch (cur.key) {
@@ -7704,6 +7780,28 @@
                       </button>
                     </div>
                   )}
+
+                  {/* The same reading in more than one module: split it, keep it in one, or leave it. */}
+                  {(() => {
+                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+                    if (!reps.length) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-2" data-repeat-note>
+                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
+                        {reps.slice(0, 6).map((r) => (
+                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
+                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
+                            <span className="flex gap-1.5">
+                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
+                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
+                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
+                            </span>
+                          </div>
+                        ))}
+                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
+                      </div>
+                    );
+                  })()}
 
                   {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
                   {(() => {
