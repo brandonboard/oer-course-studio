@@ -47,7 +47,9 @@
     short_answer: "short_answer_question",
     numerical: "numerical_question",
     essay: "essay_question",
-    matching: "matching_question"
+    matching: "matching_question",
+    multiple_answers: "multiple_answers_question",
+    fill_in_blanks: "fill_in_multiple_blanks_question"
   };
   const CC_PROFILE = {
     multiple_choice: "cc.multiple_choice.v0p1",
@@ -55,7 +57,9 @@
     short_answer: "cc.fib.v0p1",
     numerical: "cc.fib.v0p1",
     essay: "cc.essay.v0p1",
-    matching: "cc.essay.v0p1"
+    matching: "cc.essay.v0p1",
+    multiple_answers: "cc.multiple_response.v0p1",
+    fill_in_blanks: "cc.essay.v0p1"
   };
   const mat = (html) => '<material><mattext texttype="text/html">' + x(html) + "</mattext></material>";
   const meta = (label, value) => "<qtimetadatafield><fieldlabel>" + x(label) + "</fieldlabel><fieldentry>" + x(value) + "</fieldentry></qtimetadatafield>";
@@ -74,7 +78,10 @@
           return { ...qIn, type: "essay", html: (qIn.html || para(qIn.text)) + "<p>Match each numbered item with a lettered answer (write pairs like 1-C):</p><ol>" +
             pairs.map((p) => "<li>" + x(p.left) + "</li>").join("") + "</ol><ol type='A'>" + shown.map((a) => "<li>" + x(a) + "</li>").join("") + "</ol>" };
         })()
-      : qIn;
+      : forCc && qIn.type === "fill_in_blanks"
+        // Common Cartridge has no multi-blank type: other LMSs get it as a question with blanks to fill in by hand.
+        ? { ...qIn, type: "essay", html: para(String(qIn.text || "").replace(/\[(b\d+)\]/g, "_____")) }
+        : qIn;
     const type = QTYPE[q.type] ? q.type : "essay";
     const pts = q.points != null ? q.points : 1;
     const choices = type === "true_false" ? ["True", "False"] : (q.choices || []);
@@ -94,6 +101,28 @@
       const correctId = answerIds[Math.max(0, Math.min(choices.length - 1, q.correct || 0))];
       res += '<respcondition continue="No"><conditionvar><varequal respident="response1">' + correctId + '</varequal></conditionvar><setvar action="Set" varname="SCORE">100</setvar>' +
         (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "multiple_answers") {
+      // Select all that apply: full credit only for exactly the correct set.
+      const right = new Set((q.correctSet || []).filter((i) => i >= 0 && i < choices.length));
+      presentation += '<response_lid ident="response1" rcardinality="Multiple"><render_choice>' +
+        choices.map((c, i) => '<response_label ident="' + answerIds[i] + '"><material><mattext texttype="text/plain">' + x(c) + "</mattext></material></response_label>").join("") +
+        "</render_choice></response_lid>";
+      res += '<respcondition continue="No"><conditionvar><and>' +
+        choices.map((c, i) => (right.has(i) ? '<varequal respident="response1">' + answerIds[i] + "</varequal>" : '<not><varequal respident="response1">' + answerIds[i] + "</varequal></not>")).join("") +
+        '</and></conditionvar><setvar action="Set" varname="SCORE">100</setvar>' + (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "fill_in_blanks") {
+      // Canvas's fill in multiple blanks: [b1], [b2] in the text; each blank lists its accepted answers.
+      const ids = Object.keys(q.blanks || {});
+      const each = ids.length ? Math.round((100 / ids.length) * 100) / 100 : 0;
+      ids.forEach((b, bi) => {
+        const answers = (q.blanks[b] || []).map(String);
+        presentation += '<response_lid ident="response_' + x(b) + '"><material><mattext>' + x(b) + "</mattext></material><render_choice>" +
+          answers.map((a, k) => '<response_label ident="' + ident + "_b" + (bi + 1) + "_" + (k + 1) + '"><material><mattext texttype="text/plain">' + x(a) + "</mattext></material></response_label>").join("") +
+          "</render_choice></response_lid>";
+        answers.forEach((a, k) => {
+          res += '<respcondition><conditionvar><varequal respident="response_' + x(b) + '">' + ident + "_b" + (bi + 1) + "_" + (k + 1) + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + each + "</setvar></respcondition>";
+        });
+      });
     } else if (type === "short_answer") {
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
       res += '<respcondition continue="No"><conditionvar>' + (q.accepted || []).map((a) => '<varequal respident="response1">' + x(a) + "</varequal>").join("") +
@@ -518,7 +547,11 @@
         const pairs = q.pairs.filter((p) => p && p.left && p.right);
         return { type: "matching", text: q.question, html, points: pairs.length, pairs, distractors: q.distractors || [], generalFeedback: feedback ? why : "" };
       }
-      if (q.type === "short_answer") return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
+      if (q.type === "short_answer" || q.type === "essay") return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
+      const right = feedback ? { correctFeedback: "Correct." + (why ? " " + why : ""), incorrectFeedback: "Not quite." + (why ? " " + why : "") } : {};
+      if (q.type === "numeric" && Number.isFinite(Number(q.answer))) return { type: "numerical", text: q.question, html, points: 1, exact: Number(q.answer), margin: Math.abs(Number(q.tolerance) || 0), ...right };
+      if (q.type === "multiple_answers" && (q.options || []).length >= 2) return { type: "multiple_answers", text: q.question, html, points: 1, choices: q.options, correctSet: q.correctIndexes || [], ...right };
+      if (q.type === "fill_in_blanks" && q.blanks && Object.keys(q.blanks).length) return { type: "fill_in_blanks", text: q.question, html, points: Object.keys(q.blanks).length, blanks: q.blanks, generalFeedback: feedback ? why : "" };
       const choices = q.type === "true_false" ? ["True", "False"] : (q.options || []);
       if (choices.length < 2) return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
       return {
@@ -545,7 +578,7 @@
   const mentionsData = (t) => /\b(data ?set|the data|this data|these data|data (?:below|provided|given|from)|table (?:below|provided)|spreadsheet|csv|sample of \d+|the following (?:data|values|observations|table))\b/i.test(String(t || ""));
 
   global.CanvasCartridge = {
-    createPackage, pageHtml, qtiXml, quizFiles, moduleMetaXml, slugify,
+    createPackage, pageHtml, qtiXml, quizFiles, questionItem, moduleMetaXml, slugify,
     pageLink, quizLink, assignmentLink, discussionLink, fileLink, imageHtml,
     flashcardsPageBody, flashcardsDeckHtml, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
   };
