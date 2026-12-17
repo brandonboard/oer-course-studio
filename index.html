@@ -4612,8 +4612,25 @@
               if (merged.length) return { items: [{ ...base, aiWritten: cards.length > 0, title: "Flashcards: Module " + mod.moduleNumber + " (" + merged.length + " cards)", cards: merged }] };
             } else if (kind === "practice") {
               // Two smaller requests (basics, then harder problems) keep each reply short; whatever comes back is kept.
+              // The problems under whatever key the reply uses ({"problems":[…]}, a bare list, {"practice":{"problems":[…]}}…).
+              const findProblems = (d, depth = 0) => {
+                const textOf = (x) => x && typeof x === "object" && (x.problem || x.question || x.prompt || x.statement || x.text);
+                const like = (a) => Array.isArray(a) && a.length && a.every((x) => textOf(x));
+                if (like(d)) return d;
+                if (!d || typeof d !== "object" || depth > 3) return [];
+                if (like(d.problems)) return d.problems;
+                for (const v of Object.values(d)) { const f = findProblems(v, depth + 1); if (f.length) return f; }
+                return [];
+              };
               const ask = (n, avoid) => call(CE.aiPrompt("practice", mod, sections, outs, course, { count: 4, part: { n, of: 2, avoid } }))
-                .then((r) => (Array.isArray(r?.data?.problems) ? r.data.problems.filter((x) => x && x.problem) : []));
+                .then((r) => findProblems(r && r.data).map((x) => ({
+                  ...x,
+                  problem: String(x.problem || x.question || x.prompt || x.statement || x.text || ""),
+                  solution: String(x.solution || x.worked_solution || x.workedSolution || x.explanation || ""),
+                  answerType: x.answerType || x.answer_type || x.type || "",
+                  choices: x.choices || x.options,
+                  correct: Number.isInteger(x.correct) ? x.correct : Number.isInteger(x.correctIndex) ? x.correctIndex : x.correct
+                })).filter((x) => x.problem));
               const settled = await Promise.allSettled([ask(1, []), ask(2, [])]);
               const stop = settled.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
               if (stop) throw stop.reason;
@@ -4625,7 +4642,8 @@
               }
               if (raw.length) {
                 const problems = raw.map((x) => {
-                  const t = ["multiple_choice", "numeric", "short_answer"].includes(x.answerType) ? x.answerType : "";
+                  const at = String(x.answerType || "").toLowerCase();
+                  const t = /num/.test(at) ? "numeric" : /choice|^mc$/.test(at) ? "multiple_choice" : /short|text|word/.test(at) ? "short_answer" : "";
                   return {
                     problem: String(x.problem || ""), solution: String(x.solution || ""), answerType: t,
                     ...(t === "multiple_choice" ? { choices: (x.choices || []).map(String), correct: Number.isInteger(x.correct) ? x.correct : 0 } : {}),
