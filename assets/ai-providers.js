@@ -19,8 +19,10 @@
     if (fenced) { try { return JSON.parse(fenced[1]); } catch (e) {} }
     const first = t.search(/[\[{]/);
     const last = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
-    if (first >= 0 && last > first) return JSON.parse(t.slice(first, last + 1));
-    throw new Error("The AI reply wasn't valid JSON.");
+    if (first >= 0 && last > first) { try { return JSON.parse(t.slice(first, last + 1)); } catch (e) {} }
+    const err = new Error("The AI reply wasn't valid JSON; it was probably cut off partway.");
+    err.badJson = true;
+    throw err;
   }
 
   async function errorText(res) {
@@ -177,7 +179,7 @@
           if (cand && cand.finishReason === "MAX_TOKENS") throw truncatedError(m);
           if (!text) throw new Error(m + ": empty response" + (cand && cand.finishReason ? " (" + cand.finishReason + ")" : ""));
           try { return { data: parseJsonReply(text), modelUsed: m }; }
-          catch (e) { throw new Error(m + ": the reply wasn't valid JSON."); }
+          catch (e) { const bad = new Error(m + ": the reply wasn't valid JSON; it was probably cut off partway."); bad.badJson = true; throw bad; }
         }
         const body = await res.text().catch(() => "");
         lastErr = errorFromBody(m + ": ", res.status, body);

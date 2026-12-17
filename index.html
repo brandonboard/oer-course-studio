@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-09"></script>
-  <script src="assets/ai-providers.js?v=2027-01-09"></script>
-  <script src="assets/studio-store.js?v=2027-01-09"></script>
-  <script src="assets/studio-shell.js?v=2027-01-09"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-09"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-09"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-09"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-09"></script>
-  <script src="assets/openstax-content.js?v=2027-01-09"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-09"></script>
-  <script src="assets/slide-design.js?v=2027-01-09"></script>
-  <script src="assets/course-extras.js?v=2027-01-09"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-09"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-10"></script>
+  <script src="assets/ai-providers.js?v=2027-01-10"></script>
+  <script src="assets/studio-store.js?v=2027-01-10"></script>
+  <script src="assets/studio-shell.js?v=2027-01-10"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-10"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-10"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-10"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-10"></script>
+  <script src="assets/openstax-content.js?v=2027-01-10"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-10"></script>
+  <script src="assets/slide-design.js?v=2027-01-10"></script>
+  <script src="assets/course-extras.js?v=2027-01-10"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-10"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -2040,6 +2040,11 @@
       const [importWeeks, setImportWeeks] = useState(null); // null: one module per week
       const [showImportWeeks, setShowImportWeeks] = useState(false);
       const [sampleChoice, setSampleChoice] = useState("delete"); // what to do with the sample course on import
+      // Module order at import: "syllabus" keeps the document's order, "ai" asks the AI for a prerequisite-aware order.
+      const [importOrder, setImportOrder] = useState("syllabus");
+      // The order review shown before anything is built: { items, original, proposed, reasons, edited }.
+      const [orderReview, setOrderReview] = useState(null);
+      const orderReviewRef = useRef(null);
       const [importCourseCode, setImportCourseCode] = useState("");
       const [importCourseTitle, setImportCourseTitle] = useState("");
       const [syllabusPasteText, setSyllabusPasteText] = useState("");
@@ -2533,11 +2538,33 @@
         return () => { stop = true; };
       }, [readingLabelsSig]);
 
-      // About 6 h/week outside class for a 3-credit course (2 h per credit hour), scaled when a module spans more or less than a week.
-      const moduleTimeBudget = () => {
-        const weeks = studio.generatedModulePlan?.courseWeeks;
-        return 360 * (weeks && modules.length ? weeks / modules.length : 1);
+      // Credit hours set the weekly workload: 2 h outside class per credit hour, or, in an online
+      // asynchronous course with no class meetings, about 3 h of student work per credit hour (the lecture counts).
+      const creditHours = () => {
+        const c = parseFloat(studio.generatedModulePlan?.creditHours);
+        return c > 0 && c <= 12 ? c : 3;
       };
+      const isAsyncCourse = () => /asynchronous/i.test(studio.courseModality || "");
+      const weeksPerModule = () => {
+        const weeks = studio.generatedModulePlan?.courseWeeks;
+        return weeks && modules.length ? weeks / modules.length : 1;
+      };
+      const moduleTimeBudget = () => creditHours() * (isAsyncCourse() ? 180 : 120) * weeksPerModule();
+      // Lecture length: the course default (50 min per credit hour per week, unless set), or the module's own.
+      const courseLectureMinutes = () => {
+        const set = parseFloat(studio.generatedModulePlan?.lectureMinutes);
+        return set > 0 ? set : Math.round(creditHours() * 50 * weeksPerModule());
+      };
+      const lectureMinutesFor = (mod) => {
+        const own = parseFloat(mod && mod.lectureMinutes);
+        return own > 0 ? own : courseLectureMinutes();
+      };
+      // In an online asynchronous course the lecture is recorded or read, so it's student time.
+      const lectureTimeItems = (mod) => (isAsyncCourse()
+        ? [{ label: "Lecture (recorded)", minutes: lectureMinutesFor(mod), basis: "The lecture length (" + lectureMinutesFor(mod) + " min); there are no class meetings, so students watch it on their own." }]
+        : []);
+      const extraTimeItems = (mod) => [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod), ...lectureTimeItems(mod)];
+      const timeWord = () => (isAsyncCourse() ? "of student work" : "outside class");
       const overBudget = (minutes) => minutes > moduleTimeBudget() * 1.1;
 
       const readingWordsForModule = (mod) => {
@@ -2572,19 +2599,27 @@
         // One row per thing being built. The assessments are written in one AI request, so their rows
         // run and finish together; each material is its own request.
         const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer; })();
+        // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
+        // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
+        const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length
+          ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])))]
+          : null;
+        const retryQuizMissing = retryParts && retryParts.includes("quiz")
+          ? Math.max(1, nQuiz - ((existing && existing.quiz) || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")).length)
+          : 0;
         const assessExpect = studio.apiKey ? 40 : 2;
         const assessRows = [
-          nQuiz ? { id: "assess:quiz", label: "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ")" } : null,
-          { id: "assess:check", label: "Check-in (3 ungraded questions)" },
-          plan.include?.scenario ? { id: "assess:case", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
-          plan.include?.discussion ? { id: "assess:disc", label: "Discussion prompt" } : null,
-          plan.include?.assignment ? { id: "assess:written", label: "Written assignment" } : null
-        ].filter(Boolean).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
+          nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
+          { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" },
+          plan.include?.scenario ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
+          plan.include?.discussion ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
+          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null
+        ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
           ...assessRows,
         ].map((t) => ({ ...t, status: "pending" }));
-        const stepTitle = "Building Module " + mod.moduleNumber + " assessments";
+        const stepTitle = retryParts ? "Module " + mod.moduleNumber + ": writing the missing parts" : "Building Module " + mod.moduleNumber + " assessments";
         const stage = (id, note) => {
           const k = steps.findIndex((t) => t.id === id || t.group === id);
           const group = k >= 0 ? steps[k].group : null;
@@ -2601,8 +2636,6 @@
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling }));
         };
         const progress = (title, step, from, to, expect) => {}; // replaced by stage()
-        // opts.retryParts: ["questions"] and/or ["written"]: ask the AI again for just those, keep the rest.
-        const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length ? opts.retryParts : null;
         if (!batch && !retryParts && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
@@ -2694,18 +2727,87 @@
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
               (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
               (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
-            const typeLine = QUESTION_TYPES.filter((t) => counts[t.id]).map((t) => counts[t.id] + " " + t.label.toLowerCase()).join(", ");
-            // Two smaller requests instead of one big one: replies come back faster, and if one
-            // fails the other still counts.
-            const questionsPrompt =
-              "Write quiz and check-in questions for one module of a college course.\n" + context +
-              (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
-              "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
-              (wanted ? "Quiz: exactly " + wanted + " questions: " + typeLine + ".\n" : "No quiz.\n") +
-              "Also write 3 quick check-in questions (multiple choice, 4 options) on the module's core ideas for students to self-check before the quiz. Make them different from the quiz questions, with a rationale explaining the right answer.\n" +
-              'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }]' +
-              ', "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }] }' +
+            const total = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
+            const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
+            const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
+              "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n";
+            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
               '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale.';
+            const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
+            const normQ = (q) => ({
+              type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
+              question: String(q.question),
+              options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options.map(String) : []),
+              correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
+              rationale: String(q.rationale || ""),
+              source
+            });
+            const qKey = (q) => String((q && q.question) || "").trim().toLowerCase();
+            // Short, plain reasons for the module note.
+            const friendlyWhy = (err) => {
+              const m = String((err && err.message) || err || "");
+              if ((err && (err.truncated || err.badJson)) || /cut off|valid JSON/i.test(m)) return "the reply was cut off";
+              if ((err && err.rateLimited) || /429|rate|limit/i.test(m)) return "the AI service's rate limit";
+              if (/503|busy|overloaded/i.test(m)) return "the AI service was busy";
+              if (/reply within|timed? ?out|no reply/i.test(m)) return "no reply in time";
+              return m.replace(/\.$/, "").slice(0, 120) || "no usable reply";
+            };
+            const prev = existing || {};
+            const doQuiz = wanted > 0 && (!retryParts || retryParts.includes("quiz"));
+            const doCheck = !retryParts || retryParts.includes("checkin");
+            const doW = !retryParts || retryParts.includes("written");
+            // Try again keeps the questions the AI already wrote and asks only for the rest.
+            const keptQuiz = retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
+            const needCounts = { ...counts };
+            keptQuiz.forEach((q) => { if (needCounts[q.type] > 0) needCounts[q.type] -= 1; });
+            if (keptQuiz.length && total(needCounts) > wanted - keptQuiz.length) {
+              // kept types didn't line up with the plan: take the rest from any type, largest first
+              let over = total(needCounts) - (wanted - keptQuiz.length);
+              QUESTION_TYPES.map((t) => t.id).sort((a, b) => (needCounts[b] || 0) - (needCounts[a] || 0)).forEach((t) => { const d = Math.min(over, needCounts[t] || 0); needCounts[t] -= d; over -= d; });
+            }
+            // The quiz is written in parts of up to 5 questions, each focused on its own outcomes and
+            // objectives, so replies stay short and one slow or failed part doesn't lose the rest.
+            const BATCH = 5;
+            const flat = (c) => QUESTION_TYPES.flatMap((t) => Array.from({ length: c[t.id] || 0 }, () => t.id));
+            const fromFlat = (list) => list.reduce((c, t) => ({ ...c, [t]: (c[t] || 0) + 1 }), {});
+            const batches = (() => {
+              const list = flat(needCounts);
+              if (!list.length) return [];
+              const n = Math.ceil(list.length / BATCH);
+              const buckets = Array.from({ length: n }, () => []);
+              list.forEach((t, i) => buckets[i % n].push(t));
+              const focus = [...outcomeText.map((o) => "outcome: " + o), ...objectives.map((o) => "objective: " + o)];
+              return buckets.map((b, k) => ({ counts: fromFlat(b), part: k + 1, of: n, focus: n > 1 && focus.length >= n ? focus.filter((_, i) => i % n === k) : [] }));
+            })();
+            const avoid = keptQuiz.map((q) => q.question);
+            const quizPrompt = (b) => "Write quiz questions for one module of a college course.\n" + context + qRules +
+              (b.of > 1 ? "This is part " + b.part + " of " + b.of + " of the quiz" + (b.focus.length ? "; focus on: " + b.focus.join(" | ") : "") + ".\n" : "") +
+              (avoid.length ? "These questions are already in the quiz; don't repeat or closely paraphrase them: " + avoid.map((q) => "\"" + String(q).slice(0, 160) + "\"").join("; ") + "\n" : "") +
+              "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
+            // A part whose reply was cut off or unreadable is tried once more as two smaller parts.
+            const askBatch = async (b, depth = 0) => {
+              try {
+                const r = await aiCall(quizPrompt(b));
+                const qs = Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : [];
+                if (!qs.length) { const e = new Error("no questions in the reply"); e.badJson = true; throw e; }
+                return { qs: qs.slice(0, total(b.counts)), fails: [] };
+              } catch (err) {
+                if (err && err.cancelled) throw err;
+                const list = flat(b.counts);
+                if (depth === 0 && list.length >= 2 && err && (err.truncated || err.badJson)) {
+                  const half = Math.ceil(list.length / 2);
+                  const res = await Promise.allSettled([list.slice(0, half), list.slice(half)].map((l) => askBatch({ ...b, counts: fromFlat(l) }, 1)));
+                  const stop = res.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+                  if (stop) throw stop.reason;
+                  return res.reduce((acc, r) => (r.status === "fulfilled" ? { qs: [...acc.qs, ...r.value.qs], fails: [...acc.fails, ...r.value.fails] } : acc), { qs: [], fails: [] });
+                }
+                return { qs: [], fails: [{ count: list.length, err }] };
+              }
+            };
+            const checkPrompt = "Write 3 quick check-in questions for one module of a college course, for students to self-check before the quiz: multiple choice with 4 options, on the module's core ideas, each with a rationale explaining the right answer.\n" +
+              context + qRules +
+              ((prev.quiz || []).length && retryParts ? "Make them different from the quiz questions.\n" : "") +
+              'Return JSON: { "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }] }.';
             const writtenPrompt = wantsWritten
               ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
                 (noReading ? "Base everything on the module outcomes.\n" : "Base everything on that reading.\n") +
@@ -2720,42 +2822,57 @@
                  openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
-            const doQ = !retryParts || retryParts.includes("questions");
-            const doW = !retryParts || retryParts.includes("written");
-            const [qRes, wRes] = await Promise.allSettled([
-              doQ ? aiCall(questionsPrompt) : Promise.resolve({ kept: true }),
-              writtenPrompt && doW ? aiCall(writtenPrompt) : Promise.resolve(writtenPrompt ? { kept: true } : null)
+            const [quizRes, checkRes, wRes] = await Promise.allSettled([
+              doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
+              doCheck ? aiCall(checkPrompt) : Promise.resolve(null),
+              writtenPrompt && doW ? aiCall(writtenPrompt) : Promise.resolve(null)
             ]);
-            const keptQ = qRes.status === "fulfilled" && qRes.value && qRes.value.kept;
-            const keptW = wRes.status === "fulfilled" && wRes.value && wRes.value.kept;
-            const cancelled = [qRes, wRes].find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+            const cancelled = [quizRes, checkRes, wRes].find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
             if (cancelled) throw cancelled.reason;
-            const why = (r) => String((r.reason && r.reason.message) || "no usable reply").replace(/\.$/, "").slice(0, 160);
-            const qd = keptQ ? { quiz: existing.quiz || [], checkIn: existing.checkIn || [], kept: true }
-              : qRes.status === "fulfilled" && qRes.value && qRes.value.data && Array.isArray(qRes.value.data.quiz) ? qRes.value.data : null;
-            const wd = keptW ? { scenario: existing.scenario, discussion: existing.discussion, assignment: existing.assignment, renewableAssignment: existing.renewableAssignment, kept: true }
-              : writtenPrompt && wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
-            if (!qd) { console.warn("AI questions failed; using the book:", qRes.reason || qRes.value); aiMissed.push({ what: "the quiz and check-in", why: qRes.status === "rejected" ? why(qRes) : "no usable reply", rows: ["assess:quiz", "assess:check"] }); }
-            if (writtenPrompt && !wd) { console.warn("AI written work failed; using templates:", wRes.reason || wRes.value); aiMissed.push({ what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment"].filter(Boolean).join(", ") || "the written work", why: wRes.status === "rejected" ? why(wRes) : "no usable reply", rows: ["assess:case", "assess:disc", "assess:written"] }); }
-            const book = qd ? null : bookQuestions();
-            const quiz = qd && qd.kept ? qd.quiz
-              : qd
-              ? qd.quiz.filter((q) => q && q.question).map((q) => ({
-                  type: ["multiple_choice", "true_false", "short_answer"].includes(q.type) ? q.type : "multiple_choice",
-                  question: q.question,
-                  options: q.type === "short_answer" ? [] : (Array.isArray(q.options) ? q.options : []),
-                  correctIndex: q.type === "short_answer" ? null : (typeof q.correctIndex === "number" ? q.correctIndex : 0),
-                  rationale: q.rationale || "",
-                  source: noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList
-                }))
-              : book.items;
-            const checkIn = qd && qd.kept ? qd.checkIn
-              : qd
-              ? (Array.isArray(qd.checkIn) ? qd.checkIn : []).filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2).slice(0, 5).map((q) => ({
-                  type: "multiple_choice", question: String(q.question), options: q.options.map(String),
-                  correctIndex: Number.isInteger(q.correctIndex) && q.correctIndex < q.options.length ? q.correctIndex : 0, rationale: String(q.rationale || "")
-                }))
-              : book.checkIn;
+            let bookCache = null;
+            const fromBook = () => bookCache || (bookCache = bookQuestions());
+
+            // Quiz: the kept questions, then the new ones; anything still missing comes from the book, marked.
+            let quiz = retryParts ? prev.quiz || [] : [];
+            const freshKeys = new Set();
+            if (doQuiz) {
+              const got = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.qs).map(normQ) : [];
+              const fails = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.fails) : [{ count: total(needCounts), err: quizRes.reason }];
+              got.forEach((q) => freshKeys.add(qKey(q)));
+              quiz = [...keptQuiz, ...got].slice(0, wanted);
+              const missing = wanted - quiz.length;
+              if (missing > 0) {
+                const have = new Set(quiz.map(qKey));
+                const fill = fromBook().items.filter((q) => !have.has(qKey(q))).slice(0, missing).map((q) => ({ ...q, fromBook: true }));
+                fill.forEach((q) => freshKeys.add(qKey(q)));
+                quiz = [...quiz, ...fill];
+                aiMissed.push({ part: "quiz", missing, fromBookCount: fill.length, what: missing + " of the " + wanted + " quiz questions", why: friendlyWhy(fails[0] && fails[0].err), rows: ["assess:quiz"] });
+              }
+            }
+            // Check-in: its own small request.
+            let checkIn = prev.checkIn || [];
+            if (doCheck) {
+              const ci = checkRes.status === "fulfilled" && checkRes.value && checkRes.value.data && Array.isArray(checkRes.value.data.checkIn)
+                ? checkRes.value.data.checkIn.filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2).slice(0, 5).map((q) => ({
+                    type: "multiple_choice", question: String(q.question), options: q.options.map(String),
+                    correctIndex: Number.isInteger(q.correctIndex) && q.correctIndex < q.options.length ? q.correctIndex : 0, rationale: String(q.rationale || "")
+                  }))
+                : [];
+              if (ci.length) checkIn = ci;
+              else {
+                checkIn = fromBook().checkIn.map((q) => ({ ...q, fromBook: true }));
+                aiMissed.push({ part: "checkin", what: "the check-in", why: friendlyWhy(checkRes.status === "rejected" ? checkRes.reason : "no usable reply"), rows: ["assess:check"] });
+              }
+            }
+            // Written work.
+            const wd = !doW || !writtenPrompt
+              ? (writtenPrompt ? { scenario: prev.scenario, discussion: prev.discussion, assignment: prev.assignment, renewableAssignment: prev.renewableAssignment, kept: true } : null)
+              : wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
+            if (writtenPrompt && !wd) {
+              console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
+              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
+            }
+            const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
             built = {
               ...base,
               quiz,
@@ -2764,17 +2881,26 @@
               discussion: plan.include.discussion ? (wd && wd.discussion) || templates.discussion : null,
               assignment: plan.include.assignment ? (wd && wd.assignment) || templates.assignment : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
-              aiWritten: Boolean(qd || wd),
-              questionsKept: Boolean(qd && qd.kept)
+              aiWritten: Boolean(wroteSomething || prev.aiWritten),
+              freshQuestionKeys: [...freshKeys]
             };
+            // A short note: what the AI wrote, what's missing and why, and what to do.
             const parts = [];
-            if (qd || wd) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + "." + (noReading
+            if (wroteSomething || (retryParts && prev.aiWritten)) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + "." + (noReading
               ? " No reading is attached to this module, so the AI wrote from general knowledge: check the facts, and add a reading students can study from."
               : thinReading
               ? " The reading (" + sectionList + ") has almost no text; it's probably a video or image page. The AI wrote from general knowledge: check the facts, and consider adding a reading with text."
               : " Check every question against the reading before using it."));
-            aiMissed.forEach((m) => parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so " + (m.rows[0] === "assess:quiz" ? "those come from the book" : "you have templates to fill in") + ". Use Try again, now or in a few minutes."));
-            if (book) parts.push(bookNote(book.items, book.missing, true));
+            aiMissed.forEach((m) => {
+              if (m.part === "quiz") {
+                const still = m.missing - m.fromBookCount;
+                parts.push("The AI didn't write " + m.what + " (" + m.why + ")" +
+                  (m.fromBookCount ? ", so " + m.fromBookCount + (m.fromBookCount === 1 ? " comes" : " come") + " from the book" : "") +
+                  (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
+              } else if (m.part === "checkin") parts.push("The check-in comes from the book because the AI didn't answer (" + m.why + ").");
+              else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
+            });
+            if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
             aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : "left a template to fill in."); } }));
@@ -2799,10 +2925,15 @@
 
           built = {
             ...built,
-            // Every built question starts unreviewed, whether AI wrote it or it came from the book.
-            quiz: built.questionsKept ? (built.quiz || []) : (built.quiz || []).map((q) => ({ ...q, needsReview: true })),
-            // Parts the AI didn't write this time, for the module's Try again button.
-            aiMissedParts: aiMissed.map((m) => (m.rows[0] === "assess:quiz" ? "questions" : "written")),
+            // Every newly built question starts unreviewed, whether AI wrote it or it came from the book;
+            // questions kept by Try again keep their review state.
+            quiz: (built.quiz || []).map((q) => (built.freshQuestionKeys && !built.freshQuestionKeys.includes(String(q.question || "").trim().toLowerCase()) ? q : { ...q, needsReview: true })),
+            freshQuestionKeys: undefined,
+            // Parts the AI didn't write, for the module's Try again button (parts not retried this time stay listed).
+            aiMissedParts: [...new Set([
+              ...(retryParts ? ((existing && existing.aiMissedParts) || []).flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])).filter((p) => !retryParts.includes(p)) : []),
+              ...aiMissed.map((m) => m.part)
+            ])],
             moduleNumber: mod.moduleNumber,
             targetNodeId: mappedNode.id,
             oerGroundedTo: sectionList,
@@ -2903,12 +3034,13 @@
           weeks: studio.generatedModulePlan?.courseWeeks || null,
           fresh: false, // true for a newly imported course: carry nothing over
           keepReadings: false, // true when only the schedule changes, so chosen readings stay
+          reorder: false, // true when the topics' order changes: work follows each topic to its new module
           ...overrides
         };
         const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
         plan.courseWeeks = ctx.weeks || null;
         // Keep what faculty set per module, following each module's topics to its new place, and the course's projects.
-        const countChanged = plan.modules.length !== modules.length;
+        const countChanged = plan.modules.length !== modules.length || ctx.reorder;
         const match = ctx.fresh ? new Map()
           : countChanged ? matchModulesByTopic(modules, plan.modules, (m) => moduleWorkLabel(m) !== "")
           : new Map(plan.modules.map((m, j) => [j, j]).filter(([j]) => modules[j]));
@@ -2955,7 +3087,7 @@
             return { ...m, title: t || m.title, autoTitle: t || m.autoTitle };
           });
         }
-        if (!ctx.fresh && countChanged && !ctx.moduleTitles.length) {
+        if (!ctx.fresh && countChanged && !ctx.moduleTitles.length) { // (also after a reorder)
           // Keep the course's own module names through a regroup: merged modules carry both names,
           // a module split in two becomes "Topic (Part 1 of 2)". Titles typed by hand were kept above.
           const base = (t) => String(t || "").replace(/\s*\(Part \d+ of \d+\)\s*$/, "").trim();
@@ -3148,10 +3280,14 @@
         const proposedTitle = importCourseTitle.trim() || parsed.courseTitle;
         const proposedIai = parsed.iaiCode && parsed.iaiCode !== proposedCode ? parsed.iaiCode : "";
 
+        // A syllabus with a weekly schedule keeps its order by default; a course description gets the AI's order.
+        const hasSchedule = (parsed.scheduleHints || []).length >= 3;
+        setImportOrder(studio.apiKey && !(importSourceType === "syllabus" && hasSchedule) ? "ai" : "syllabus");
         setPendingIdentityReview({
           code: proposedCode,
           title: proposedTitle,
           iaiCode: proposedIai,
+          hasSchedule,
           wasAutoDetected: Boolean(importCourseCode.trim() || parsed.wasCodeFound),
           wasTitleDetected: Boolean(importCourseTitle.trim() || parsed.wasTitleFound)
         });
@@ -3293,6 +3429,63 @@
             }
           }
 
+          // Module order: the document's, or the AI's suggestion reviewed before anything is built.
+          let orderNote = "";
+          if (importOrder === "ai" && studio.apiKey && createdNodes.length >= 3) {
+            setAiProgress({ title: "AI Building Your Course Structure", step: "Step 2 of 3 • Suggesting an order based on what builds on what...", percent: 50 });
+            const listed = createdNodes.map((n, i) => (i + 1) + ". " + n.label + ": " + String(n.description || "").slice(0, 220)).join(NL);
+            let proposed = null;
+            let reasons = {};
+            try {
+              const r = await aiCall(
+                "These are the learning outcomes of a college course (" + finalCode + " " + finalTitle + "), in the order the document lists them:\n" + listed + "\n\n" +
+                "Suggest the order to teach them so each outcome comes after the ideas it builds on. Keep the document's order wherever it already works; move an outcome only when it depends on one listed later.\n" +
+                'Return JSON: { "order": [outcome numbers in teaching order, each exactly once], "reasons": { "<number>": "one short line on why it moved (only for outcomes you moved)" } }.'
+              );
+              const nums = Array.isArray(r && r.data && r.data.order) ? r.data.order.map((x) => parseInt(x, 10) - 1) : [];
+              const seen = new Set();
+              const ord = nums.filter((i) => i >= 0 && i < createdNodes.length && !seen.has(i) && seen.add(i));
+              createdNodes.forEach((_, i) => { if (!seen.has(i)) ord.push(i); });
+              proposed = ord;
+              Object.entries((r && r.data && r.data.reasons) || {}).forEach(([k, v]) => {
+                const i = parseInt(k, 10) - 1;
+                if (createdNodes[i] && v) reasons[createdNodes[i].id] = String(v).slice(0, 200);
+              });
+            } catch (e) {
+              if (e && e.cancelled) throw e;
+              orderNote = "The AI couldn't suggest an order (" + String((e && e.message) || "no reply").replace(/\.$/, "").slice(0, 120) + "), so modules follow your document's order.";
+            }
+            if (proposed && proposed.every((v, i) => v === i)) {
+              orderNote = "The AI checked the order and kept your document's order: each topic already comes after what it builds on.";
+            } else if (proposed) {
+              setAiProgress(null);
+              const chosen = await new Promise((resolve) => {
+                orderReviewRef.current = resolve;
+                setOrderReview({
+                  items: createdNodes.map((n) => ({ id: n.id, label: n.label })),
+                  proposed: proposed.map((i) => createdNodes[i].id),
+                  aiProposed: proposed.map((i) => createdNodes[i].id),
+                  reasons
+                });
+              });
+              orderReviewRef.current = null;
+              setOrderReview(null);
+              if (chosen === "cancel") { const c = new Error("Cancelled."); c.cancelled = true; throw c; }
+              setAiProgress({ title: "AI Building Your Course Structure", step: "Step 2 of 3 • Mapping outcomes into concept progression...", percent: 60 });
+              if (Array.isArray(chosen) && chosen.some((id, i) => id !== createdNodes[i].id)) {
+                const pos = new Map(chosen.map((id, i) => [id, i]));
+                createdNodes = [...createdNodes].sort((a, b) => pos.get(a.id) - pos.get(b.id));
+                // An edge pointing backward would undo the chosen order; the rest of the concept map stays.
+                createdEdges = createdEdges.filter((e) => pos.get(e.source) < pos.get(e.target));
+                // Week titles from the document no longer line up with the new order.
+                scheduleHints = [];
+                orderNote = "Modules follow the order you approved, based on what builds on what.";
+              } else {
+                orderNote = "Modules follow your document's order.";
+              }
+            }
+          }
+
           const isDifferentCourse =
             finalCode.trim().toUpperCase() !== String(studio.courseCode || "").trim().toUpperCase();
           let targetProjId = activeProjectId;
@@ -3383,6 +3576,7 @@
             aiFailReason,
             weeks: importWeeks || null,
             sampleNote: sampleNote.trim(),
+            orderNote,
             createdNewProject: importAsNewProject || isDifferentCourse || targetProjId !== activeProjectId
           });
 
@@ -3396,6 +3590,50 @@
           setIsImporting(false);
           setAiProgress(null);
         }
+      };
+
+      // Orders the topics by where their best-matching reading sits in the course's books (book order, then chapter order).
+      const textbookOrderKeys = () => {
+        const keys = new Map();
+        (studio.graph?.nodes || []).forEach((n) => {
+          const a = studio.aiAuditMap?.[n.id];
+          const m = a && a.version === 2 ? a.matches?.[0] : null;
+          const si = m ? safeOerSources.findIndex((x) => x.id === m.sourceId) : -1;
+          if (si < 0) return;
+          const chapters = getChaptersList(safeOerSources[si]).map((c) => c.toLowerCase());
+          const label = String(m.sectionLabel || "").toLowerCase();
+          // A numbered section ("2.3 The Limit Laws") sorts by its number; otherwise by its place in the chapter list.
+          const num = label.match(/^\s*(?:ch(?:apter)?\.?\s*)?(\d+)(?:\.(\d+))?/);
+          let ci = num ? parseInt(num[1], 10) - 1 : chapters.findIndex((c) => c === label);
+          if (ci < 0) ci = chapters.findIndex((c) => label && (c.includes(label) || label.includes(c)));
+          keys.set(n.id, [si, ci >= 0 ? ci : 9999, num && num[2] ? parseInt(num[2], 10) : 0]);
+        });
+        return keys;
+      };
+      const handleTextbookOrder = () => {
+        const nodes = studio.graph?.nodes || [];
+        const keys = textbookOrderKeys();
+        if (keys.size < 2) return;
+        const cmp = (a, b) => {
+          const ka = keys.get(a.id), kb = keys.get(b.id);
+          if (!ka || !kb) return 0;
+          for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+          return 0;
+        };
+        // Topics without a matched reading keep their place relative to their neighbours.
+        const matched = nodes.filter((n) => keys.has(n.id)).sort(cmp);
+        let k = 0;
+        const sorted = nodes.map((n) => (keys.has(n.id) ? matched[k++] : n));
+        if (sorted.every((n, i) => n.id === nodes[i].id)) {
+          studio.setStatusBanner("The modules already follow the textbook's chapter order.");
+          return;
+        }
+        captureUndoSnapshot("before ordering modules by the textbook");
+        const pos = new Map(sorted.map((n, i) => [n.id, i]));
+        const graph = { ...studio.graph, nodes: sorted, edges: (studio.graph.edges || []).filter((e) => pos.has(e.source) && pos.has(e.target) && pos.get(e.source) < pos.get(e.target)) };
+        studio.setGraph(graph);
+        rebuildPlan({ graph, reorder: true });
+        studio.setStatusBanner("Modules now follow the textbook's chapter order, with readings picked again to match. Assessments and materials moved with their topics; Undo puts the old order back.");
       };
 
       // --- Module Plan Handlers ---
@@ -3526,14 +3764,14 @@
         const SD = window.SlideDesign;
         const course = studio.courseCode + " - " + studio.courseTitle;
         const cleanTitle = OerRemixCore.stripModulePrefix(mod.title);
-        const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "" };
+        const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "", instructorOnly: Boolean(CE.MATERIAL_TYPES.find((t) => t.id === kind)?.instructorOnly) };
         const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from the section titles, objectives and key terms of: " + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
         if (studio.apiKey) {
           try {
             if (kind === "slides" && SD) {
               // A plan first, then each part's slides: short replies, and one slow part doesn't lose the deck.
               onStep("planning the deck");
-              const plan = await call(SD.outlinePrompt(mod, sections, outs, course, slideStyle, cleanTitle));
+              const plan = await call(SD.outlinePrompt(mod, sections, outs, course, slideStyle, cleanTitle, { lectureMinutes: lectureMinutesFor(mod) }));
               const outline = SD.normalizeOutline(plan?.data);
               if (!outline) throw new Error("the deck plan came back empty");
               let partsDone = 0;
@@ -3572,7 +3810,7 @@
               const merged = [...(local?.cards || []), ...cards.filter(([f]) => !have.has(f.toLowerCase()))];
               if (merged.length) return { items: [{ ...base, aiWritten: cards.length > 0, title: "Flashcards: Module " + mod.moduleNumber + " (" + merged.length + " cards)", cards: merged }] };
             } else {
-              const prompt = CE.aiPrompt(kind, mod, sections, outs, course);
+              const prompt = CE.aiPrompt(kind, mod, sections, outs, course, { lectureMinutes: lectureMinutesFor(mod) });
               const res = prompt ? await call(prompt) : null;
               const d = res?.data;
               if ((kind === "notes" || kind === "study_guide") && d?.html) {
@@ -4723,7 +4961,7 @@
           lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
         }
         {
-          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
+          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess, readingWords: readingWordsForModule(mod), mode: mod.assessmentMode, own: mod.ownAssessment, extraItems: extraTimeItems(mod) });
           if (est.totalMinutes > 0) {
             lines.push("<p><strong>Estimated time outside class:</strong> about " + escapeXml(formatHours(est.totalMinutes)) + " (" +
               escapeXml(est.items.filter((i) => !i.unknown).map((i) => i.label.toLowerCase() + " " + formatHours(i.minutes)).join(", ")) + ").</p>");
@@ -5875,6 +6113,82 @@
               <SlideStyleEditor style={slideStyle} onChange={setSlideStyle} onClose={() => setShowSlideStyle(false)} hasAi={Boolean(studio.apiKey)} />
             )}
 
+            {orderReview && (() => {
+              const byId = new Map(orderReview.items.map((x) => [x.id, x]));
+              const origPos = new Map(orderReview.items.map((x, i) => [x.id, i]));
+              const answer = (v) => { const r = orderReviewRef.current; if (r) r(v); };
+              const setProposed = (next) => setOrderReview((o) => ({ ...o, proposed: next, edited: true }));
+              const move = (from, to) => {
+                if (to < 0 || to >= orderReview.proposed.length || from === to) return;
+                const next = [...orderReview.proposed];
+                const [x] = next.splice(from, 1);
+                next.splice(to, 0, x);
+                setProposed(next);
+              };
+              const movedCount = orderReview.proposed.filter((id, i) => origPos.get(id) !== i).length;
+              return (
+                <div className="fixed inset-0 z-[70] bg-slate-900/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="order-review-title" data-order-review>
+                  <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+                    <div className="p-4 border-b border-slate-200">
+                      <h2 id="order-review-title" className="text-base font-bold text-slate-900">Choose the module order</h2>
+                      <p className="text-xs text-slate-600 mt-1">
+                        The AI suggests moving {movedCount} topic{movedCount === 1 ? "" : "s"} so each comes after what it builds on. Nothing is built until you choose.
+                        Drag topics in the suggested order, or use the arrows, to adjust it.
+                      </p>
+                    </div>
+                    <div className="grid md:grid-cols-2 gap-4 p-4 overflow-y-auto text-xs">
+                      <div>
+                        <h3 className="text-[11px] font-bold uppercase text-slate-500 mb-2">Your document&rsquo;s order</h3>
+                        <ol className="space-y-1" data-order-original>
+                          {orderReview.items.map((x, i) => (
+                            <li key={x.id} className="flex gap-2 px-2 py-1.5 rounded border border-slate-200 bg-slate-50">
+                              <span className="font-bold text-slate-500 w-5 text-right">{i + 1}.</span><span>{x.label}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div>
+                        <h3 className="text-[11px] font-bold uppercase text-indigo-700 mb-2">{orderReview.edited ? "Your adjusted order" : "AI-suggested order"}</h3>
+                        <ol className="space-y-1" data-order-proposed>
+                          {orderReview.proposed.map((id, i) => {
+                            const x = byId.get(id);
+                            const was = origPos.get(id);
+                            const moved = was !== i;
+                            return (
+                              <li key={id} draggable data-order-item={id} data-order-moved={moved ? "1" : "0"}
+                                onDragStart={(e) => { e.dataTransfer.setData("text/plain", String(i)); e.dataTransfer.effectAllowed = "move"; }}
+                                onDragOver={(e) => e.preventDefault()}
+                                onDrop={(e) => { e.preventDefault(); move(parseInt(e.dataTransfer.getData("text/plain"), 10), i); }}
+                                className={"flex gap-2 px-2 py-1.5 rounded border cursor-move " + (moved ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white")}>
+                                <span className="font-bold text-slate-500 w-5 text-right">{i + 1}.</span>
+                                <span className="flex-1">
+                                  {x.label}
+                                  {moved && <span className="block text-[11px] text-indigo-800" data-order-reason>{"Was " + (was + 1) + ". " + (orderReview.reasons[id] && !orderReview.edited ? orderReview.reasons[id] : "")}</span>}
+                                </span>
+                                <span className="flex flex-col">
+                                  <button type="button" aria-label={"Move " + x.label + " up"} data-order-up={id} disabled={i === 0} onClick={() => move(i, i - 1)} className="px-1 leading-none text-slate-500 hover:text-indigo-700 disabled:opacity-30">▲</button>
+                                  <button type="button" aria-label={"Move " + x.label + " down"} data-order-down={id} disabled={i === orderReview.proposed.length - 1} onClick={() => move(i, i + 1)} className="px-1 leading-none text-slate-500 hover:text-indigo-700 disabled:opacity-30">▼</button>
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        {orderReview.edited && (
+                          <button type="button" data-order-reset onClick={() => setOrderReview((o) => ({ ...o, proposed: o.aiProposed, edited: false }))} className="mt-2 text-[11px] font-semibold text-indigo-700 underline">Back to the AI&rsquo;s suggestion</button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="p-4 border-t border-slate-200 flex flex-wrap justify-end gap-2">
+                      <button type="button" data-order-cancel onClick={() => answer("cancel")} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Cancel import</button>
+                      <button type="button" data-order-keep onClick={() => answer(orderReview.items.map((x) => x.id))} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold">Keep my document&rsquo;s order</button>
+                      <button type="button" data-order-use onClick={() => answer(orderReview.proposed)} className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                        {orderReview.edited ? "Build with my adjusted order" : "Build with the AI's order"} →
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             {aiProgress && (() => {
               const w = aiProgress.wait;
               const now = Date.now();
@@ -6013,6 +6327,7 @@
                       : buildConfirmation.aiFailReason ? "basic reader, because the AI didn't answer; check the outcomes and module titles"
                       : "basic reader: outcomes and weeks come straight from your text, so check them" + (studio.apiKey ? "" : "; an AI key drafts cleaner ones")}).
                     {buildConfirmation.sampleNote ? " " + buildConfirmation.sampleNote : ""}
+                    {buildConfirmation.orderNote ? <span data-order-note>{" " + buildConfirmation.orderNote}</span> : null}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -6233,6 +6548,39 @@
                           applyHint="Topics are regrouped into the new number of modules; module names, readings, assessments and materials move with their topics. Undo brings the old version back."
                           selectClassName="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
                         />
+                      </div>
+
+                      {safeOerSources.length > 0 && textbookOrderKeys().size >= 2 && (
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Module order</span>
+                        <button type="button" data-order-textbook onClick={handleTextbookOrder}
+                          title="Reorder the modules so their readings follow the textbook's chapters. Each module's assessments and materials move with its topic."
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-800">
+                          Follow the textbook&rsquo;s chapter order
+                        </button>
+                      </div>
+                      )}
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="credit-hours">Credit hours</label>
+                        <input id="credit-hours" data-credit-hours type="number" min="0.5" max="12" step="0.5"
+                          value={studio.generatedModulePlan?.creditHours ?? 3}
+                          onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), creditHours: e.target.value })}
+                          title="Sets the expected weekly workload: about 2 hours outside class per credit hour (3 hours of student work per credit hour online asynchronous)."
+                          className="w-20 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="lecture-minutes">Lecture per module</label>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                          <input id="lecture-minutes" data-lecture-minutes type="number" min="5" max="600" step="5"
+                            value={studio.generatedModulePlan?.lectureMinutes ?? ""}
+                            placeholder={String(courseLectureMinutes())}
+                            onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), lectureMinutes: e.target.value })}
+                            title="How long the lecture is in each module. Sizes the slides and lecture notes; counted as student time only in online asynchronous courses."
+                            className="w-20 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                          min
+                        </div>
                       </div>
 
                       {(courseWeeks && courseWeeks !== modules.length) || showWeeksPicker ? (
@@ -6466,7 +6814,7 @@
                       const activeAssessData = modAssess || (isAssessDrawerOpen ? getOrCreateModuleAssessment(mod) : null);
                       const modPlan = normalizePlan(mod.assessmentPlan);
                       const assessMode = mod.assessmentMode || "build";
-                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod), mode: assessMode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
+                      const timeEst = estimateModuleTime({ plan: modPlan, assess: modAssess, readingWords: readingWordsForModule(mod), mode: assessMode, own: mod.ownAssessment, extraItems: extraTimeItems(mod) });
                       const modMilestones = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
                       const isPlanOpen = !usesOwnOrNone && planOpenModNum === mod.moduleNumber;
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
@@ -6547,9 +6895,9 @@
                               <span
                                 data-time-badge={overBudget(timeEst.totalMinutes) ? "over" : "ok"}
                                 className={"text-[10px] font-bold px-2 py-0.5 rounded border " + (overBudget(timeEst.totalMinutes) ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-slate-100 text-slate-700 border-slate-200")}
-                                title={"Estimated out-of-class student time: " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ") + (overBudget(timeEst.totalMinutes) ? ". That's more than the ~" + formatHours(moduleTimeBudget()) + " a 3-credit course expects for this module." : "")}
+                                title={"Estimated student time " + timeWord() + ": " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ") + (overBudget(timeEst.totalMinutes) ? ". That's more than the ~" + formatHours(moduleTimeBudget()) + " a " + creditHours() + "-credit course expects for this module." : "")}
                               >
-                                {overBudget(timeEst.totalMinutes) ? "⚠" : "⏱"} ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} outside class
+                                {overBudget(timeEst.totalMinutes) ? "⚠" : "⏱"} ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()}
                               </span>
                               {modAssess && (modAssess.quiz?.length > 0) && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -6718,6 +7066,14 @@
                                     <label className="block text-[10px] font-bold uppercase text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
                                       In-class activity ({studio.courseModality || "In-Person"})
                                     </label>
+                                    <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-600" title="This module's lecture length; sizes its slides and notes. Leave blank to use the course setting.">
+                                      Lecture
+                                      <input type="number" min="5" max="600" step="5" data-module-lecture={mod.moduleNumber}
+                                        value={mod.lectureMinutes ?? ""} placeholder={String(courseLectureMinutes())}
+                                        onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: e.target.value })}
+                                        className="w-16 px-1.5 py-0.5 border border-slate-300 rounded" />
+                                      min
+                                    </label>
                                     <button type="button" data-suggest-activity={mod.moduleNumber} disabled={suggestingActivity === mod.moduleNumber} onClick={() => suggestActivity(mod)} className="text-[11px] font-semibold text-indigo-700 hover:underline disabled:opacity-50">
                                       {suggestingActivity === mod.moduleNumber ? "Suggesting…" : baseActivity(mod) ? "Suggest another" : "Suggest one"}
                                     </button>
@@ -6775,7 +7131,7 @@
                               <div data-time-on-task={mod.moduleNumber}>
                               <Fold
                                 testId={"time-" + mod.moduleNumber}
-                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ Time outside class</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a 3-credit course expects</span>}</span>}
+                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
                               >
                                 <div className="flex items-center justify-end gap-2 flex-wrap">
                                   <label className="flex items-center gap-1 text-[11px] text-slate-600">
@@ -6798,7 +7154,9 @@
                                     Reading length override (pages):
                                     <input type="number" min="0" step="1" value={modPlan.readingPagesOverride} onChange={(e) => updatePlan({ readingPagesOverride: e.target.value })} className="w-16 border border-slate-300 rounded px-1 py-0.5 bg-white" placeholder="auto" />
                                   </label>
-                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. A 3-credit course expects about 6 h/week outside class (2 h per credit hour).</span>
+                                  <span>Rates from the Rice/Wake Forest Course Workload Estimator; quiz and lab times are this app&rsquo;s assumptions. {isAsyncCourse()
+                                    ? " With no class meetings, a " + creditHours() + "-credit online course expects about " + formatHours(creditHours() * 180) + "/week of student work (about 3 h per credit hour), lecture included. Lecture slides and notes don't count unless they're for students."
+                                    : " A " + creditHours() + "-credit course expects about " + formatHours(creditHours() * 120) + "/week outside class (2 h per credit hour). Lecture slides and notes are delivered in class, so they don't count unless you mark them for students."}</span>
                                 </div>
                               </Fold>
                               </div>
@@ -7040,7 +7398,11 @@
                                         <span className="flex-1 min-w-[12rem]">{activeAssessData.planNote}</span>
                                         {studio.apiKey && (activeAssessData.aiMissedParts || []).length > 0 && (
                                           <button type="button" data-retry-missing disabled={generatingModNum === mod.moduleNumber} onClick={() => retryMissingParts(mod)} className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-50 whitespace-nowrap">
-                                            Try again for {activeAssessData.aiMissedParts.length === 2 ? "the missing parts" : activeAssessData.aiMissedParts[0] === "questions" ? "the questions" : "the case and prompts"}
+                                            Try again for {(() => {
+                                              const ps = activeAssessData.aiMissedParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p]));
+                                              const words = { quiz: "the missing questions", checkin: "the check-in", written: "the case and prompts" };
+                                              return ps.length > 1 ? "the missing parts" : words[ps[0]] || "the missing parts";
+                                            })()}
                                           </button>
                                         )}
                                       </div>
@@ -8171,7 +8533,7 @@
                           const mode = mod.assessmentMode || "build";
                           const reads = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer");
                           const parts = a ? [((a.quiz || []).length ? (a.quiz.length + "-question quiz") : ""), a.scenario && a.include?.scenario !== false ? "case" : "", a.discussion && a.include?.discussion !== false ? "discussion" : "", a.assignment && a.include?.assignment !== false ? "written" : ""].filter(Boolean) : [];
-                          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess: a, readingWords: readingWordsForModule(mod), mode, own: mod.ownAssessment, extraItems: [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod)] });
+                          const est = estimateModuleTime({ plan: mod.assessmentPlan, assess: a, readingWords: readingWordsForModule(mod), mode, own: mod.ownAssessment, extraItems: extraTimeItems(mod) });
                           return (
                             <tr key={mod.moduleNumber} className="align-top hover:bg-slate-50">
                               <th scope="row" className="p-2.5 font-semibold">
@@ -8929,6 +9291,26 @@
                           />
                         </div>
                       </div>
+
+                      <fieldset className="p-2.5 rounded-lg bg-white border border-amber-300 space-y-1.5" data-import-order>
+                        <legend className="px-1 text-[11px] font-bold text-amber-950">What order should the modules follow?</legend>
+                        {studio.apiKey ? (
+                          <>
+                            <label className="flex items-start gap-2">
+                              <input type="radio" name="import-order" value="syllabus" checked={importOrder === "syllabus"} onChange={() => setImportOrder("syllabus")} className="mt-0.5" />
+                              <span><strong>Keep my {importSourceType === "iai" ? "document" : "syllabus"}&rsquo;s order.</strong>{pendingIdentityReview.hasSchedule ? " Your weekly schedule becomes the modules, in order." : ""}</span>
+                            </label>
+                            <label className="flex items-start gap-2">
+                              <input type="radio" name="import-order" value="ai" checked={importOrder === "ai"} onChange={() => setImportOrder("ai")} className="mt-0.5" />
+                              <span><strong>Let AI suggest an order based on what builds on what.</strong> You&rsquo;ll see its order beside yours, with a reason for each move, and choose before anything is built.</span>
+                            </label>
+                          </>
+                        ) : (
+                          <p className="text-[11px] text-slate-700" data-import-order-local>
+                            Modules follow your {importSourceType === "iai" ? "document" : "syllabus"}&rsquo;s order. After you add a textbook, you can switch to its chapter order in Course settings. With an AI key, the AI can also suggest an order based on what builds on what.
+                          </p>
+                        )}
+                      </fieldset>
 
                       {projects.some((x) => x.isSample) && (
                         <fieldset className="p-2.5 rounded-lg bg-white border border-amber-300 space-y-1.5" data-sample-choice>
