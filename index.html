@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-13"></script>
-  <script src="assets/ai-providers.js?v=2027-01-13"></script>
-  <script src="assets/studio-store.js?v=2027-01-13"></script>
-  <script src="assets/studio-shell.js?v=2027-01-13"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-13"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-13"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-13"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-13"></script>
-  <script src="assets/openstax-content.js?v=2027-01-13"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-13"></script>
-  <script src="assets/slide-design.js?v=2027-01-13"></script>
-  <script src="assets/course-extras.js?v=2027-01-13"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-13"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-14"></script>
+  <script src="assets/ai-providers.js?v=2027-01-14"></script>
+  <script src="assets/studio-store.js?v=2027-01-14"></script>
+  <script src="assets/studio-shell.js?v=2027-01-14"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-14"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-14"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-14"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-14"></script>
+  <script src="assets/openstax-content.js?v=2027-01-14"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-14"></script>
+  <script src="assets/slide-design.js?v=2027-01-14"></script>
+  <script src="assets/course-extras.js?v=2027-01-14"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-14"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -2943,7 +2943,7 @@
               (thinReading ? "" : noReading ? "Assigned reading: none attached yet. Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "Assigned reading: " + sectionList + "\n") +
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
               (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
-              (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
+              (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "") + sequenceContext(mod);
             const total = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
@@ -3444,6 +3444,39 @@
         updateModuleFn(modNum, { oerReadings: labels });
       };
       // Coverage-check matches for a module that aren't in its list yet.
+      // Where a module sits in the course, for AI prompts: earlier topics questions may build on, later ones
+      // they shouldn't need.
+      const sequenceContext = (mod) => {
+        const i = modules.findIndex((m) => m.moduleNumber === mod.moduleNumber);
+        if (i < 0) return "";
+        const name = (m) => "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title);
+        const before = modules.slice(Math.max(0, i - 6), i).map(name);
+        const after = modules.slice(i + 1, i + 4).map(name);
+        return (before.length ? "Earlier modules, which students have already studied (questions may build on these): " + before.join("; ") + "\n" : "This is the first module: assume no earlier topics from this course.\n") +
+          (after.length ? "Later modules, not taught yet (don't require these): " + after.join("; ") + "\n" : "");
+      };
+      // Readings that run backwards through a book: a module assigned a section that comes before an earlier
+      // module's section in the same book. Returns [{ mod, prev, at, prevAt }].
+      const readingOrderIssues = () => {
+        const numOf = (r) => { const m = String(r || "").split(" — ").slice(1).join(" — ").match(/^\s*(\d+)\.(\d+)/); return m ? [Number(m[1]), Number(m[2])] : null; };
+        const bookOf = (r) => String(r || "").split(" — ")[0];
+        const lastByBook = {};
+        const out = [];
+        // Each module's main reading (its first numbered one): a second reading for another part of a topic
+        // can sit anywhere in the book.
+        modules.forEach((m) => {
+          (m.oerReadings || []).filter((r) => numOf(r)).slice(0, 1).forEach((r) => {
+            const n = numOf(r);
+            const b = bookOf(r);
+            const prev = lastByBook[b];
+            if (prev && prev.mod.moduleNumber !== m.moduleNumber && (n[0] < prev.n[0] || (n[0] === prev.n[0] && n[1] < prev.n[1])) && (prev.n[0] - n[0] >= 1 || prev.n[1] - n[1] >= 2)) {
+              if (!out.some((x) => x.mod.moduleNumber === m.moduleNumber)) out.push({ mod: m, prev: prev.mod, at: n.join("."), prevAt: prev.n.join(".") });
+            }
+            if (!prev || n[0] > prev.n[0] || (n[0] === prev.n[0] && n[1] > prev.n[1])) lastByBook[b] = { n, mod: m };
+          });
+        });
+        return out;
+      };
       // A reading that only shares general words with the module's outcomes (it misses the outcome's topic
       // word, and the AI review hasn't confirmed it): say so beside the reading.
       const weakReadingNote = (mod, it) => {
@@ -7052,6 +7085,27 @@
                       </button>
                     </div>
                   )}
+
+                  {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
+                  {(() => {
+                    const issues = readingOrderIssues();
+                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
+                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5" data-reading-order-note>
+                        <div className="text-slate-700">
+                          <strong>Reading order:</strong>{" "}
+                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
+                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
+                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
+                        </div>
+                        <div className="flex gap-2 flex-wrap">
+                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
+                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Outcomes with no matching section in the course's books: a plain note, not a warning. */}
                   {safeOerSources.length > 0 && unaddressedCount > 0 && (
