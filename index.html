@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-15"></script>
-  <script src="assets/ai-providers.js?v=2027-01-15"></script>
-  <script src="assets/studio-store.js?v=2027-01-15"></script>
-  <script src="assets/studio-shell.js?v=2027-01-15"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-15"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-15"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-15"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-15"></script>
-  <script src="assets/openstax-content.js?v=2027-01-15"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-15"></script>
-  <script src="assets/slide-design.js?v=2027-01-15"></script>
-  <script src="assets/course-extras.js?v=2027-01-15"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-15"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-16"></script>
+  <script src="assets/ai-providers.js?v=2027-01-16"></script>
+  <script src="assets/studio-store.js?v=2027-01-16"></script>
+  <script src="assets/studio-shell.js?v=2027-01-16"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-16"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-16"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-16"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-16"></script>
+  <script src="assets/openstax-content.js?v=2027-01-16"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-16"></script>
+  <script src="assets/slide-design.js?v=2027-01-16"></script>
+  <script src="assets/course-extras.js?v=2027-01-16"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-16"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
   </style>
@@ -3392,8 +3392,7 @@
           if (aiMissed.length) {
             studio.setStatusBanner(
               "Module " + mod.moduleNumber + " is only partly built: the AI didn't answer for " + aiMissed.map((m) => m.what).join(" or ") +
-                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText,
-              { label: "Try again", run: () => retryMissingParts(mod) }
+                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText
             );
           } else {
             studio.setStatusBanner(
@@ -3429,8 +3428,6 @@
               aiCancelRef.current = { controller: null, cancelled: false };
               runModuleBatch(aiMissed.length ? [{ mod, plan, retryParts: retryParts2 }] : [], "Trying again for Module " + mod.moduleNumber, matRedo.length ? [{ mod, kinds: matRedo }] : []);
             }, 50);
-          } else if (matRedo.length) {
-            studio.setStatusBanner("Module " + mod.moduleNumber + " materials: " + matIssues.join("; ") + ".", { label: "Try again", run: () => runModuleBatch([], "Trying again for Module " + mod.moduleNumber + "'s materials", [{ mod, kinds: matRedo }]) });
           }
           return { built, aiMissed, materialKinds };
         } catch (err) {
@@ -3462,9 +3459,32 @@
           const missingMats = planned.filter((k) => !(m.materials || []).some((x) => x.type === k) && !(((materialJobs[m.moduleNumber] || {}).items || []).some((it) => it.kind === k && (it.status === "running" || it.status === "pending"))));
           const mats = [...new Set([...failedMats, ...missingMats])];
           if (!parts.length && !mats.length) return null;
-          return { mod: m, parts, mats, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map((k) => window.CourseExtras.typeInfo(k).label.toLowerCase())] };
+          const lbl = (k) => window.CourseExtras.typeInfo(k).label.toLowerCase();
+          const items = [
+            ...parts.map((x) => ({ type: "part", key: x, label: PART_WORDS[x] || x, why: "the AI didn't write it, so it came from the book" })),
+            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "built from the book because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
+            ...missingMats.filter((k) => !failedMats.includes(k)).map((k) => ({ type: "missing", key: k, label: lbl(k), why: "not built" }))
+          ];
+          return { mod: m, parts, mats, items, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map(lbl)] };
         }).filter(Boolean);
       };
+      // Accepts what's there for one unfinished item, so it stops being listed: a part keeps its book version,
+      // a material keeps its draft, and a planned material that wasn't built is taken out of the plan.
+      const keepAsIs = (n, item) => {
+        if (item.type === "part") {
+          setModuleAssessments((prev) => (prev[n] ? { ...prev, [n]: { ...prev[n], aiMissedParts: (prev[n].aiMissedParts || []).filter((x) => x !== item.key) } } : prev));
+        } else if (item.type === "material") {
+          updateModuleFn(n, (m) => ({ materials: (m.materials || []).map((x) => (x.type === item.key && x.aiFailed ? { ...x, aiFailed: "", partial: false, missingParts: undefined } : x)) }));
+        } else {
+          updateModuleFn(n, (m) => ({ assessmentPlan: { ...normalizePlan(m.assessmentPlan), materials: { ...normalizePlan(m.assessmentPlan).materials, [item.key]: false } } }));
+        }
+      };
+      const retryUnfinished = (entries, title) => runModuleBatch(
+        entries.filter((x) => x.parts.length).map((x) => ({ mod: x.mod, plan: x.mod.assessmentPlan, retryParts: x.parts })),
+        title,
+        entries.filter((x) => x.mats.length).map((x) => ({ mod: x.mod, kinds: x.mats }))
+      );
+      const [unfinishedOpen, setUnfinishedOpen] = useState(false);
       // Runs in the progress window: the missing assessment parts first, then the materials, with one summary.
       const retryUnfinishedAiWork = async () => {
         const list = unfinishedAiWork();
@@ -4575,8 +4595,7 @@
         partly.forEach((x) => bits.push(x.label + " " + x.why));
         notBuilt.forEach((x) => bits.push(x.label + " not built"));
         const msg = "Module " + n + " materials: " + (bits.length ? bits.join("; ") : "none built") + ".";
-        if (redo.length) studio.setStatusBanner(msg + " The details are in the module's Course materials.", { label: "Try again", run: () => runMaterialJob(mod, redo) });
-        else studio.setStatusBanner(msg);
+        studio.setStatusBanner(msg); // anything unfinished is listed in the "unfinished work" strip
         notifyIfHidden(msg);
         return result;
       };
@@ -5250,16 +5269,14 @@
           });
           if (choice === "retry" && retryCount) again = { items: retryItems, mats: retryMats };
           else {
-            if (retryItems.length) {
-              studio.setStatusBanner("Module" + (retryItems.length === 1 ? " " : "s ") + nums + (retryItems.length === 1 ? " wasn't" : " weren't") + " fully built.",
-                { label: "Try again", run: () => runModuleBatch(retryItems, "Trying again for Module" + (retryItems.length === 1 ? " " : "s ") + nums) });
-            }
-            retryMats.forEach((x) => {
-              const r = matRedo.find((y) => y.n === x.mod.moduleNumber);
-              studio.setStatusBanner("Module " + x.mod.moduleNumber + " materials: " + [...r.partly.map((y) => y.label + " " + y.why), ...r.notBuilt.map((y) => y.label + " not built")].join("; ") + ".",
-                { label: "Try again", run: () => runModuleBatch([], "Trying again for Module " + x.mod.moduleNumber + "'s materials", [x]) });
-            });
-            if (!retryItems.length && !retryMats.length && message) studio.setStatusBanner(message);
+            // Modules that weren't built at all stay in the amber bar; parts and materials the AI didn't finish
+            // are listed together in the "unfinished work" strip, from the course itself.
+            const notBuiltAtAll = retryItems.filter((x) => !x.retryParts);
+            if (notBuiltAtAll.length) {
+              const nb = notBuiltAtAll.map((x) => x.mod.moduleNumber).join(", ");
+              studio.setStatusBanner("Module" + (notBuiltAtAll.length === 1 ? " " : "s ") + nb + (notBuiltAtAll.length === 1 ? " wasn't" : " weren't") + " built.",
+                { label: "Try again", run: () => runModuleBatch(notBuiltAtAll, "Trying again for Module" + (notBuiltAtAll.length === 1 ? " " : "s ") + nb) });
+            } else if (message) studio.setStatusBanner(message);
           }
         } finally {
           batchEndRef.current = null;
@@ -6653,8 +6670,9 @@
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
               const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1));
-              // Two run at once at about 20 s each, and free tiers allow roughly 10 requests a minute.
-              const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, requests / 10)));
+              // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
+              const free = window.AiProviders && window.AiProviders.isFreeTier();
+              const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, free ? requests / 10 : 0)));
               const highMin = Math.max(lowMin + 1, Math.round(lowMin * 2));
               const skipped = modules.length - targets.length;
               return (
@@ -6880,6 +6898,51 @@
                       </div>
                       )}
                     </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {unfinishedOpen && (() => {
+              const un = unfinishedAiWork();
+              const start = (entries, title) => { setUnfinishedOpen(false); retryUnfinished(entries, title); };
+              return (
+                <div className="fixed inset-0 z-[60] bg-slate-900/55 flex items-center justify-center p-4" data-unfinished-dialog onClick={(e) => { if (e.target === e.currentTarget) setUnfinishedOpen(false); }}>
+                  <div role="dialog" aria-modal="true" aria-labelledby="unfinished-title" className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col text-xs">
+                    <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+                      <div>
+                        <h3 id="unfinished-title" className="text-sm font-bold text-slate-900">What the AI didn&rsquo;t finish</h3>
+                        <p className="text-slate-600 mt-0.5">Try again for anything here, or keep what&rsquo;s there and it won&rsquo;t be listed again. Trying again runs in the progress window, at a pace your key can handle.</p>
+                      </div>
+                      <button type="button" onClick={() => setUnfinishedOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold shrink-0">Close</button>
+                    </div>
+                    <div className="p-4 overflow-y-auto space-y-3">
+                      {!un.length && <p className="text-emerald-800 font-semibold">Nothing left: everything the AI was asked to write is there.</p>}
+                      {un.map((x) => (
+                        <div key={x.mod.moduleNumber} className="border border-slate-200 rounded-lg" data-unfinished-module={x.mod.moduleNumber}>
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+                            <strong className="text-slate-900">Module {x.mod.moduleNumber}: {OerRemixCore.stripModulePrefix(x.mod.title)}</strong>
+                            <button type="button" data-unfinished-retry-module={x.mod.moduleNumber} onClick={() => start([x], "Trying again for Module " + x.mod.moduleNumber)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Try again for this module</button>
+                          </div>
+                          <ul className="divide-y divide-slate-100">
+                            {x.items.map((it) => (
+                              <li key={it.type + it.key} className="flex items-start justify-between gap-2 px-3 py-1.5" data-unfinished-item={it.key}>
+                                <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
+                                <span className="flex gap-1.5 shrink-0">
+                                  <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
+                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the book version"}</button>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                    {un.length > 0 && (
+                      <div className="p-4 border-t border-slate-200 flex justify-end">
+                        <button type="button" data-unfinished-dialog-retry-all onClick={() => start(un, "Trying again for what the AI didn't finish")} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">Try again for all ({un.reduce((t, y) => t + y.items.length, 0)})</button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -7695,6 +7758,25 @@
                     </div>
                   )}
 
+                  {/* Everything the AI didn't finish, in one place (built from the course, so it's always current). */}
+                  {(() => {
+                    const un = unfinishedAiWork();
+                    if (!un.length) return null;
+                    const count = un.reduce((t, x) => t + x.items.length, 0);
+                    const kinds = [...new Set(un.flatMap((x) => x.items.map((i) => i.label)))];
+                    return (
+                      <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap" data-unfinished-strip>
+                        <span className="text-amber-950">
+                          <strong>The AI didn&rsquo;t finish {count} item{count === 1 ? "" : "s"} in {un.length} module{un.length === 1 ? "" : "s"}</strong>
+                          {" "}({kinds.slice(0, 4).join(", ")}{kinds.length > 4 ? ", …" : ""}). Book versions are in place where there are any.
+                        </span>
+                        <span className="flex gap-2 shrink-0">
+                          <button type="button" data-unfinished-show onClick={() => setUnfinishedOpen(true)} className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 font-semibold text-amber-950">Show me</button>
+                          <button type="button" data-unfinished-retry-all onClick={() => retryUnfinished(un, "Trying again for what the AI didn't finish")} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">Try again for all</button>
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {renderReadingProposals(true)}
 
                   {/* Module Accordion Cards (start collapsed) */}
@@ -9663,7 +9745,7 @@
                         { ok: !emptyQuiz.length, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
                         ...(() => {
                           const un = unfinishedAiWork();
-                          return studio.apiKey ? [{ ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all" }] : [];
+                          return studio.apiKey ? [{ ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
                         })(),
                         ...(() => {
                           const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
