@@ -1,6 +1,6 @@
 /*
  * OER Remix & Publish — import and publishing engine for remix.html. Plain JavaScript (no JSX).
- * Depends on JSZip, mammoth and assets/oer-remix-core.js. Exposes window.OerRemixPublish.
+ * Depends on assets/lazy-libs.js (loads JSZip and mammoth on first use) and assets/oer-remix-core.js. Exposes window.OerRemixPublish.
  *
  *  - Imports EPUB and Word (.docx) files into chapters + images (stored in IndexedDB).
  *  - Assembles a course reader (About page, one page per module, Attributions page).
@@ -185,6 +185,7 @@
   const IMAGE_MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", svg: "image/svg+xml", webp: "image/webp" };
 
   async function parseEpubFile(file) {
+    await global.needLib("jszip");
     const zip = await JSZip.loadAsync(file);
     const readText = async (p) => (zip.file(p) ? zip.file(p).async("string") : "");
     const xml = (s) => new DOMParser().parseFromString(s, "application/xml");
@@ -247,6 +248,7 @@
   }
 
   async function parseDocxFile(file) {
+    await global.needLib("mammoth");
     const images = {};
     let count = 0;
     const result = await mammoth.convertToHtml(
@@ -768,6 +770,7 @@
   // reads: META-INF/container.xml → OEBPS/content.opf, a <title> in every page, and JPG/PNG/GIF
   // images referenced relative to the page.
   async function buildEpub(book) {
+    await global.needLib("jszip");
     const zip = new JSZip();
     const x = (v) => OerRemixCore.escapeHtml(v);
     zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
@@ -832,6 +835,7 @@
 
   // A static site for GitHub Pages (or any web host). Returns { blob, fileCount }.
   async function buildWebsiteZip(book, epubBlob, settings) {
+    await global.needLib("jszip");
     const zip = new JSZip();
     const x = (v) => OerRemixCore.escapeHtml(v);
     const fileFor = (slug) => (slug === "about" ? "index.html" : slug + ".html");

@@ -131,7 +131,6 @@
   // ---- Gemini ----
   const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
   const geminiModelCache = new Map(); // key -> discovered model names (one lookup per session)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // A wait the Cancel button can stop.
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     if (signal && signal.aborted) { const e = new Error("Cancelled."); e.cancelled = true; reject(e); return; }

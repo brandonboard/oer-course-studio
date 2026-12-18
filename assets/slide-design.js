@@ -71,7 +71,7 @@
 
   // Reads colors and fonts from a PowerPoint file's theme, to match a deck the user already has.
   async function themeFromPptx(file) {
-    if (!global.JSZip) throw new Error("The file reader isn't loaded.");
+    await global.needLib("jszip");
     const zip = await global.JSZip.loadAsync(file);
     const name = Object.keys(zip.files).find((n) => /^ppt\/theme\/theme\d*\.xml$/.test(n));
     if (!name) throw new Error("No theme was found in that file.");

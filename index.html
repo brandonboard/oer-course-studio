@@ -7,23 +7,21 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="assets/lazy-libs.js?v=2027-01-30"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-29"></script>
-  <script src="assets/ai-providers.js?v=2027-01-29"></script>
-  <script src="assets/studio-store.js?v=2027-01-29"></script>
-  <script src="assets/studio-shell.js?v=2027-01-29"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-29"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-29"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-29"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-29"></script>
-  <script src="assets/openstax-content.js?v=2027-01-29"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-29"></script>
-  <script src="assets/slide-design.js?v=2027-01-29"></script>
-  <script src="assets/course-extras.js?v=2027-01-29"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-29"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-30"></script>
+  <script src="assets/ai-providers.js?v=2027-01-30"></script>
+  <script src="assets/studio-store.js?v=2027-01-30"></script>
+  <script src="assets/studio-shell.js?v=2027-01-30"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-30"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-30"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-30"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-30"></script>
+  <script src="assets/openstax-content.js?v=2027-01-30"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-30"></script>
+  <script src="assets/slide-design.js?v=2027-01-30"></script>
+  <script src="assets/course-extras.js?v=2027-01-30"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-30"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -53,11 +51,6 @@
     const ACTIVE_PROJECT_KEY = "iai_active_project_id_v1";
     const PROJECT_DATA_PREFIX = "iai_project_data_";
     const LAST_BACKUP_PREFIX = "iai_last_backup_";
-
-    if (window.pdfjsLib) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-    }
 
     const MODALITY_OPTIONS = [
       "In-Person",
@@ -407,17 +400,6 @@
       return src && m.sectionLabel ? (src.title || "OER Resource") + " — " + m.sectionLabel : null;
     }
 
-    // The reading for an outcome: the AI review's best match when one exists, else the keyword check's.
-    function suggestedReadingForConcept(audit, sources, part = 0) {
-      const r = audit && audit.aiReview;
-      if (r && r.bestSourceId) {
-        const best = (r.perSource || []).find((x) => x.sourceId === r.bestSourceId);
-        const src = (sources || []).find((x) => x.id === r.bestSourceId);
-        const sec = best && (best.sections[part] || best.sections[0]);
-        if (src && sec) return (src.title || "OER Resource") + " — " + sec.label;
-      }
-      return readingForConcept(audit, sources, part);
-    }
 
     // Every reasonable reading for an outcome, best first: the AI review's best resource (this week's
     // section first), its other matching resources, then the keyword check's strong and partial matches.
@@ -597,13 +579,6 @@
         const w = auditOf(n)?.matches?.[0]?.words || 0;
         return 1 + Math.min(2, w / 3000); // a long reading counts up to 3× a short one
       };
-      // Sections that are some outcome's best match aren't reused for another outcome's later weeks.
-      const taken = new Set(ordered.map((n) => auditOf(n)?.matches?.[0]).filter(Boolean).map((m) => m.sourceId + "|" + m.sectionLabel));
-      const readingFor = (n, part = 0) => {
-        const own = auditOf(n)?.matches?.[0];
-        const others = new Set([...taken].filter((k) => !own || k !== own.sourceId + "|" + own.sectionLabel));
-        return readingForConcept(auditOf(n), sources, part, others);
-      };
       const shortTitle = titleForOutcomes;
 
       // Units of one or more modules: each is { nodes, parts }.
@@ -778,12 +753,14 @@
 
     async function extractTextFromUploadedFile(file) {
       const name = (file.name || "").toLowerCase();
-      if (name.endsWith(".docx") && window.mammoth) {
+      if (name.endsWith(".docx")) {
+        await window.needLib("mammoth");
         const arrayBuffer = await file.arrayBuffer();
         const result = await window.mammoth.extractRawText({ arrayBuffer });
         return result.value || "";
       }
-      if (name.endsWith(".pdf") && window.pdfjsLib) {
+      if (name.endsWith(".pdf")) {
+        await window.needLib("pdfjs");
         const arrayBuffer = await file.arrayBuffer();
         const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
         const pages = [];
@@ -2884,7 +2861,6 @@
       const [aiProgress, setAiProgress] = useState(null);
       const [buildConfirmation, setBuildConfirmation] = useState(null);
       const [undoSnapshot, setUndoSnapshot] = useState(null);
-      const [lastSavedTime, setLastSavedTime] = useState(() => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       const [showQuickStart, setShowQuickStart] = useState(() => {
         try { return localStorage.getItem("iai_hide_quickstart") !== "true"; } catch (e) { return true; }
       });
@@ -3106,12 +3082,53 @@
           return JSON.stringify({ ...snap, updatedAt: 0, graph: { ...(snap.graph || {}), nodes } });
         } catch (e) { return ""; }
       };
+      // Saves wait for a pause (SAVE_DELAY_MS) so typing doesn't write the whole course on every key.
+      // A pending save is written at once when the tab is hidden or closed, before another course
+      // opens, and before anything reads the saved copy (backups, duplicating). Each pending save
+      // carries its course id, so it can never land on another course.
+      const SAVE_DELAY_MS = 400;
+      const pendingSaveRef = useRef(null); // { id, snap }
+      const saveTimerRef = useRef(null);
+      const savedCourseIdRef = useRef(null); // the course the last save was for
+      const flushSave = () => {
+        clearTimeout(saveTimerRef.current);
+        const p = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        if (!p) return;
+        lastSavedBodyRef.current = bodyOf(p.snap);
+        saveProjectToStorage(p.id, p.snap);
+        studio.markSaved();
+      };
+      const flushSaveRef = useRef(flushSave);
+      flushSaveRef.current = flushSave;
+      // A course being deleted must not be written back by a save that was waiting.
+      const dropPendingSave = (id) => {
+        if (pendingSaveRef.current && (!id || pendingSaveRef.current.id === id)) {
+          clearTimeout(saveTimerRef.current);
+          pendingSaveRef.current = null;
+        }
+      };
+      useEffect(() => {
+        const flushNow = () => flushSaveRef.current();
+        const onHide = () => { if (document.visibilityState === "hidden") flushNow(); };
+        window.addEventListener("pagehide", flushNow);
+        window.addEventListener("beforeunload", flushNow);
+        document.addEventListener("visibilitychange", onHide);
+        return () => {
+          window.removeEventListener("pagehide", flushNow);
+          window.removeEventListener("beforeunload", flushNow);
+          document.removeEventListener("visibilitychange", onHide);
+        };
+      }, []);
       useEffect(() => {
         if (!activeProjectId) return;
-        const snap = buildCurrentProjectSnapshot(activeProjectId, isSampleCourse);
-        lastSavedBodyRef.current = bodyOf(snap);
-        saveProjectToStorage(activeProjectId, snap);
-        setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        // Another course was waiting to be saved (the course just changed): write it first.
+        if (pendingSaveRef.current && pendingSaveRef.current.id !== activeProjectId) flushSave();
+        pendingSaveRef.current = { id: activeProjectId, snap: buildCurrentProjectSnapshot(activeProjectId, isSampleCourse) };
+        clearTimeout(saveTimerRef.current);
+        // A course that just opened (first load, switching, a new course) is saved at once; edits wait.
+        if (savedCourseIdRef.current !== activeProjectId) { savedCourseIdRef.current = activeProjectId; flushSave(); return; }
+        saveTimerRef.current = setTimeout(() => flushSaveRef.current(), SAVE_DELAY_MS);
       }, [
         activeProjectId,
         isSampleCourse,
@@ -3249,6 +3266,7 @@
       }, [activeProjectId]);
 
       const handleDuplicateProject = (sourceId) => {
+        flushSave();
         try {
           const raw = localStorage.getItem(PROJECT_DATA_PREFIX + sourceId);
           if (!raw) return;
@@ -3271,6 +3289,7 @@
       };
 
       const handleConfirmedDeleteProject = (targetId) => {
+        dropPendingSave(targetId);
         const remaining = projects.filter((p) => p.id !== targetId);
         try {
           localStorage.removeItem(PROJECT_DATA_PREFIX + targetId);
@@ -3765,7 +3784,6 @@
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling,
             slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it later." }));
         };
-        const progress = (title, step, from, to, expect) => {}; // replaced by stage()
         if (!batch && !retryParts && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
@@ -5124,6 +5142,7 @@
           let sampleNote = "";
           if (sampleIds.length && sampleChoice === "delete") {
             sampleIds.forEach((id) => {
+              dropPendingSave(id);
               try { localStorage.removeItem(PROJECT_DATA_PREFIX + id); } catch (e) {}
               try { OerRemixCore.deleteRemix(id); } catch (e) {}
             });
@@ -5314,7 +5333,6 @@
       };
 
       // ---- Supporting materials (per module) ----
-      const [generatingMaterial, setGeneratingMaterial] = useState(null); // "modNum:kind"
       const [progressTick, setProgressTick] = useState(0);
       useEffect(() => {
         if (!aiProgress || (!aiProgress.wait && !aiProgress.tasks) || aiProgress.done) return undefined;
@@ -7180,6 +7198,7 @@
       };
 
       const handleDownloadCanvasCommonCartridge = async (opts = {}) => {
+        try { await window.needLib("jszip"); } catch (e) { studio.setStatusBanner(e.message); return; }
         if (!window.JSZip || !window.CanvasCartridge) {
           studio.setStatusBanner("The export libraries are still loading. Try again in a moment.");
           return;
@@ -7672,6 +7691,7 @@
       };
 
       const handleDownloadCourseJsonBackup = () => {
+        flushSave();
         let projectSnapshot = null;
         try { projectSnapshot = JSON.parse(localStorage.getItem(PROJECT_DATA_PREFIX + activeProjectId) || "null"); } catch (e) {}
         const payload = {

@@ -105,43 +105,9 @@
     }, []);
     const [isGenerating, setIsGenerating] = useState(false);
 
-    // Save automatically whenever any workspace slice changes
-    useEffect(() => {
-      try {
-        const payload = {
-          version: 8,
-          savedAt: Date.now(),
-          selectedPresetKey,
-          courseCode,
-          courseTitle,
-          courseDescription,
-          oerSources,
-          aiAuditMap,
-          desiredModuleCount,
-          courseModality,
-          generatedModulePlan,
-          graph: {
-            nodes: graph.nodes.map(({ id, origin, parentIaiId, label, module, bloom, skosUri, description, oerIdea }) => ({
-              id, origin: origin || "iai", parentIaiId, label, module, bloom, skosUri, description, oerIdea
-            })),
-            edges: graph.edges
-          },
-          selectedNodeId,
-          assessTargetId,
-          syllabusText,
-          generatedAssessment,
-          targetCourseCode,
-          targetCourseTitle,
-          targetCourseDesc
-        };
-        localStorage.setItem(E.STORAGE_KEY, JSON.stringify(payload));
-        setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-      } catch (e) {}
-    }, [
-      selectedPresetKey, courseCode, courseTitle, courseDescription, oerSources, aiAuditMap,
-      desiredModuleCount, courseModality, generatedModulePlan, graph, selectedNodeId,
-      assessTargetId, syllabusText, generatedAssessment, targetCourseCode, targetCourseTitle, targetCourseDesc
-    ]);
+    // The course itself is saved by the page (per course, in iai_project_data_<id>); it calls markSaved
+    // so the header can show when. The older shared workspace record is only read, for very old workspaces.
+    const markSaved = useCallback(() => setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), []);
 
     // AI settings changed in another tab apply here too. Course content does not: each tab keeps the
     // course it has open (pulling in another tab's course here would then be saved over this one).
@@ -291,7 +257,7 @@
       assessTargetId, setAssessTargetId, generatedAssessment, setGeneratedAssessment,
       targetCourseCode, setTargetCourseCode, targetCourseTitle, setTargetCourseTitle,
       targetCourseDesc, setTargetCourseDesc,
-      apiKey, setApiKey, lastSavedTime, statusBanner, setStatusBanner, getStatusBanner, statusAction, statusIssues, dismissStatusIssue, clearStatusIssues,
+      apiKey, setApiKey, lastSavedTime, markSaved, statusBanner, setStatusBanner, getStatusBanner, statusAction, statusIssues, dismissStatusIssue, clearStatusIssues,
       isGenerating, callGeminiJson, callAiJson, syncDownstreamStages,
       aiProvider, aiModel, aiProviderLabel, saveApiConfig,
       handleSelectPreset, handleGenerateGraph,

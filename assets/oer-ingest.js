@@ -8,7 +8,7 @@
 //    read it, and asks for the book as a PDF, EPUB or Word file instead.
 // Imported text is stored in IndexedDB in the same format Remix & Publish uses, so a
 // book added here can also be used to build the course reader.
-// Depends on JSZip, mammoth, pdf.js, oer-remix-publish.js and oer-coverage.js.
+// Depends on lazy-libs.js (loads pdf.js on first use), oer-remix-publish.js and oer-coverage.js.
 (function (global) {
   "use strict";
   const P = () => global.OerRemixPublish;
@@ -188,6 +188,7 @@
   // PDF: sections come from the PDF's bookmarks (outline). Without bookmarks the book is
   // split into 5-page chunks, and the app says the check is less precise.
   async function parsePdfFile(file, onProgress) {
+    await global.needLib("pdfjs");
     const pdfjs = global.pdfjsLib;
     if (!pdfjs) throw new Error("The PDF reader didn't load.");
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
