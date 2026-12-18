@@ -2452,6 +2452,120 @@
       );
     }
 
+    // Publisher crosswalk: faculty paste their current textbook's table of contents; each chapter is matched to
+    // an OpenStax book's sections (or a whole chapter), and the matches can be added to modules as readings.
+    function parseToc(text) {
+      const lines = String(text || "").split(/\r?\n/).map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
+      const isChapter = (l) => /^\s*(chapter|unit|part|module|ch\.?)\s*\d+/i.test(l) || /^\d+\s*[.:)\-–]?\s+[A-Za-z]/.test(l.trim()) && !/^\d+\.\d+/.test(l.trim());
+      const anyChapter = lines.some(isChapter);
+      const out = [];
+      lines.forEach((l) => {
+        const t = l.trim().replace(/^[-•*]\s*/, "");
+        if (!anyChapter || isChapter(l)) out.push({ title: t.replace(/^(chapter|unit|part|module|ch\.?)\s*\d+\s*[.:)\-–]?\s*/i, "").replace(/^\d+\s*[.:)\-–]?\s+/, "") || t, label: t, text: "" });
+        else if (out.length) out[out.length - 1].text += (out[out.length - 1].text ? "; " : "") + t.replace(/^\d+(\.\d+)+\s*/, "");
+      });
+      return out.slice(0, 60);
+    }
+    function PublisherCrosswalk({ defaultSlug, modules, onUse }) {
+      const [books, setBooks] = useState([]);
+      const [slug, setSlug] = useState(defaultSlug || "");
+      const [toc, setToc] = useState("");
+      const [rows, setRows] = useState(null); // [{ chapter, matches, wholeChapter, pick: "whole" | Set of numbers, mod }]
+      const [busy, setBusy] = useState(false);
+      const [copied, setCopied] = useState("");
+      useEffect(() => { window.OerCoverage.openStaxIndexReady.then((b) => setBooks(Object.values(b).map((x) => ({ slug: x.slug, title: x.title })).sort((a, c) => a.title.localeCompare(c.title)))); }, []);
+      useEffect(() => { if (!slug && defaultSlug) setSlug(defaultSlug); }, [defaultSlug]);
+      const run = async () => {
+        const chapters = parseToc(toc);
+        if (!chapters.length || !slug) return;
+        setBusy(true);
+        try {
+          const res = await window.OerCoverage.crosswalk(slug, chapters);
+          setRows(res.map((r, i) => ({ ...r, pick: r.wholeChapter ? "whole" : (r.matches[0] && r.matches[0].strength !== "weak" ? [r.matches[0].number] : []), mod: modules[i] ? modules[i].moduleNumber : "" })));
+        } finally { setBusy(false); }
+      };
+      const setRow = (i, patch) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+      const chosen = (r) => (r.pick === "whole" && r.wholeChapter ? r.wholeChapter.sections.map((x) => x.number + " " + x.title) : r.matches.filter((m) => (r.pick || []).includes(m.number)).map((m) => m.number + " " + m.title));
+      const ready = (rows || []).filter((r) => r.mod !== "" && chosen(r).length);
+      const csv = () => {
+        const q = (t) => (/[",\n]/.test(String(t)) ? '"' + String(t).replace(/"/g, '""') + '"' : String(t));
+        return [["Your textbook's chapter", "OpenStax sections", "Module"], ...(rows || []).map((r) => [r.chapter.label, chosen(r).join("; "), r.mod ? "Module " + r.mod : ""])].map((x) => x.map(q).join(",")).join("\n");
+      };
+      const bookTitle = (books.find((b) => b.slug === slug) || {}).title || "";
+      return (
+        <details className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm" data-crosswalk>
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700">Coming from a publisher textbook? Map its chapters to OpenStax</summary>
+          <div className="mt-3 space-y-3 text-[12px]">
+            <p className="text-slate-600">Paste your current textbook&rsquo;s table of contents (one chapter per line; section lines under a chapter help the match). Each chapter is matched to the OpenStax book&rsquo;s sections by topic. Check the matches, choose a module for each, then add them as readings.</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="md:col-span-2 block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">Table of contents</span>
+                <textarea rows={7} value={toc} onChange={(e) => setToc(e.target.value)} data-crosswalk-toc aria-label="Your textbook's table of contents"
+                  placeholder={"Chapter 6 A Tour of the Cell\n  6.1 Biologists use microscopes\n  6.2 Eukaryotic cells have internal membranes\nChapter 7 Membrane Structure and Function\n…"}
+                  className="w-full p-2 border border-slate-300 rounded-md font-mono text-[12px]" />
+              </label>
+              <div className="space-y-2">
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">OpenStax book</span>
+                  <select value={slug} onChange={(e) => { setSlug(e.target.value); setRows(null); }} data-crosswalk-book className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">
+                    <option value="">Choose a book…</option>
+                    {books.map((b) => <option key={b.slug} value={b.slug}>{b.title}</option>)}
+                  </select>
+                </label>
+                <button type="button" data-crosswalk-run disabled={!toc.trim() || !slug || busy} onClick={run} className="w-full py-2 rounded-md bg-slate-800 text-white font-bold disabled:opacity-40">{busy ? "Matching…" : "Match chapters"}</button>
+                <p className="text-[11px] text-slate-500">{parseToc(toc).length ? parseToc(toc).length + " chapter" + (parseToc(toc).length === 1 ? "" : "s") + " found." : ""}</p>
+              </div>
+            </div>
+            {rows && (
+              <div className="space-y-2" data-crosswalk-results>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead><tr className="text-left text-slate-600"><th className="p-1.5 border-b">Your chapter</th><th className="p-1.5 border-b">{bookTitle || "OpenStax"}: matches</th><th className="p-1.5 border-b">Module</th></tr></thead>
+                    <tbody>
+                      {rows.map((r, i) => (
+                        <tr key={i} className="align-top" data-crosswalk-row={i}>
+                          <td className="p-1.5 border-b font-semibold text-slate-800">{r.chapter.label}</td>
+                          <td className="p-1.5 border-b space-y-0.5">
+                            {r.wholeChapter && (
+                              <label className="flex items-start gap-1.5 font-semibold text-emerald-900">
+                                <input type="radio" name={"cw-" + i} checked={r.pick === "whole"} onChange={() => setRow(i, { pick: "whole" })} />
+                                Whole chapter {r.wholeChapter.number} {r.wholeChapter.name} ({r.wholeChapter.sections.length} sections)
+                              </label>
+                            )}
+                            {r.wholeChapter && <label className="flex items-start gap-1.5"><input type="radio" name={"cw-" + i} checked={r.pick !== "whole"} onChange={() => setRow(i, { pick: r.matches[0] ? [r.matches[0].number] : [] })} />Pick sections</label>}
+                            {(!r.wholeChapter || r.pick !== "whole") && r.matches.map((m) => (
+                              <label key={m.number} className={"flex items-start gap-1.5 " + (r.wholeChapter ? "ml-5" : "")}>
+                                <input type="checkbox" checked={(r.pick || []).includes(m.number)} onChange={(e) => setRow(i, { pick: e.target.checked ? [...(r.pick || []), m.number] : (r.pick || []).filter((x) => x !== m.number) })} />
+                                <span>{m.number} {m.title} <span className={"text-[10px] font-semibold " + (m.strength === "strong" ? "text-emerald-700" : m.strength === "partial" ? "text-amber-700" : "text-slate-500")}>({m.strength} match)</span></span>
+                              </label>
+                            ))}
+                            {!r.matches.length && <span className="text-slate-500">No match in this book. Try another book, or add a reading by hand.</span>}
+                          </td>
+                          <td className="p-1.5 border-b">
+                            <select value={r.mod} onChange={(e) => setRow(i, { mod: e.target.value === "" ? "" : Number(e.target.value) })} aria-label={"Module for " + r.chapter.label} className="px-1.5 py-1 border border-slate-300 rounded bg-white">
+                              <option value="">Don&rsquo;t add</option>
+                              {modules.map((m) => <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}</option>)}
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" data-crosswalk-use disabled={!ready.length} onClick={() => onUse(slug, ready.map((r) => ({ mod: r.mod, labels: chosen(r), part: r.pick === "whole" && r.wholeChapter ? "Chapter " + r.wholeChapter.number + " " + r.wholeChapter.name : "" })))}
+                    className="px-3 py-1.5 rounded-md bg-indigo-600 text-white font-bold disabled:opacity-40">Add {ready.length} chapter{ready.length === 1 ? "" : "s"} of readings to modules</button>
+                  <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(csv()); setCopied("Copied. Paste into a spreadsheet."); } catch (e) { setCopied("Copying was blocked by the browser."); } }} className="px-3 py-1.5 rounded-md border border-slate-300 font-semibold">Copy the crosswalk as CSV</button>
+                  <span className="text-[11px] text-slate-500" role="status">{copied}</span>
+                </div>
+                <p className="text-[11px] text-slate-500">Matches are by topic words, so check each before you assign it. Readings are added after any a module already has; nothing is removed.</p>
+              </div>
+            )}
+          </div>
+        </details>
+      );
+    }
+
     // Where slides and lecture notes are chosen: the lecture they're written for. Blank uses the course setting.
     function LectureLengthField({ mod, courseMinutes, isAsync, onChange }) {
       return (
@@ -5994,7 +6108,7 @@
           studio.setAiAuditMap(nextAudit);
           if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
           else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome." + (studio.apiKey ? " The AI review is checking the matches by meaning next." : "") + " Any reading changes are suggestions; apply them on the OER Library tab.");
+          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome." + (studio.apiKey ? " The AI coverage check can review them by meaning when you're ready." : "") + " Any reading changes are suggestions; apply them on the OER Library tab.");
           if (studio.apiKey && studio.graph.nodes.length) setPendingReviewSource(added.id);
         } finally {
           setIsAuditingOer(false);
@@ -6120,6 +6234,28 @@
           aiProgressRef.current = null;
           studio.setStatusBanner("Couldn't read " + src.title + " again: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleRereadSource(src) });
         }
+      };
+      // Crosswalk matches into module readings: the OpenStax book is added to the course if it isn't yet, and
+      // a whole chapter starts with a part break named after it.
+      const handleUseCrosswalk = async (slug, assignments) => {
+        if (!assignments.length) return;
+        let src = safeOerSources.find((x) => window.OerCoverage.catalogSlugForSource(x) === slug);
+        if (!src) {
+          const info = await window.OerIngest.analyzeLink("https://openstax.org/details/books/" + slug);
+          if (!info || info.kind !== "openstax") { studio.setStatusBanner("Couldn't add that OpenStax book to the course."); return; }
+          src = { id: "oer_" + Date.now().toString(36), title: info.title, author: "OpenStax", url: info.url, license: info.license, catalogSlug: info.slug, chapters: "" };
+          await attachSource(src);
+        }
+        const byNum = {};
+        assignments.forEach(({ mod, labels, part }) => {
+          const cur = byNum[mod] || [...(remixData.remixPlan[mod] || [])];
+          if (part) cur.push({ id: "rx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: "part", title: part });
+          labels.forEach((l) => cur.push(OerRemixCore.newReaderItem(src, l)));
+          byNum[mod] = cur;
+        });
+        setReaderItemsMany(byNum);
+        const n = assignments.reduce((t, a) => t + a.labels.length, 0);
+        studio.setStatusBanner("Added " + n + " reading" + (n === 1 ? "" : "s") + " from " + src.title + " to " + Object.keys(byNum).length + " module" + (Object.keys(byNum).length === 1 ? "" : "s") + ". Check them in each module's Readings.");
       };
       const handleUploadResource = (file) => {
         if (!file) return;
@@ -10061,6 +10197,12 @@
                   )}
 
 
+
+                  <PublisherCrosswalk
+                    defaultSlug={(safeOerSources.map((x) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(x)).find(Boolean)) || ""}
+                    modules={modules}
+                    onUse={handleUseCrosswalk}
+                  />
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
