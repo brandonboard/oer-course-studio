@@ -49,7 +49,8 @@
     essay: "essay_question",
     matching: "matching_question",
     multiple_answers: "multiple_answers_question",
-    fill_in_blanks: "fill_in_multiple_blanks_question"
+    fill_in_blanks: "fill_in_multiple_blanks_question",
+    formula: "calculated_question"
   };
   const CC_PROFILE = {
     multiple_choice: "cc.multiple_choice.v0p1",
@@ -59,7 +60,8 @@
     essay: "cc.essay.v0p1",
     matching: "cc.essay.v0p1",
     multiple_answers: "cc.multiple_response.v0p1",
-    fill_in_blanks: "cc.essay.v0p1"
+    fill_in_blanks: "cc.essay.v0p1",
+    formula: "cc.fib.v0p1"
   };
   const mat = (html) => '<material><mattext texttype="text/html">' + x(html) + "</mattext></material>";
   const meta = (label, value) => "<qtimetadatafield><fieldlabel>" + x(label) + "</fieldlabel><fieldentry>" + x(value) + "</fieldentry></qtimetadatafield>";
@@ -78,7 +80,10 @@
           return { ...qIn, type: "essay", html: (qIn.html || para(qIn.text)) + "<p>Match each numbered item with a lettered answer (write pairs like 1-C):</p><ol>" +
             pairs.map((p) => "<li>" + x(p.left) + "</li>").join("") + "</ol><ol type='A'>" + shown.map((a) => "<li>" + x(a) + "</li>").join("") + "</ol>" };
         })()
-      : forCc && qIn.type === "fill_in_blanks"
+      : forCc && qIn.type === "formula"
+        // Common Cartridge has no algorithmic type: other LMSs get one version of it as a numeric question.
+        ? (() => { const v = global.CourseExtras.formulaInstance(qIn, "cc"); return { ...qIn, type: "numerical", text: v.text, html: null, exact: Number(v.answer.toFixed(qIn.answerDecimals ?? 2)), margin: qIn.tolerance || 0 }; })()
+        : forCc && qIn.type === "fill_in_blanks"
         // Common Cartridge has no multi-blank type: other LMSs get it as a question with blanks to fill in by hand.
         ? { ...qIn, type: "essay", html: para(String(qIn.text || "").replace(/\[(b\d+)\]/g, "_____")) }
         : qIn;
@@ -101,6 +106,21 @@
       const correctId = answerIds[Math.max(0, Math.min(choices.length - 1, q.correct || 0))];
       res += '<respcondition continue="No"><conditionvar><varequal respident="response1">' + correctId + '</varequal></conditionvar><setvar action="Set" varname="SCORE">100</setvar>' +
         (q.correctFeedback ? '<displayfeedback feedbacktype="Response" linkrefid="correct_fb"/>' : "") + "</respcondition>";
+    } else if (type === "formula") {
+      // Canvas's formula (calculated) question: [name] in the text, variable ranges, the formula, and 20
+      // worked sets of numbers. The answers are computed here, so grading doesn't depend on Canvas re-reading
+      // the formula; Canvas hands each student one of the sets.
+      presentation += '<response_str ident="response1" rcardinality="Single"><render_fib fibtype="Decimal"><response_label ident="answer1"/></render_fib></response_str>';
+      res += '<respcondition title="correct"><conditionvar><other/></conditionvar><setvar varname="SCORE" action="Set">100</setvar></respcondition>' +
+        '<respcondition title="incorrect"><conditionvar><not><other/></not></conditionvar><setvar varname="SCORE" action="Set">0</setvar></respcondition>';
+      const sets = [];
+      for (let k = 0; k < 20; k++) { const v = global.CourseExtras.formulaInstance(q, "set" + k); if (Number.isFinite(v.answer)) sets.push(v); }
+      const dp = q.answerDecimals ?? 2;
+      q.calc = "<itemproc_extension><calculated><answer_tolerance>" + (Number(q.tolerance) || 0) + "</answer_tolerance>" +
+        '<formulas decimal_places="' + dp + '"><formula>' + x(q.formula) + "</formula></formulas><vars>" +
+        (q.variables || []).map((v) => '<var name="' + x(v.name) + '" scale="' + (v.decimals || 0) + '"><min>' + v.min + "</min><max>" + v.max + "</max></var>").join("") +
+        "</vars><var_sets>" + sets.map((v, k) => '<var_set ident="' + (k + 1) + '">' + Object.entries(v.values).map(([n, val]) => '<var name="' + x(n) + '">' + val + "</var>").join("") + "<answer>" + Number(v.answer.toFixed(dp)) + "</answer></var_set>").join("") +
+        "</var_sets></calculated></itemproc_extension>";
     } else if (type === "multiple_answers") {
       // Select all that apply: full credit only for exactly the correct set.
       const right = new Set((q.correctSet || []).filter((i) => i >= 0 && i < choices.length));
@@ -153,7 +173,7 @@
     if (q.incorrectFeedback && type !== "essay") res += other("Yes", "general_incorrect_fb");
     res += "</resprocessing>";
     presentation += "</presentation>";
-    return header + presentation + res +
+    return header + presentation + res + (type === "formula" && q.calc ? q.calc : "") +
       fb("general_fb", q.generalFeedback) + fb("correct_fb", q.correctFeedback) + fb("general_incorrect_fb", q.incorrectFeedback) +
       "</item>";
   }
@@ -549,6 +569,7 @@
       }
       if (q.type === "short_answer" || q.type === "essay") return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
       const right = feedback ? { correctFeedback: "Correct." + (why ? " " + why : ""), incorrectFeedback: "Not quite." + (why ? " " + why : "") } : {};
+      if (q.type === "formula" && q.formula && (q.variables || []).length) return { type: "formula", text: q.question, html, points: 1, variables: q.variables, formula: q.formula, tolerance: q.tolerance || 0, answerDecimals: q.answerDecimals ?? 2, generalFeedback: feedback ? why : "" };
       if (q.type === "numeric" && Number.isFinite(Number(q.answer))) return { type: "numerical", text: q.question, html, points: 1, exact: Number(q.answer), margin: Math.abs(Number(q.tolerance) || 0), ...right };
       if (q.type === "multiple_answers" && (q.options || []).length >= 2) return { type: "multiple_answers", text: q.question, html, points: 1, choices: q.options, correctSet: q.correctIndexes || [], ...right };
       if (q.type === "fill_in_blanks" && q.blanks && Object.keys(q.blanks).length) return { type: "fill_in_blanks", text: q.question, html, points: Object.keys(q.blanks).length, blanks: q.blanks, generalFeedback: feedback ? why : "" };
