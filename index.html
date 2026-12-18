@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-06" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-07" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-06"></script>
+  <script defer src="assets/theme.js?v=2027-02-07"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-06"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-07"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-06"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-06"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-06"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-06"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-06"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-06"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-06"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-06"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-06"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-07"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-07"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-07"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-07"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-07"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-07"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-07"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-07"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-07"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -4644,7 +4644,14 @@
           { key: "reading", ok: !noReading.length, nums: noReading, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", fix: noReading.length ? () => gotoModule(noReading[0]) : null, fixText: "Add readings" },
           { key: "unbuilt", ok: !unbuilt.length, nums: unbuilt, text: unbuilt.length ? "No assessments yet in Module" + (unbuilt.length === 1 ? " " : "s ") + list(unbuilt) : "Every module's assessments are built", fix: unbuilt.length ? () => { const m = modules.find((x) => x.moduleNumber === unbuilt[0]); setActiveTab("modules"); setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); } : null, fixText: "Build them" },
           { key: "data", ok: !noData.length, nums: noData, text: noData.length ? "Applied case asks for data it doesn't have: Module" + (noData.length === 1 ? " " : "s ") + list(noData) : "Applied cases have the data they mention", fix: noData.length ? () => gotoModule(noData[0]) : null, fixText: "Add data" },
-          { key: "templates", ok: !templates.length, nums: templates, text: templates.length ? "Starting text to finish in Module" + (templates.length === 1 ? " " : "s ") + list(templates) + ": the app wrote placeholders (the parts in [brackets]) that need your own words before students see them" : "No placeholder text left", fix: templates.length ? () => gotoModule(templates[0]) : null, fixText: "Edit" },
+          (() => {
+            // Each written piece that is still the app's starting template, named so it can be found.
+            const PIECE = { scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity" };
+            const pieces = templates.flatMap((n) => Object.keys(PIECE).filter((k) => (moduleAssessments[n] || {})[k] && moduleAssessments[n][k].template).map((k) => "Module " + n + " " + PIECE[k]));
+            return { key: "templates", ok: !templates.length, nums: templates,
+              text: templates.length ? "Template text to finish: " + pieces.slice(0, 6).join("; ") + (pieces.length > 6 ? "; and " + (pieces.length - 6) + " more" : "") + ". " + (studio.apiKey ? "The AI didn't write " + (pieces.length === 1 ? "it" : "these") + ", so " : "Without an AI key, ") + (pieces.length === 1 ? "it's a starting template" : "each is a starting template") + " with [bracketed] parts for your own words." : "No placeholder text left",
+              fix: templates.length ? () => setExportWalk("templates") : null, fixText: pieces.length === 1 ? "Show it" : "Show them" };
+          })(),
           { key: "emptyQuiz", ok: !emptyQuiz.length, nums: emptyQuiz, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
           ...(() => {
             const un = unfinishedAiWork();
@@ -4660,7 +4667,17 @@
           const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
           return reps.length ? [{ key: "repeats", ok: false, soft: true, text: "Same reading in more than one module: " + reps.slice(0, 3).map((r) => r.section + " (Modules " + r.nums.join(", ") + ")").join("; ") + (reps.length > 3 ? "; and " + (reps.length - 3) + " more" : ""), fix: () => setActiveTab("modules"), fixText: "Split or move them" }] : [];
         })(),
-        { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
+        (() => {
+          // Reviewing is recommended, not required: Skip review hides it until new questions need review.
+          const sig = unreviewed.map((n) => n + ":" + ((moduleAssessments[n] || {}).quiz || []).filter((q) => q.needsReview).length).join(",");
+          const skipped = unreviewed.length > 0 && studio.generatedModulePlan?.reviewSkippedFor === sig;
+          return { key: "review", ok: !unreviewed.length, soft: skipped, nums: unreviewed,
+            text: !unreviewed.length ? "Every quiz question has been reviewed"
+              : skipped ? "Quiz questions not reviewed (you chose to skip): Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed)
+              : "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) + ". Recommended, not required: built questions can be wrong or too easy.",
+            fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them",
+            ...(unreviewed.length && !skipped ? { dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), reviewSkippedFor: sig }), dismissText: "Skip review" } : {}) };
+        })(),
           { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
           { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("settings"), fixText: "Set in Course settings" }
         ];
@@ -8679,7 +8696,7 @@
               const leave = (fn) => { close(); if (fn) fn(); };
               const modOf = (n) => modules.find((m) => m.moduleNumber === n);
               const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
-              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Starting text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
+              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Template text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", license: "Licenses", firstDay: "First day of class" };
               const body = () => {
                 if (!cur) return <p className="text-emerald-800 font-semibold" data-walk-step-done>✓ That&rsquo;s done.{next ? " On to the next one." : " Everything on the list is done."}</p>;
                 switch (cur.key) {
@@ -8692,7 +8709,7 @@
                   case "templates":
                     return (
                       <div className="space-y-3" data-walk-templates>
-                        <p className="text-slate-600">These are placeholders the app wrote when there was no AI text. Replace the parts in [brackets] with your own words, then mark each one ready.</p>
+                        <p className="text-slate-600">{studio.apiKey ? "The AI didn\u2019t write these, so the app left a starting template." : "Without an AI key, the app writes a starting template for each of these."} Replace the parts in [brackets] with your own words and mark each one ready{studio.apiKey ? ", or have the AI write it again" : ""}.</p>
                         {cur.nums.map((n) => {
                           const a = moduleAssessments[n] || {};
                           const field = (key, f, label, rows = 3) => (
@@ -8702,13 +8719,19 @@
                             </label>
                           );
                           const ready = (key) => <button type="button" data-walk-template-ready={key} onClick={() => setPiece(n, key, { template: false })} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>;
+                          // Has the AI write just this piece again; the rest of the module stays as it is.
+                          const regen = (key) => studio.apiKey ? (
+                            <button type="button" data-walk-template-regen={key} disabled={generatingModNum === n || Boolean(aiProgress)}
+                              onClick={() => { const m = modOf(n); if (m) handleGenerateModuleAssessment(m, m.assessmentPlan, { update: { redo: [key] } }); }}
+                              className="ml-2 px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 font-semibold disabled:opacity-50">Write it with AI</button>
+                          ) : null;
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-2" data-walk-template-module={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</strong>
-                              {a.scenario && a.scenario.template && <div className="space-y-1"><div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}</div>}
-                              {a.discussion && a.discussion.template && <div className="space-y-1"><div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}</div>}
-                              {a.assignment && a.assignment.template && <div className="space-y-1"><div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}</div>}
-                              {a.skills && a.skills.template && <div className="space-y-1"><div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button></div>}
+                              {a.scenario && a.scenario.template && <div className="space-y-1"><div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}{regen("scenario")}</div>}
+                              {a.discussion && a.discussion.template && <div className="space-y-1"><div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}{regen("discussion")}</div>}
+                              {a.assignment && a.assignment.template && <div className="space-y-1"><div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}{regen("assignment")}</div>}
+                              {a.skills && a.skills.template && <div className="space-y-1"><div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button>{regen("skills")}</div>}
                             </div>
                           );
                         })}
