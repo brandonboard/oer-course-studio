@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-05" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-06" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-05"></script>
+  <script defer src="assets/theme.js?v=2027-02-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-05"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-05"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-05"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-05"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-05"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-05"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-05"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-05"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-05"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-05"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-05"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-05"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-05"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-05"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-06"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-06"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-06"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-06"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-06"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-06"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-06"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-06"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-06"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-06"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-06"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-06"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-06"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1051,6 +1051,58 @@
       if (!p.include.quiz || !types.length) return counts;
       for (let i = 0; i < Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0)); i++) counts[types[i % types.length]] += 1;
       return counts;
+    }
+
+    // Updating a module that's already built: keep what's there, add what's new in the plan, redo only the
+    // parts picked, and remove parts the plan no longer includes. Quiz: a newly ticked question type adds that
+    // type's share of the plan; a higher question count adds the difference. Bank: outcomes short of the
+    // per-outcome count get the rest. Materials: kinds ticked with none built yet.
+    const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity" };
+    function assessmentUpdate(plan, ex, { redo = [], materials = [], outcomeIds = [], hasAi = true } = {}) {
+      const p = normalizePlan(plan);
+      const counts = questionCountsForPlan(p);
+      const sum = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
+      const per = Math.max(0, Math.min(15, parseInt(p.bankPerOutcome, 10) || 0));
+      const e = ex || {};
+      const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).length > 0,
+        scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills) };
+      const want = { quiz: sum(counts) > 0, checkin: p.include.checkin !== false, bank: per > 0,
+        scenario: Boolean(p.include.scenario), discussion: Boolean(p.include.discussion), assignment: Boolean(p.include.assignment), skills: Boolean(p.include.skills) };
+      const parts = Object.keys(UPDATE_PART_NAMES);
+      const add = parts.filter((k) => want[k] && !has[k]);
+      const remove = parts.filter((k) => has[k] && !want[k]);
+      const redoSet = parts.filter((k) => redo.includes(k) && want[k] && has[k]);
+      // Quiz top-up, by type.
+      let quizAdd = null;
+      if (want.quiz && has.quiz && !redoSet.includes("quiz")) {
+        const exCounts = {};
+        (e.quiz || []).forEach((q) => { exCounts[q.type] = (exCounts[q.type] || 0) + 1; });
+        const addC = Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, 0]));
+        QUESTION_TYPES.forEach((t) => { if (counts[t.id] > 0 && !exCounts[t.id]) addC[t.id] = counts[t.id]; });
+        let extra = Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0)) - (e.quiz || []).length - sum(addC);
+        const ticked = QUESTION_TYPES.map((t) => t.id).filter((id) => p.types[id]);
+        for (let i = 0; extra > 0 && ticked.length; i++, extra--) addC[ticked[i % ticked.length]] += 1;
+        if (sum(addC) > 0) quizAdd = addC;
+      }
+      // Bank top-up: outcomes with fewer than the per-outcome count.
+      let bankTopUp = 0;
+      if (want.bank && has.bank && !redoSet.includes("bank")) {
+        const ids = outcomeIds.length ? outcomeIds : [""];
+        ids.forEach((id) => { const n = (e.bank || []).filter((q) => (q.outcomeId || "") === id).length; if (n < per) bankTopUp += per - n; });
+      }
+      const MAT = window.CourseExtras;
+      const newMaterials = Object.entries(p.materials || {}).filter(([k, on]) => on && !(k === "practice" && !hasAi) && !(materials || []).some((m) => m && m.type === k)).map(([k]) => k);
+      const typeWord = (id) => (QUESTION_TYPES.find((t) => t.id === id) || { label: id }).label.toLowerCase();
+      const n = (x, w) => x + " " + w + (x === 1 ? "" : (/s$/.test(w) ? "" : "s"));
+      const summary = [];
+      if (quizAdd) summary.push("add " + QUESTION_TYPES.filter((t) => quizAdd[t.id]).map((t) => n(quizAdd[t.id], typeWord(t.id) + " question")).join(" and ") + " to the quiz");
+      add.forEach((k) => summary.push("add " + (k === "quiz" ? "a quiz (" + sum(counts) + " questions)" : k === "bank" ? "a question bank (" + per + " per outcome)" : (/^[aeiou]/.test(UPDATE_PART_NAMES[k]) ? "an " : "a ") + UPDATE_PART_NAMES[k])));
+      if (bankTopUp) summary.push("add " + n(bankTopUp, "question") + " to the question bank");
+      redoSet.forEach((k) => summary.push("redo the " + UPDATE_PART_NAMES[k]));
+      remove.forEach((k) => summary.push("remove the " + UPDATE_PART_NAMES[k]));
+      newMaterials.forEach((k) => summary.push("build " + (MAT && MAT.typeInfo ? MAT.typeInfo(k).label.toLowerCase() : k)));
+      const nothing = !add.length && !remove.length && !redoSet.length && !quizAdd && !bankTopUp && !newMaterials.length;
+      return { add, remove, redo: redoSet, quizAdd, bankTopUp, newMaterials, summary, nothing, has, want, lost: [...redoSet, ...remove] };
     }
 
     // Reading and writing rates from the Rice University / Wake Forest Course Workload
@@ -3020,7 +3072,7 @@
       const moduleAssessmentsRef = useRef(moduleAssessments);
       moduleAssessmentsRef.current = moduleAssessments;
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
-      // Rebuilding a built module: everything, or only the parts picked (per module: { some, parts: [] }).
+      // Parts picked to redo from scratch when updating a built module (per module: [part, ...]).
       const [rebuildPick, setRebuildPick] = useState({});
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz");
       const [planOpenModNum, setPlanOpenModNum] = useState(null);
@@ -3910,7 +3962,19 @@
         // "quiz", "checkin", "bank", and the written pieces "scenario", "discussion", "assignment", "skills".
         // A part newly switched on in the plan has nothing to keep, so it's built too.
         const WRITTEN_KEYS = ["scenario", "discussion", "assignment", "skills"];
-        const rebuildSet = Array.isArray(opts.rebuildParts) && opts.rebuildParts.length && existing ? new Set(opts.rebuildParts) : null;
+        // opts.update ({ redo: [...] }) on a built module: keep what's there, add what's new, redo what's picked,
+        // remove what the plan dropped (see assessmentUpdate). opts.rebuildParts is the same with those parts redone.
+        const isBuiltNow = Boolean(existing && (existing.generatedAt || (existing.quiz || []).length));
+        const updateOpts = opts.update || (Array.isArray(opts.rebuildParts) && opts.rebuildParts.length ? { redo: opts.rebuildParts } : null);
+        const upd = updateOpts && isBuiltNow
+          ? assessmentUpdate(plan, existing, { redo: updateOpts.redo || [], materials: mod.materials || [], outcomeIds: getModuleOerCoverageStatus(mod).mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
+          : null;
+        if (upd && upd.nothing) {
+          if (!batch) studio.setStatusBanner("Module " + mod.moduleNumber + " already has everything in this plan. Tick Redo next to a part to rewrite it.");
+          return batch ? { built: existing, aiMissed: [], materialKinds: [], unchanged: true } : null;
+        }
+        const quizTopUp = upd ? upd.quizAdd : null;
+        const rebuildSet = upd ? new Set([...upd.redo, ...upd.add]) : null;
         if (rebuildSet) {
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
           if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
@@ -3920,7 +3984,7 @@
         const writtenOnly = rebuildSet ? new Set(WRITTEN_KEYS.filter((k) => rebuildSet.has(k))) : null;
         const rebuilding = Boolean(rebuildSet);
         const retryParts = rebuildSet
-          ? ["quiz", "checkin", "bank"].filter((k) => rebuildSet.has(k)).concat(writtenOnly.size ? ["written"] : [])
+          ? [...new Set(["quiz", "checkin", "bank"].filter((k) => rebuildSet.has(k)).concat(quizTopUp ? ["quiz"] : [], upd.bankTopUp ? ["bank"] : [], writtenOnly.size ? ["written"] : []))]
           : Array.isArray(opts.retryParts) && opts.retryParts.length
             ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])))]
             : null;
@@ -3931,19 +3995,20 @@
           : 0;
         const assessExpect = studio.apiKey ? 40 : 2;
         const assessRows = [
+          quizTopUp ? { id: "assess:quiz", part: "quiz", label: "Quiz: " + upd.summary.find((x) => / to the quiz$/.test(x)).replace(/ to the quiz$/, "").replace(/^add/, "adding") } :
           nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
           plan.include?.checkin !== false ? { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" } : null,
           wantW("scenario") ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
           wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
           wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
           wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
-          Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
+          Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
           ...assessRows,
         ].map((t) => ({ ...t, status: "pending" }));
-        const stepTitle = rebuilding ? "Rebuilding part of Module " + mod.moduleNumber + "'s assessments" : retryParts ? "Module " + mod.moduleNumber + ": writing the missing parts" : "Building Module " + mod.moduleNumber + " assessments";
+        const stepTitle = rebuilding ? "Updating Module " + mod.moduleNumber + "'s assessments" : retryParts ? "Module " + mod.moduleNumber + ": writing the missing parts" : "Building Module " + mod.moduleNumber + " assessments";
         const stage = (id, note) => {
           const k = steps.findIndex((t) => t.id === id || t.group === id);
           const group = k >= 0 ? steps[k].group : null;
@@ -3960,12 +4025,12 @@
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling,
             slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it later." }));
         };
-        if (!batch && rebuilding) {
-          const names = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab activity" };
-          const picked = [...rebuildSet].filter((k) => names[k] && (WRITTEN_KEYS.includes(k) ? plan.include?.[k] : true)).map((k) => names[k]);
-          if (!window.confirm("Rebuild Module " + mod.moduleNumber + "'s " + picked.join(", ") + "? Your edits to " + (picked.length === 1 ? "it" : "those") + " will be lost; everything else stays as it is.")) return null;
+        // Redoing or removing a part loses its edits; adding never does. (Restore the previous version undoes either.)
+        if (!batch && upd && upd.lost.length) {
+          const lost = upd.lost.map((k) => UPDATE_PART_NAMES[k]);
+          if (!window.confirm("Update Module " + mod.moduleNumber + ": " + upd.summary.join("; ") + ". Your edits to the " + lost.join(" and ") + " will be lost; everything else stays as it is. (Restore the previous version undoes this.)")) return null;
         }
-        if (!batch && !retryParts && existing && ((existing.quiz || []).length || existing.generatedAt)) {
+        if (!batch && !retryParts && !upd && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
         }
@@ -4128,12 +4193,15 @@
             // Try again asks only for the outcomes that have no bank questions yet.
             // Try again asks for the outcomes whose bank is missing or short, and only for the questions they lack.
             const aiBankFor = (o) => (prev.bank || []).filter((q) => q.outcomeId === o.id && !q.fromBook);
-            const bankOutcomes = retryParts && !rebuilding ? allBankOutcomes.filter((o) => aiBankFor(o).length < perOutcome) : allBankOutcomes;
+            // A full bank (re)build starts afresh; Try again and an update's top-up ask only for what's short.
+            const bankRedo = Boolean(rebuildSet && rebuildSet.has("bank"));
+            const bankOutcomes = retryParts && !bankRedo ? allBankOutcomes.filter((o) => aiBankFor(o).length < perOutcome) : allBankOutcomes;
             // Try again keeps the questions the AI already wrote and asks only for the rest.
-            const keptQuiz = !rebuilding && retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
-            const needCounts = { ...counts };
+            const keptQuiz = quizTopUp ? (prev.quiz || []).slice()
+              : !rebuilding && retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
+            const needCounts = quizTopUp ? { ...quizTopUp } : { ...counts };
             keptQuiz.forEach((q) => { if (needCounts[q.type] > 0) needCounts[q.type] -= 1; });
-            if (keptQuiz.length && total(needCounts) > wanted - keptQuiz.length) {
+            if (!quizTopUp && keptQuiz.length && total(needCounts) > wanted - keptQuiz.length) {
               // kept types didn't line up with the plan: take the rest from any type, largest first
               let over = total(needCounts) - (wanted - keptQuiz.length);
               QUESTION_TYPES.map((t) => t.id).sort((a, b) => (needCounts[b] || 0) - (needCounts[a] || 0)).forEach((t) => { const d = Math.min(over, needCounts[t] || 0); needCounts[t] -= d; over -= d; });
@@ -4208,7 +4276,7 @@
             // can avoid earlier ones. A part that's cut off is tried again as two smaller parts; the outcome
             // counts as missed only if no part came back.
             const bankAsk = async (o) => {
-              const had = retryParts && !rebuilding ? aiBankFor(o) : [];
+              const had = retryParts && !bankRedo ? aiBankFor(o) : [];
               const list = flat(bankCounts).slice(had.length);
               const n = Math.ceil(list.length / BATCH);
               const parts = Array.from({ length: n }, () => []);
@@ -4240,7 +4308,7 @@
               const bankRes = await bankPromise;
               const stopB = bankRes.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
               if (stopB) throw stopB.reason;
-              if (!retryParts || rebuilding) bank = [];
+              if (!retryParts || bankRedo) bank = [];
               const failedOutcomes = [];
               let shortBy = 0;
               let shortErr = null;
@@ -4266,14 +4334,15 @@
               const got = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.qs).map(normQ).filter(Boolean) : [];
               const fails = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.fails) : [{ count: total(needCounts), err: quizRes.reason }];
               got.forEach((q) => freshKeys.add(qKey(q)));
-              quiz = [...keptQuiz, ...got].slice(0, wanted);
-              const missing = wanted - quiz.length;
+              const quizTarget = quizTopUp ? keptQuiz.length + total(quizTopUp) : wanted;
+              quiz = [...keptQuiz, ...got].slice(0, quizTarget);
+              const missing = quizTarget - quiz.length;
               if (missing > 0) {
                 const have = new Set(quiz.map(qKey));
                 const fill = fromBook().items.filter((q) => !have.has(qKey(q))).slice(0, missing).map((q) => ({ ...q, fromBook: true }));
                 fill.forEach((q) => freshKeys.add(qKey(q)));
                 quiz = [...quiz, ...fill];
-                aiMissed.push({ part: "quiz", missing, fromBookCount: fill.length, what: missing + " of the " + wanted + " quiz questions", why: friendlyWhy(fails[0] && fails[0].err), rows: ["assess:quiz"] });
+                aiMissed.push({ part: "quiz", missing, fromBookCount: fill.length, what: missing + " of the " + (quizTopUp ? total(quizTopUp) + " new" : wanted) + " quiz questions", why: friendlyWhy(fails[0] && fails[0].err), rows: ["assess:quiz"] });
               }
             }
             // Check-in: its own small request.
@@ -4299,6 +4368,10 @@
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
               aiMissed.push({ part: "written", what: [wantW("scenario") && "the case", wantW("discussion") && "the discussion", wantW("assignment") && "the written assignment", wantW("skills") && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
             }
+            // An update removes the parts the plan no longer includes.
+            if (upd && upd.remove.includes("quiz")) quiz = [];
+            if (upd && upd.remove.includes("checkin")) checkIn = [];
+            if (upd && upd.remove.includes("bank")) bank = [];
             const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
             built = {
               ...base,
@@ -4310,7 +4383,7 @@
               skills: plan.include.skills ? (writtenOnly && !wantW("skills") ? prev.skills || templates.skills : normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills) : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
-              freshQuestionKeys: doQuiz || doCheck || !rebuilding ? [...freshKeys] : prev.freshQuestionKeys || [],
+              freshQuestionKeys: [...freshKeys],
               bank
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
@@ -4334,6 +4407,40 @@
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
             aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : "left a template to fill in."); } }));
+          }
+
+          if (!built && upd) {
+            // Without AI, an update keeps what's built and fills new or redone parts from the book (templates for written work).
+            stage("assess");
+            const prevA = existing || {};
+            const book = bookQuestions();
+            const qk = (q) => String((q && q.question) || "").trim().toLowerCase();
+            let quiz = prevA.quiz || [];
+            const fresh = [];
+            if (rebuildSet.has("quiz")) { quiz = book.items; fresh.push(...book.items.map(qk)); }
+            else if (quizTopUp) {
+              const have = new Set(quiz.map(qk));
+              const need = QUESTION_TYPES.reduce((t, x) => t + (quizTopUp[x.id] || 0), 0);
+              const extra = book.items.filter((q) => !have.has(qk(q))).slice(0, need);
+              fresh.push(...extra.map(qk));
+              quiz = [...quiz, ...extra];
+            }
+            if (upd.remove.includes("quiz")) quiz = [];
+            const pick = (k, tmpl) => (plan.include[k] ? (rebuildSet.has(k) ? tmpl : prevA[k] || tmpl) : null);
+            built = {
+              ...base,
+              quiz,
+              checkIn: plan.include.checkin === false ? [] : rebuildSet.has("checkin") ? book.checkIn : prevA.checkIn || [],
+              scenario: pick("scenario", templates.scenario),
+              discussion: pick("discussion", templates.discussion),
+              assignment: pick("assignment", templates.assignment),
+              skills: pick("skills", templates.skills),
+              bank: upd.remove.includes("bank") ? [] : rebuildSet.has("bank") || upd.bankTopUp ? bookBank() : prevA.bank || [],
+              renewableAssignment: prevA.renewableAssignment || { ...base.renewableAssignment, enabled: false },
+              aiWritten: Boolean(prevA.aiWritten),
+              freshQuestionKeys: fresh
+            };
+            note = prevA.planNote || "";
           }
 
           if (!built) {
@@ -4400,10 +4507,10 @@
 
           // Supporting materials are built afterwards, in the background (runMaterialJob), so the
           // assessments can be used right away and a slow material can't hold them up.
-          const materialKinds = retryParts ? [] : wantMaterials;
+          const materialKinds = upd ? upd.newMaterials : retryParts ? [] : wantMaterials;
           updateModuleFn(mod.moduleNumber, { assessmentPlan: plan });
           // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
-          if (!retryParts && !baseActivity(mod) && (plan.activity === true || plan.activity == null)) {
+          if ((!retryParts || upd) && !baseActivity(mod) && (plan.activity === true || plan.activity == null)) {
             if (batch) batch.report("Writing the in-class activity");
             await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true });
           }
@@ -4419,7 +4526,7 @@
             );
           } else {
             studio.setStatusBanner(
-              (rebuilding ? "Module " + mod.moduleNumber + ": rebuilt what you picked; everything else is as it was. Review the new parts before using."
+              (upd ? "Updated Module " + mod.moduleNumber + (upd.summary.some((x) => !/^build /.test(x)) ? ": " + upd.summary.filter((x) => !/^build /.test(x)).join("; ") + ". Everything else is as it was; review the new parts before using." : "; its assessments are unchanged.")
               : retryParts ? "Module " + mod.moduleNumber + ": the AI filled in the missing parts. Review them before using."
                 : "Built Module " + mod.moduleNumber + " assessments from your plan." + (studio.apiKey ? "" : " Without an AI key, the case, discussion and assignment are templates to fill in."))
               + matText
@@ -6498,21 +6605,35 @@
 
       // Applies suggested readings to the chosen modules; optionally rebuilds their assessments.
       const [readingDialog, setReadingDialog] = useState(null); // { nums }
-      const [buildAllDialog, setBuildAllDialog] = useState(null); // { plan, fromMod, skipBuilt }
-      const startBuildAll = async () => {
-        const { plan, fromMod, skipBuilt } = buildAllDialog;
-        setBuildAllDialog(null);
-        const { notes, readingPagesOverride, ...shared } = normalizePlan(plan);
-        const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
+      const [buildAllDialog, setBuildAllDialog] = useState(null); // { plan, fromMod, skipBuilt, redo }
+      // What applying one module's plan to every module would do: build the unbuilt ones in full, and update the
+      // built ones (keep, add what's new, redo the parts picked for every module, remove what the plan dropped).
+      const planBuildAll = (d) => {
+        const { notes, readingPagesOverride, ...shared } = normalizePlan(d.plan);
+        const isBuilt = (m) => Boolean(moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length));
         const nextModules = modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m));
+        const targets = nextModules.filter((m) => (m.assessmentMode || "build") === "build");
+        const build = [], update = [], upToDate = [], left = [];
+        targets.forEach((m) => {
+          if (!isBuilt(m)) { build.push({ mod: m, plan: m.assessmentPlan }); return; }
+          if (d.skipBuilt) { left.push(m); return; }
+          const u = assessmentUpdate(m.assessmentPlan, moduleAssessments[m.moduleNumber], { redo: d.redo || [], materials: m.materials || [], outcomeIds: getModuleOerCoverageStatus(m).mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) });
+          if (u.nothing) upToDate.push(m); else update.push({ mod: m, plan: m.assessmentPlan, update: { redo: d.redo || [] }, u });
+        });
+        return { nextModules, targets, build, update, upToDate, left, builtCount: targets.filter(isBuilt).length };
+      };
+      const startBuildAll = async () => {
+        const d = buildAllDialog;
+        setBuildAllDialog(null);
+        const { nextModules, build, update } = planBuildAll(d);
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
         setPlanOpenModNum(null);
-        const isBuilt = (m) => Boolean(moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length));
-        const items = nextModules.filter((m) => targets.some((t) => t.moduleNumber === m.moduleNumber) && !(skipBuilt && isBuilt(m))).map((m) => ({ mod: m, plan: m.assessmentPlan }));
-        if (!items.length) { studio.setStatusBanner("Every module already has assessments; nothing to build."); return; }
-        const results = await runModuleBatch(items, "Building " + items.length + " module" + (items.length === 1 ? "" : "s") + " from Module " + fromMod + "'s plan");
+        const items = [...build, ...update].sort((a, b) => a.mod.moduleNumber - b.mod.moduleNumber).map(({ u, ...it }) => it);
+        if (!items.length) { studio.setStatusBanner("Every module already has everything in this plan; nothing to build."); return; }
+        const verb = !update.length ? "Building " : !build.length ? "Updating " : "Building and updating ";
+        const results = await runModuleBatch(items, verb + items.length + " module" + (items.length === 1 ? "" : "s") + " from Module " + d.fromMod + "'s plan");
         const ok = results.filter((r) => r.ok && !(r.missedParts || []).length).length;
-        if (ok === items.length) studio.setStatusBanner("Built assessments for all " + items.length + " modules.");
+        if (ok === items.length) studio.setStatusBanner((update.length ? (build.length ? "Built " + build.length + " and updated " + update.length : "Updated " + update.length) : "Built assessments for all " + items.length) + " modules.");
       };
       const [selectedProposals, setSelectedProposals] = useState(null); // Set of module numbers, null = all
       // A new or changed set of suggestions starts with every one ticked.
@@ -6627,12 +6748,12 @@
         const setTask = (id, patch) => { const k = tasks.findIndex((t) => t.id === id); if (k >= 0) tasks[k] = { ...tasks[k], ...patch }; render(); };
         render();
         const results = [];
-        const one = async ({ mod, plan, retryParts }) => {
+        const one = async ({ mod, plan, retryParts, update }) => {
           const id = "m" + mod.moduleNumber;
           setTask(id, { status: "running", since: Date.now(), expect: studio.apiKey ? 60 : 3 });
           try {
             const batch = { report: (step, prog) => setTask(id, { note: step, prog: prog || null }) };
-            const r = await handleGenerateModuleAssessment(mod, plan, retryParts && retryParts.length ? { retryParts, batch } : { batch });
+            const r = await handleGenerateModuleAssessment(mod, plan, retryParts && retryParts.length ? { retryParts, batch } : update ? { update, batch } : { batch });
             const partly = r && r.aiMissed && r.aiMissed.length;
             setTask(id, partly
               ? { status: "failed", failLine: "Partly built: the AI didn't write " + r.aiMissed.map((m) => m.what).join(" or ") + " (" + r.aiMissed.map((m) => m.why).filter(Boolean)[0] + "), so " + (r.aiMissed.length === 1 ? "that comes" : "those come") + " from the book for now. Everything else is saved." }
@@ -8238,39 +8359,79 @@
           <main className="flex-1 flex flex-col relative bg-slate-100 overflow-hidden">
             {/* Single Clean Animated AI Progress Overlay */}
             {buildAllDialog && (() => {
-              const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
-              const builtCount = targets.filter((m) => moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length)).length;
-              const n = buildAllDialog.skipBuilt ? targets.length - builtCount : targets.length;
-              const mats = Object.entries(normalizePlan(buildAllDialog.plan).materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
+              const d = buildAllDialog;
+              const pb = planBuildAll(d);
+              const targets = pb.targets;
+              const builtCount = pb.builtCount;
+              const n = pb.build.length + pb.update.length;
+              const mats = Object.entries(normalizePlan(d.plan).materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
               // Requests per module: the quiz in parts of up to 5, the check-in, the case/discussion/assignment,
-              // and each material (slides take a plan plus about 3 parts; practice problems two parts).
-              const bp = normalizePlan(buildAllDialog.plan);
+              // and each material (slides take a plan plus about 3 parts; practice problems two parts). An update counts as a full build (an upper bound).
+              const bp = normalizePlan(d.plan);
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
-              const requests = n * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (Number(bp.bankPerOutcome) > 0 ? 2 : 0));
+              const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (Number(bp.bankPerOutcome) > 0 ? 2 : 0)) +
+                pb.update.reduce((t, it) => t + Math.max(1, (it.u.quizAdd ? 1 : 0) + it.u.add.length + it.u.redo.length + (it.u.bankTopUp ? 1 : 0) + it.u.newMaterials.length), 0);
               // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
               const free = window.AiProviders && window.AiProviders.isFreeTier();
               const lowMin = Math.max(1, Math.round(Math.max((requests * 20) / 2 / 60, free ? requests / 10 : 0)));
               const highMin = Math.max(lowMin + 1, Math.round(lowMin * 2));
               const skipped = modules.length - targets.length;
+              const redoOptions = Object.keys(UPDATE_PART_NAMES).filter((k) => {
+                const c = questionCountsForPlan(bp);
+                return k === "quiz" ? QUESTION_TYPES.some((t) => c[t.id]) : k === "checkin" ? bp.include.checkin !== false : k === "bank" ? Number(bp.bankPerOutcome) > 0 : Boolean(bp.include[k]);
+              });
+              const redo = d.redo || [];
+              const setD = (patch) => setBuildAllDialog({ ...d, ...patch });
+              const label = !pb.update.length ? "Build " + n + " module" + (n === 1 ? "" : "s")
+                : !pb.build.length ? "Update " + n + " module" + (n === 1 ? "" : "s")
+                : "Build " + pb.build.length + ", update " + pb.update.length;
               return (
                 <div className="fixed inset-0 bg-slate-900/55 flex items-center justify-center z-50 p-4">
-                  <div role="dialog" aria-modal="true" aria-labelledby="build-all-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs" data-build-all-dialog>
-                    <h3 id="build-all-title" className="text-sm font-bold text-slate-900">Build every module from Module {buildAllDialog.fromMod}&rsquo;s plan?</h3>
+                  <div role="dialog" aria-modal="true" aria-labelledby="build-all-title" className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3 text-xs max-h-[calc(100dvh-2rem)] overflow-y-auto" data-build-all-dialog>
+                    <h3 id="build-all-title" className="text-sm font-bold text-slate-900">Use Module {d.fromMod}&rsquo;s plan for every module?</h3>
                     <ul className="list-disc pl-4 space-y-1 text-slate-700">
-                      <li>Each module keeps its own readings and outcomes; the plan (question count and types, what to include{mats ? ", " + mats + " material" + (mats === 1 ? "" : "s") : ""}) is the same. Your notes stay with Module {buildAllDialog.fromMod}.</li>
-                      <li>{studio.apiKey ? "The AI writes each module separately, two requests at a time. That's about " + requests + " AI requests; expect about " + lowMin + "–" + highMin + " minutes. Free AI tiers allow only a few requests a minute, so busy times can take longer. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it later." : "Without an AI key, questions come from each module's book glossary and objectives; this takes a few seconds."}</li>
+                      <li>Each module keeps its own readings and outcomes; the plan (question count and types, what to include{mats ? ", " + mats + " material" + (mats === 1 ? "" : "s") : ""}) is the same. Your notes stay with Module {d.fromMod}.</li>
+                      {pb.build.length > 0 && <li data-build-all-new><strong>{pb.build.length} module{pb.build.length === 1 ? " has" : "s have"} no assessments yet</strong> and {pb.build.length === 1 ? "is" : "are"} built in full.</li>}
+                      {n > 0 && <li>{studio.apiKey ? "The AI writes each module separately, two requests at a time. That's up to about " + requests + " AI requests; expect about " + lowMin + "–" + highMin + " minutes. Free AI tiers allow only a few requests a minute, so busy times can take longer." : "Questions come from the book's section data; written work is a template to fill in."}</li>}
                       {skipped > 0 && <li>{skipped} module{skipped === 1 ? " uses" : "s use"} your own assessments or none, and {skipped === 1 ? "is" : "are"} left alone.</li>}
                     </ul>
                     {builtCount > 0 && (
-                      <label className="flex items-start gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200">
-                        <input type="checkbox" checked={buildAllDialog.skipBuilt} onChange={(e) => setBuildAllDialog({ ...buildAllDialog, skipBuilt: e.target.checked })} className="mt-0.5" data-skip-built />
-                        <span><strong>Skip the {builtCount} module{builtCount === 1 ? "" : "s"} that already {builtCount === 1 ? "has" : "have"} assessments.</strong> Uncheck to rebuild them too (your edits to them would be replaced).</span>
-                      </label>
+                      <fieldset className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2" data-built-choice>
+                        <legend className="px-1 font-semibold text-slate-900">The {builtCount} module{builtCount === 1 ? "" : "s"} already built</legend>
+                        <label className="flex items-start gap-2">
+                          <input type="radio" name="built-mode" checked={!d.skipBuilt} onChange={() => setD({ skipBuilt: false })} className="mt-0.5" data-update-built />
+                          <span><strong>Update them:</strong> keep what&rsquo;s there (with your edits), add what&rsquo;s new in this plan, remove parts it doesn&rsquo;t include.</span>
+                        </label>
+                        {!d.skipBuilt && redoOptions.length > 0 && (
+                          <div className="pl-6 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="text-[11px] font-semibold text-slate-600">Also redo in every module:</span>
+                            {redoOptions.map((k) => (
+                              <label key={k} className="inline-flex items-center gap-1">
+                                <input type="checkbox" data-all-redo-part={k} checked={redo.includes(k)} onChange={(e) => setD({ redo: e.target.checked ? [...redo, k] : redo.filter((x) => x !== k) })} />
+                                {UPDATE_PART_NAMES[k]}
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                        {!d.skipBuilt && (
+                          <div className="pl-6 space-y-0.5" data-update-preview>
+                            {pb.update.length === 0
+                              ? <p className="text-slate-500">They already have everything in this plan; nothing changes in them.</p>
+                              : <ul className="space-y-0.5 max-h-36 overflow-y-auto">{pb.update.map((it) => <li key={it.mod.moduleNumber} data-update-preview-mod={it.mod.moduleNumber}><strong>Module {it.mod.moduleNumber}:</strong> {it.u.summary.join("; ")}</li>)}</ul>}
+                            {pb.update.length > 0 && pb.upToDate.length > 0 && <p className="text-slate-500">Module{pb.upToDate.length === 1 ? " " : "s "}{pb.upToDate.map((m) => m.moduleNumber).join(", ")} already {pb.upToDate.length === 1 ? "has" : "have"} everything; unchanged.</p>}
+                            {pb.update.some((it) => it.u.lost.length) && <p className="text-amber-800">Redone or removed parts lose their edits; each module&rsquo;s Restore the previous version undoes its update.</p>}
+                          </div>
+                        )}
+                        <label className="flex items-start gap-2">
+                          <input type="radio" name="built-mode" checked={Boolean(d.skipBuilt)} onChange={() => setD({ skipBuilt: true })} className="mt-0.5" data-skip-built />
+                          <span><strong>Leave them as they are.</strong> Only modules with nothing built yet are built.</span>
+                        </label>
+                      </fieldset>
                     )}
                     <div className="flex justify-end gap-2">
                       <button type="button" onClick={() => setBuildAllDialog(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">Cancel</button>
-                      <button type="button" data-build-all-confirm disabled={!n} onClick={startBuildAll} className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-40">Build {n} module{n === 1 ? "" : "s"}</button>
+                      <button type="button" data-build-all-confirm disabled={!n} onClick={startBuildAll} className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-40">{n ? label : "Nothing to build"}</button>
                     </div>
                   </div>
                 </div>
@@ -9708,7 +9869,7 @@
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {firstUnbuilt && (
-                            <button type="button" data-build-rest onClick={() => setBuildAllDialog({ plan: normalizePlan(firstUnbuilt.assessmentPlan), fromMod: firstUnbuilt.moduleNumber, skipBuilt: true })}
+                            <button type="button" data-build-rest onClick={() => setBuildAllDialog({ plan: normalizePlan(firstUnbuilt.assessmentPlan), fromMod: firstUnbuilt.moduleNumber, skipBuilt: true, redo: [] })}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">
                               Build the rest ({needs.length - built})…
                             </button>
@@ -9859,6 +10020,11 @@
                       const modMilestones = window.CourseExtras.milestonesForModule(courseProjects, mod.moduleNumber);
                       const isPlanOpen = !usesOwnOrNone && planOpenModNum === mod.moduleNumber;
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
+                      // A built module's plan form updates it (keep, add, redo picked, remove dropped) instead of replacing it.
+                      const isModBuilt = Boolean(modAssess && (modAssess.generatedAt || (modAssess.quiz || []).length));
+                      const modUpdate = isModBuilt && isPlanOpen
+                        ? assessmentUpdate(modPlan, modAssess, { redo: rebuildPick[mod.moduleNumber] || [], materials: mod.materials || [], outcomeIds: mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
+                        : null;
 
                       return (
                         <div
@@ -10406,36 +10572,39 @@
                                         </div>
                                       );
                                     })()}
-                                    {modAssess && (() => {
-                                      const pick = rebuildPick[mod.moduleNumber] || { some: false, parts: [] };
-                                      const setPick = (patch) => setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: { ...pick, ...patch } }));
-                                      const nQ = (() => { const c = questionCountsForPlan(modPlan); return QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0); })();
-                                      const options = [
-                                        nQ > 0 && ["quiz", "Quiz"],
-                                        modPlan.include.checkin !== false && ["checkin", "Check-in"],
-                                        Number(modPlan.bankPerOutcome) > 0 && ["bank", "Question bank"],
-                                        modPlan.include.scenario && ["scenario", "Applied case"],
-                                        modPlan.include.discussion && ["discussion", "Discussion"],
-                                        modPlan.include.assignment && ["assignment", "Written assignment"],
-                                        modPlan.include.skills && ["skills", "Lab or skills activity"]
-                                      ].filter(Boolean);
+                                    {isModBuilt && (() => {
+                                      const redo = rebuildPick[mod.moduleNumber] || [];
+                                      const setRedo = (next) => setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: next }));
+                                      const u = modUpdate;
+                                      const options = Object.keys(UPDATE_PART_NAMES).filter((k) => u.has[k] && u.want[k]);
                                       return (
-                                        <fieldset className="rounded-lg border border-slate-200 p-2.5 text-[12px] text-slate-700 space-y-1.5" data-rebuild-choice={mod.moduleNumber}>
-                                          <legend className="px-1 text-[12px] font-semibold text-slate-900">What to rebuild</legend>
-                                          <label className="flex items-center gap-2"><input type="radio" name={"rebuild-" + mod.moduleNumber} data-rebuild-all checked={!pick.some} onChange={() => setPick({ some: false })} /> Everything (replaces all of Module {mod.moduleNumber}&rsquo;s assessments)</label>
-                                          <label className="flex items-center gap-2"><input type="radio" name={"rebuild-" + mod.moduleNumber} data-rebuild-some checked={pick.some} onChange={() => setPick({ some: true })} /> Only the parts I pick; keep the rest as it is</label>
-                                          {pick.some && (
-                                            <div className="pl-6 flex flex-wrap gap-x-4 gap-y-1">
-                                              {options.map(([k, label]) => (
+                                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 text-[12px] text-slate-700 space-y-2" data-update-panel={mod.moduleNumber}>
+                                          <div>
+                                            <div className="font-semibold text-slate-900">Module {mod.moduleNumber} is built: updating keeps what&rsquo;s there</div>
+                                            <p className="text-[11px] text-slate-600">New parts and question types are added, parts you untick are removed, and everything else (with your edits) stays as it is.</p>
+                                          </div>
+                                          <p className={"text-[12px] " + (u.nothing ? "text-slate-500" : "text-indigo-900 font-medium")} data-update-summary>
+                                            {u.nothing ? "Nothing new in the plan yet. Tick a new part or question type above, or pick a part to redo." : "This update will " + u.summary.join("; ") + "."}
+                                          </p>
+                                          {options.length > 0 && (
+                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                              <span className="text-[11px] font-semibold text-slate-600">Redo from scratch:</span>
+                                              {options.map((k) => (
                                                 <label key={k} className="inline-flex items-center gap-1.5">
-                                                  <input type="checkbox" data-rebuild-part={k} checked={pick.parts.includes(k)} onChange={(e) => setPick({ parts: e.target.checked ? [...pick.parts, k] : pick.parts.filter((x) => x !== k) })} />
-                                                  {label}
+                                                  <input type="checkbox" data-redo-part={k} checked={redo.includes(k)} onChange={(e) => setRedo(e.target.checked ? [...redo, k] : redo.filter((x) => x !== k))} />
+                                                  {UPDATE_PART_NAMES[k].charAt(0).toUpperCase() + UPDATE_PART_NAMES[k].slice(1)}
                                                 </label>
                                               ))}
-                                              <p className="w-full text-[11px] text-slate-500">A part you just added to the plan is built too. Supporting materials have their own redo buttons below.</p>
+                                              {options.length > 1 && (
+                                                <button type="button" data-redo-all onClick={() => setRedo(redo.length === options.length ? [] : options)} className="text-[11px] font-semibold text-indigo-700 underline">
+                                                  {redo.length === options.length ? "Redo none" : "Redo all"}
+                                                </button>
+                                              )}
                                             </div>
                                           )}
-                                        </fieldset>
+                                          {u.lost.length > 0 && <p className="text-[11px] text-amber-800">{u.redo.length ? "Redone: " + u.redo.map((k) => UPDATE_PART_NAMES[k]).join(", ") + "; your edits to " + (u.redo.length === 1 ? "it" : "them") + " are replaced. " : ""}{u.remove.length ? "Removed: " + u.remove.map((k) => UPDATE_PART_NAMES[k]).join(", ") + ". " : ""}Restore the previous version undoes the update.</p>}
+                                          <p className="text-[11px] text-slate-500">Supporting materials already built have their own redo buttons below.</p>
+                                        </div>
                                       );
                                     })()}
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -10462,7 +10631,7 @@
                                       <button
                                         type="button"
                                         data-build-all
-                                        onClick={(e) => { const menu = e.currentTarget.closest("details"); if (menu) menu.open = false; setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: true }); }}
+                                        onClick={(e) => { const menu = e.currentTarget.closest("details"); if (menu) menu.open = false; setBuildAllDialog({ plan: modPlan, fromMod: mod.moduleNumber, skipBuilt: false, redo: [] }); }}
                                         className="block w-full text-left px-3 py-2 hover:bg-indigo-50 text-[11px] font-semibold text-slate-800 border-t border-slate-100"
                                       >
                                         Use this plan and build every module…
@@ -10473,20 +10642,17 @@
                                       <button
                                         type="button"
                                         data-build-module={mod.moduleNumber}
-                                        disabled={Boolean(modAssess && rebuildPick[mod.moduleNumber]?.some && !(rebuildPick[mod.moduleNumber].parts || []).length)}
+                                        disabled={Boolean(isModBuilt && modUpdate.nothing)}
                                         onClick={() => {
-                                          const pick = modAssess && rebuildPick[mod.moduleNumber];
-                                          if (pick && pick.some) handleGenerateModuleAssessment(mod, modPlan, { rebuildParts: pick.parts });
-                                          else handleGenerateModuleAssessment(mod, modPlan);
+                                          if (isModBuilt) {
+                                            handleGenerateModuleAssessment(mod, modPlan, { update: { redo: rebuildPick[mod.moduleNumber] || [] } });
+                                            setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: [] }));
+                                          } else handleGenerateModuleAssessment(mod, modPlan);
                                         }}
                                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
                                       >
                                         {(() => {
-                                          const pick = modAssess && rebuildPick[mod.moduleNumber];
-                                          if (pick && pick.some) {
-                                            const n = (pick.parts || []).length;
-                                            return n ? "Rebuild " + n + " part" + (n === 1 ? "" : "s") + (studio.apiKey ? " with AI" : " from the book") : "Pick what to rebuild";
-                                          }
+                                          if (isModBuilt) return modUpdate.nothing ? "Nothing to update" : "Update Module " + mod.moduleNumber + (studio.apiKey ? " with AI" : " from the book");
                                           const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
                                           return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
                                         })()}
