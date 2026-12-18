@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-04" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-05" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-04"></script>
+  <script defer src="assets/theme.js?v=2027-02-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-04"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-04"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-04"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-04"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-04"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-04"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-04"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-04"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-04"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-04"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-05"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-05"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-05"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-05"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-05"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-05"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-05"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-05"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-05"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1392,12 +1392,42 @@
         ? Array.from(new Set([...chapters.map(chapterLabel), ...pbParts.filter((p) => p.chapters.length > 1).map(partLabel), ...secs.map((x) => x.number + " " + x.title), ...(chosenSrc.contentChapters || []).map((c) => c.title), ...(typeof chosenSrc.chapters === "string" ? chosenSrc.chapters.split(";") : chosenSrc.chapters || []).map((c) => String(c).trim()), ...suggestions.filter((x) => x.src.id === chosenSrc.id).map((x) => x.section)].filter(Boolean)))
         : [];
       const listId = "sections-" + moduleNumber;
+      // Folding the list (remembered per module in this browser) leaves a one-line summary.
+      const FOLD_KEY = "oer_readings_folded_v1";
+      const readFold = () => { try { return Boolean(JSON.parse(localStorage.getItem(FOLD_KEY) || "{}")[moduleNumber]); } catch (e) { return false; } };
+      const [folded, setFolded] = useState(readFold);
+      useEffect(() => { setFolded(readFold()); }, [moduleNumber]);
+      const setFold = (v) => {
+        setFolded(v);
+        try { const m = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); if (v) m[moduleNumber] = 1; else delete m[moduleNumber]; localStorage.setItem(FOLD_KEY, JSON.stringify(m)); } catch (e) {}
+      };
+      const readingNames = items.filter((it) => it.type === "oer" || it.type === "link").map((it) => String(it.section || it.title || it.url || "").trim()).filter(Boolean);
+      const noteCount = items.filter((it) => it.type === "note").length;
+      const foldSummary = !items.length ? "No readings yet"
+        : (readingNames.length ? readingNames.length + " reading" + (readingNames.length === 1 ? "" : "s") + ": " + readingNames.slice(0, 3).join("; ") + (readingNames.length > 3 ? "; +" + (readingNames.length - 3) + " more" : "") : "")
+          + (noteCount ? (readingNames.length ? " · " : "") + noteCount + " note" + (noteCount === 1 ? "" : "s") : "");
+      const header = (
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <button type="button" data-readings-toggle aria-expanded={!folded} onClick={() => setFold(!folded)} className="text-xs font-semibold text-blue-900 inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="inline-block w-3 text-blue-700">{folded ? "▸" : "▾"}</span>Readings
+          </button>
+          <span className="flex items-center gap-3">
+            {!folded && <a href={remixUrl} target="_blank" rel="noopener" className="text-[11px] font-semibold text-blue-700 hover:underline">Edit the text or publish the reader ↗</a>}
+            <button type="button" onClick={() => setFold(!folded)} className="text-[11px] font-semibold text-blue-700 hover:underline">{folded ? "Show ▾" : "Hide ▴"}</button>
+          </span>
+        </div>
+      );
+      if (folded) {
+        return (
+          <div className="bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2 space-y-1" data-readings-editor={moduleNumber} data-readings-folded>
+            {header}
+            <p className="text-[11px] text-slate-700 truncate pl-[18px]" data-readings-summary title={readingNames.join("; ")}>{foldSummary}</p>
+          </div>
+        );
+      }
       return (
         <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-2" data-readings-editor={moduleNumber}>
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <span className="text-xs font-semibold text-blue-900">Readings</span>
-            <a href={remixUrl} target="_blank" rel="noopener" className="text-[11px] font-semibold text-blue-700 hover:underline">Edit the text or publish the reader ↗</a>
-          </div>
+          {header}
           {!items.length && <p className="text-[11px] text-slate-600 italic" data-no-readings>{sources.length ? "No readings yet. Pick a suggestion or add one below." : "No book or resource is added to this course yet. Add one on the OER Library tab, or add a note here (for example, a link to a web reading)."}</p>}
           {!sources.length && <button type="button" onClick={() => onChange([...items, { id: "rx_" + Date.now().toString(36), type: "note", text: "" }])} className="px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 text-[11px] font-bold">+ Note</button>}
           <ol className="space-y-1.5">
@@ -2016,6 +2046,25 @@
 
     // ---- Supporting materials (ancillaries) for one module ----
     // A section that shows a one-line summary and opens on click. forceOpen opens it (e.g. while something in it is working).
+    // Keeps a control where it was on screen after a change resizes things above it (a module's work list
+    // growing when a box is ticked): scrolls its scrolling area (or the page) by however far it moved.
+    function holdSteady(el) {
+      if (!el || !el.getBoundingClientRect) return;
+      const top = el.getBoundingClientRect().top;
+      let sc = el.parentElement;
+      while (sc && sc !== document.body && sc !== document.documentElement) {
+        const oy = getComputedStyle(sc).overflowY;
+        if ((oy === "auto" || oy === "scroll") && sc.scrollHeight > sc.clientHeight) break;
+        sc = sc.parentElement;
+      }
+      const inBox = sc && sc !== document.body && sc !== document.documentElement;
+      requestAnimationFrame(() => {
+        if (!el.isConnected) return;
+        const d = el.getBoundingClientRect().top - top;
+        if (Math.abs(d) < 1) return;
+        if (inBox) sc.scrollTop += d; else window.scrollBy(0, d);
+      });
+    }
     function Fold({ summary, children, forceOpen, testId, className = "" }) {
       const [open, setOpen] = useState(false);
       useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
@@ -5880,6 +5929,25 @@
       };
       // "Keep working": the progress window shrinks to a chip in the corner until clicked.
       const [progressMinimized, setProgressMinimized] = useState(false);
+      // The progress window's list scrolls inside a fixed-size window; it follows the running step unless the user scrolled it lately.
+      const progressScrollRef = useRef(null);
+      const progressUserScrollAt = useRef(0);
+      useEffect(() => {
+        const box = progressScrollRef.current;
+        if (!box || Date.now() - progressUserScrollAt.current < 6000) return;
+        const el = box.querySelector('[data-task-status="running"], [data-progress-material][data-status="running"]');
+        if (!el) return;
+        const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+        if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - 8;
+      }, [progressTick, aiProgress]);
+      // When the job ends, the list starts at the first step that didn't finish (or the top) for review.
+      const progressDone = Boolean(aiProgress && aiProgress.done);
+      useEffect(() => {
+        const box = progressScrollRef.current;
+        if (!progressDone || !box) return;
+        const bad = box.querySelector('[data-task-status="failed"], [data-progress-material][data-status="failed"]');
+        box.scrollTop = bad ? Math.max(0, bad.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8) : 0;
+      }, [progressDone]);
       const aiProgressRef = useRef(null);
       aiProgressRef.current = aiProgress;
       // Starting AI work while another job is still running (often minimized to the corner chip) asks first.
@@ -8917,7 +8985,7 @@
               }
               return (
                 <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4" data-progress-tick={progressTick}>
-                  <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4">
+                  <div className={"bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4 " + (tasks || aiProgress.phase === "materials" ? "flex flex-col h-[min(38rem,calc(100dvh-2rem))]" : "max-h-[calc(100dvh-2rem)] overflow-y-auto")} data-progress-window>
                     <div className="flex items-center gap-3.5">
                       {aiProgress.done
                         ? <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden="true">✓</div>
@@ -8936,6 +9004,9 @@
                       </div>
                       <span className="text-[11px] font-bold text-indigo-700 tabular-nums w-9 text-right">{Math.round(percent)}%</span>
                     </div>
+                    {(tasks || aiProgress.phase === "materials") && (
+                    <div ref={progressScrollRef} className="flex-1 min-h-0 overflow-y-auto -mx-2 px-2 space-y-2 border-y border-slate-100 py-2" data-progress-scroll tabIndex={0} aria-label="Steps"
+                      onWheel={() => { progressUserScrollAt.current = Date.now(); }} onTouchStart={() => { progressUserScrollAt.current = Date.now(); }} onPointerDown={() => { progressUserScrollAt.current = Date.now(); }} onKeyDown={() => { progressUserScrollAt.current = Date.now(); }}>
                     {tasks && (
                       <ul className="space-y-1.5 text-xs" data-progress-tasks aria-live="polite">
                         {tasks.map((t, ti) => (
@@ -9009,6 +9080,8 @@
                         })}
                       </div>
                     )}
+                    </div>
+                    )}
                     {aiProgress.choice && (
                       <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-2" role="alert" data-ai-choice>
                         <p className="text-xs font-semibold">{aiProgress.choice.title}</p>
@@ -9025,6 +9098,12 @@
                         <button type="button" data-queued-drop onClick={dropQueuedJob} className="underline font-semibold">Don&rsquo;t start it</button>
                       </p>
                     )}
+                    {aiProgress.retry && !aiProgress.done && !aiProgress.choice && (
+                      <p className="text-[11px] px-2 py-1 text-slate-600" role="status" data-retry-line>
+                        {retryNote(aiProgress.retry, now)}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-600 font-medium leading-relaxed max-h-28 overflow-y-auto shrink-0" data-progress-step>{aiProgress.step}</p>
                     {aiProgress.done && aiProgress.batchEnd && (
                       <div className="flex items-center justify-end gap-2 flex-wrap pt-1 border-t border-slate-100" data-batch-end>
                         {aiProgress.batchEnd.retryCount > 0 && (
@@ -9035,12 +9114,6 @@
                         <button type="button" data-batch-close onClick={() => answerBatchEnd("close")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Close</button>
                       </div>
                     )}
-                    {aiProgress.retry && !aiProgress.done && !aiProgress.choice && (
-                      <p className="text-[11px] px-2 py-1 text-slate-600" role="status" data-retry-line>
-                        {retryNote(aiProgress.retry, now)}
-                      </p>
-                    )}
-                    <p className="text-xs text-slate-600 font-medium leading-relaxed">{aiProgress.step}</p>
                     {!aiProgress.done && (
                       <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
                         <span className="text-[11px] text-slate-500">
@@ -9758,6 +9831,7 @@
                         <div
                           key={mod.moduleNumber}
                           data-module-card={mod.moduleNumber}
+                          onChangeCapture={(e) => { const t = e.target; if (t && (t.type === "checkbox" || t.type === "radio" || t.tagName === "SELECT")) holdSteady(t); }}
                           className={
                             "bg-white border rounded-xl overflow-hidden transition " +
                             (isExpanded ? "border-indigo-600" : "border-slate-300")
