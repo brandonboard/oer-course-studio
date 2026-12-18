@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-25"></script>
-  <script src="assets/ai-providers.js?v=2027-01-25"></script>
-  <script src="assets/studio-store.js?v=2027-01-25"></script>
-  <script src="assets/studio-shell.js?v=2027-01-25"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-25"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-25"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-25"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-25"></script>
-  <script src="assets/openstax-content.js?v=2027-01-25"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-25"></script>
-  <script src="assets/slide-design.js?v=2027-01-25"></script>
-  <script src="assets/course-extras.js?v=2027-01-25"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-25"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-26"></script>
+  <script src="assets/ai-providers.js?v=2027-01-26"></script>
+  <script src="assets/studio-store.js?v=2027-01-26"></script>
+  <script src="assets/studio-shell.js?v=2027-01-26"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-26"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-26"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-26"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-26"></script>
+  <script src="assets/openstax-content.js?v=2027-01-26"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-26"></script>
+  <script src="assets/slide-design.js?v=2027-01-26"></script>
+  <script src="assets/course-extras.js?v=2027-01-26"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-26"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3106,9 +3106,11 @@
         const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" }, edit: "readings" }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }))];
         const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
         const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }));
+        const reviewQs = reviewQuestionsFor(n);
+        if (reviewQs.length) practice.push({ icon: "🔁", title: "Module " + n + " Review: earlier modules", open: { kind: "quiz", questions: reviewQs, feedback: true, note: "Questions from earlier modules. Ungraded; coming back to earlier ideas helps you remember them." } });
         // The check-in is the module's last item: a final self-check once everything else is done.
         const last = [
-          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", edit: "quiz", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
+          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", edit: "quiz", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: designOn("reflection") ? [...a.checkIn, reflectionQuestion()] : a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
         if (graded) {
@@ -3453,9 +3455,150 @@
       const lectureTimeItems = (mod) => (isAsyncCourse()
         ? [{ label: "Lecture (recorded)", minutes: lectureMinutesFor(mod), basis: "The lecture length (" + lectureMinutesFor(mod) + " min); there are no class meetings, so students watch it on their own." }]
         : []);
-      const extraTimeItems = (mod) => [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod), ...lectureTimeItems(mod)];
+      const extraTimeItems = (mod) => [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod), ...lectureTimeItems(mod), ...reviewTimeItems(mod)];
+      const reviewTimeItems = (mod) => { const k = reviewQuestionsFor(mod.moduleNumber).length; return k ? [{ label: "Spaced review", minutes: k * TIME_ASSUMPTIONS.objectiveQuestionMin, basis: k + " questions from earlier modules × " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min (app assumption)" }] : []; };
       const timeWord = () => (isAsyncCourse() ? "of student work" : "outside class");
       const overBudget = (minutes) => minutes > moduleTimeBudget() * 1.1;
+
+      // ---- Learning design --------------------------------------------------------------------
+      // Course-wide choices, all on unless turned off: a Start Here module with pages to fill in, a spaced
+      // review quiz in each module from Module 3 on, and a reflection question at the end of each check-in.
+      const designOn = (k) => (studio.generatedModulePlan || {})[k] !== false;
+      const REFLECTION_PROMPT = "Looking back at this module, what's one thing that's still unclear, or one question you still have?";
+      // An outcome as students read it: "Students will be able to analyze X." → "analyze X".
+      const studentObjective = (n) => {
+        let t = String((n && (n.description || n.label)) || "").trim()
+          .replace(/^(upon (successful )?completion[^,]*,\s*)?(the\s+)?(students?|learners?|participants?)\s+(will|should|can|are able to)(\s+be\s+able\s+to)?\s*[:,\-–]?\s*/i, "")
+          .replace(/^(swbat|be able to)\s*/i, "").replace(/[.;\s]+$/, "");
+        if (/^[A-Z][a-z]/.test(t)) t = t.charAt(0).toLowerCase() + t.slice(1);
+        return t;
+      };
+      // Spaced review for module n: up to 5 auto-graded questions from earlier modules' quizzes and banks,
+      // two from the module just before and the rest spread over older ones. The same each time.
+      const REVIEW_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks", "formula"]);
+      const reviewQuestionsFor = (n, count = 5) => {
+        if (!designOn("spacedReview") || n < 3) return [];
+        const pool = (k) => { const a = moduleAssessments[k]; return a ? [...(a.quiz || []), ...(a.bank || [])].filter((q) => REVIEW_TYPES.has(q.type || "multiple_choice") && String(q.question || "").trim()) : []; };
+        const earlier = modules.map((m) => m.moduleNumber).filter((k) => k < n).sort((a, b) => b - a);
+        const rnd = window.CourseExtras.seededRandom("review" + n);
+        const pick = (list, c) => { const l = [...list]; const out = []; while (l.length && out.length < c) out.push(l.splice(Math.floor(rnd() * l.length), 1)[0]); return out; };
+        const prev = pool(earlier[0]);
+        const fromPrev = pick(prev, Math.min(2, prev.length));
+        const fromOlder = pick(earlier.slice(1).flatMap(pool), count - fromPrev.length);
+        const more = pick(prev.filter((q) => !fromPrev.includes(q)), count - fromPrev.length - fromOlder.length);
+        return [...fromOlder, ...fromPrev, ...more];
+      };
+      const reflectionQuestion = () => ({ type: "essay", question: REFLECTION_PROMPT, options: [], correctIndex: null, rationale: "", reflection: true });
+
+      // Outcome alignment: each outcome's modules, reading coverage, practice and graded work, and whether the graded
+      // work reaches the outcome's thinking level (an "Analyze" outcome tested only with recall questions doesn't).
+      const BLOOM_RANK = { Remember: 1, Understand: 2, Apply: 3, Analyze: 4, Evaluate: 5, Create: 6 };
+      const alignmentRows = () => (studio.graph.nodes || []).map((node) => {
+        const mods = modules.filter((m) => (m.conceptIds || []).includes(node.id));
+        const audit = studio.nodeOerAuditMap[node.id];
+        const reading = !audit ? "unchecked" : audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "unchecked" ? "unchecked" : "missing";
+        const practice = [], graded = [];
+        let reach = 0; // highest thinking level the graded work can show
+        mods.forEach((m) => {
+          const n = m.moduleNumber;
+          const a = (m.assessmentMode === "own" || m.assessmentMode === "none") ? null : moduleAssessments[n];
+          const inc = (a && a.include) || {};
+          if (a && (a.checkIn || []).length && inc.checkin !== false) practice.push("Check-in (M" + n + ")");
+          (m.materials || []).filter((x) => ["practice", "flashcards", "study_guide", "answer_key"].includes(x.type)).forEach((x) => practice.push(window.CourseExtras.typeInfo(x.type).label + " (M" + n + ")"));
+          if (m.assessmentMode === "own" && m.ownAssessment?.description) { graded.push("Your own assessment (M" + n + ")"); reach = Math.max(reach, 6); }
+          if (!a) return;
+          const types = new Set((inc.quiz !== false ? a.quiz || [] : []).map((q) => q.type || "multiple_choice"));
+          if (types.size) {
+            graded.push("Quiz (M" + n + ")");
+            const qReach = types.has("essay") ? 4 : (types.has("formula") || types.has("numeric") || types.has("short_answer")) ? 3 : 2;
+            reach = Math.max(reach, qReach);
+          }
+          if (a.scenario && inc.scenario !== false) { graded.push("Applied case (M" + n + ")"); reach = Math.max(reach, 5); }
+          if (a.assignment && inc.writing !== false) { graded.push((a.assignment.title || "Assignment") + " (M" + n + ")"); reach = Math.max(reach, 5); }
+          if (a.discussion && inc.discussion !== false) { graded.push("Discussion (M" + n + ")"); reach = Math.max(reach, 4); }
+          if (a.skills && inc.skills !== false) { graded.push("Lab or skills activity (M" + n + ")"); reach = Math.max(reach, 3); }
+        });
+        courseProjects.filter((p) => (p.outcomeIds || []).includes(node.id)).forEach((p) => { graded.push("Project: " + p.title); reach = Math.max(reach, 6); });
+        const level = BLOOM_RANK[node.bloom] || 3;
+        const status = !mods.length ? "unplaced" : !graded.length ? "unassessed" : reach < Math.min(level, 4) ? "below" : reading === "missing" ? "noreading" : "aligned";
+        return { node, mods, reading, practice, graded, status };
+      });
+      const ALIGN_LABEL = {
+        unplaced: "Not in any module", unassessed: "Not assessed", below: "Assessed below its level",
+        noreading: "No reading covers it", aligned: "Aligned"
+      };
+      const goToModule = (n) => { setActiveTab("modules"); setExpandedMods((prev) => (prev.includes(n) ? prev : [...prev, n])); setTimeout(() => { const el = document.querySelector('[data-module-card="' + n + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
+
+      // Course design review: checks informed by the OSCQR course design rubric (Online Learning Consortium,
+      // CC BY 4.0), in the app's own words, each linked to where it's fixed.
+      const VAGUE_VERBS = /^(understand|know|learn|be aware|become aware|appreciate|become familiar|be familiar|grasp|realize|comprehend|gain (an )?(understanding|knowledge|appreciation))\b/i;
+      const designReview = () => {
+        const rows = alignmentRows();
+        const outs = (studio.graph.nodes || []).filter((n) => n.origin !== "subconcept");
+        const vague = outs.filter((n) => VAGUE_VERBS.test(studentObjective(n)));
+        const built = modules.filter((m) => moduleAssessments[m.moduleNumber] || m.assessmentMode === "own");
+        const heavy = modules.filter((m) => {
+          const a = moduleAssessments[m.moduleNumber];
+          return overBudget(estimateModuleTime({ plan: m.assessmentPlan, assess: a, readingWords: readingWordsForModule(m), mode: m.assessmentMode, own: m.ownAssessment, extraItems: extraTimeItems(m) }).totalMinutes);
+        });
+        const noPractice = built.filter((m) => {
+          const a = moduleAssessments[m.moduleNumber];
+          const ci = a && (a.checkIn || []).length && (a.include || {}).checkin !== false;
+          return !ci && !(m.materials || []).some((x) => ["practice", "flashcards", "study_guide"].includes(x.type));
+        });
+        const kinds = new Set();
+        built.forEach((m) => { const a = moduleAssessments[m.moduleNumber]; if (!a) return kinds.add("own"); const inc = a.include || {};
+          if ((a.quiz || []).length && inc.quiz !== false) kinds.add("quiz"); if (a.scenario && inc.scenario !== false) kinds.add("case");
+          if (a.assignment && inc.writing !== false) kinds.add("writing"); if (a.discussion && inc.discussion !== false) kinds.add("discussion"); if (a.skills && inc.skills !== false) kinds.add("lab"); });
+        if (courseProjects.length) kinds.add("project");
+        const noAlt = built.flatMap((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).filter((q) => q.image && q.image.url && !String(q.image.alt || "").trim()).map(() => m.moduleNumber));
+        const unlicensed = safeOerSources.filter((x) => !x.license || /unspecified|unknown/i.test(x.license));
+        const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
+        const list = (a) => a.slice(0, 4).join(", ") + (a.length > 4 ? " and " + (a.length - 4) + " more" : "");
+        const byStatus = (st) => rows.filter((r) => r.status === st);
+        const waiting = (c) => (built.length ? c : { ...c, ok: null, text: "Checked once assessments are built.", fix: null, fixText: "" });
+        return [
+          { area: "Getting started", key: "start", ok: designOn("startHere"),
+            text: designOn("startHere") ? "A Start Here module is exported, unpublished, with a welcome, how the course works, your introduction, where to get help and academic integrity: yellow boxes mark what you fill in." : "No Start Here module: students begin at Module 1 with no orientation.",
+            fixText: designOn("startHere") ? "" : "Turn it on", fix: () => commitPlan({ ...(studio.generatedModulePlan || {}), startHere: true }) },
+          { area: "Outcomes", key: "measurable", ok: !vague.length,
+            text: vague.length ? plural(vague.length, "outcome starts", "outcomes start") + " with a verb students can't show you (understand, know, learn): " + list(vague.map((n) => "“" + studentObjective(n) + "”")) + ". A measurable verb (explain, calculate, compare, design) tells students what they'll do." : "Every outcome starts with a measurable verb.",
+            fixText: vague.length ? "Edit outcomes" : "", fix: () => setActiveTab("graph") },
+          { area: "Outcomes", key: "objectives", ok: true, text: "Each module's overview page tells students what they'll be able to do, in plain words." },
+          waiting({ area: "Alignment", key: "assessed", ok: !byStatus("unassessed").length && !byStatus("unplaced").length,
+            text: byStatus("unassessed").length || byStatus("unplaced").length ? plural(byStatus("unassessed").length + byStatus("unplaced").length, "outcome isn't", "outcomes aren't") + " assessed anywhere: " + list([...byStatus("unplaced"), ...byStatus("unassessed")].map((r) => r.node.label)) + "." : "Every outcome has graded work.",
+            fixText: "See the alignment map", fix: () => { const el = document.querySelector("[data-alignment-map]"); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } } }),
+          waiting({ area: "Alignment", key: "level", ok: !byStatus("below").length,
+            text: byStatus("below").length ? plural(byStatus("below").length, "outcome asks", "outcomes ask") + " for higher-level thinking than its graded work shows (for example an Analyze outcome tested only with recall questions): " + list(byStatus("below").map((r) => r.node.label + " (" + r.node.bloom + ")")) + ". Add a case, assignment, essay question or project." : "Graded work reaches each outcome's thinking level.",
+            fixText: byStatus("below").length ? "See which" : "", fix: () => { const el = document.querySelector("[data-alignment-map]"); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } } }),
+          { area: "Materials", key: "readings", ok: !byStatus("noreading").length && !rows.some((r) => r.reading === "missing"),
+            text: rows.some((r) => r.reading === "missing") ? plural(rows.filter((r) => r.reading === "missing").length, "outcome has", "outcomes have") + " no reading that covers it: " + list(rows.filter((r) => r.reading === "missing").map((r) => r.node.label)) + "." : "Every outcome has a reading that covers it.",
+            fixText: rows.some((r) => r.reading === "missing") ? "Find readings" : "", fix: () => setActiveTab("oer") },
+          { area: "Materials", key: "licenses", ok: !unlicensed.length,
+            text: unlicensed.length ? plural(unlicensed.length, "resource has", "resources have") + " no license recorded: " + list(unlicensed.map((x) => x.title)) + "." : "Every resource has its open license recorded, for attribution.",
+            fixText: unlicensed.length ? "Set licenses" : "", fix: () => setActiveTab("oer") },
+          { area: "Practice and feedback", key: "practice", ok: !noPractice.length,
+            text: noPractice.length ? "Module" + (noPractice.length === 1 ? " " : "s ") + list(noPractice.map((m) => m.moduleNumber)) + " " + (noPractice.length === 1 ? "has" : "have") + " graded work but nothing to practice with first (a check-in, practice problems or flashcards)." : "Every built module gives students practice, with feedback, before graded work.",
+            fixText: noPractice.length ? "Open Module " + noPractice[0].moduleNumber : "", fix: () => noPractice.length && goToModule(noPractice[0].moduleNumber) },
+          { area: "Practice and feedback", key: "spaced", ok: designOn("spacedReview"),
+            text: designOn("spacedReview") ? "From Module 3 on, a short ungraded review quiz brings back questions from earlier modules, so students revisit ideas after time has passed." : "No spaced review: earlier modules' ideas aren't revisited until the exams.",
+            fixText: designOn("spacedReview") ? "" : "Turn it on", fix: () => commitPlan({ ...(studio.generatedModulePlan || {}), spacedReview: true }) },
+          { area: "Practice and feedback", key: "reflection", ok: designOn("reflection"),
+            text: designOn("reflection") ? "Each check-in ends with a reflection question (what's still unclear?), which also tells you what to revisit." : "Check-ins have no reflection question.",
+            fixText: designOn("reflection") ? "" : "Turn it on", fix: () => commitPlan({ ...(studio.generatedModulePlan || {}), reflection: true }) },
+          waiting({ area: "Assessment", key: "variety", ok: kinds.size >= 2,
+            text: !built.length ? "No assessments built yet." : kinds.size >= 2 ? "Graded work comes in " + kinds.size + " forms, so students show learning more than one way." : "Every graded item is the same kind; adding a case, written assignment or project lets students show learning another way.",
+            fixText: "", fix: null }),
+          { area: "Workload", key: "workload", ok: !heavy.length,
+            text: heavy.length ? "Module" + (heavy.length === 1 ? " " : "s ") + list(heavy.map((m) => m.moduleNumber)) + " ask" + (heavy.length === 1 ? "s" : "") + " for more time than " + creditHours() + " credit hours expect (about " + formatHours(moduleTimeBudget()) + " a module)." : "Each module's work fits the time " + creditHours() + " credit hours expect.",
+            fixText: heavy.length ? "Open Module " + heavy[0].moduleNumber : "", fix: () => heavy.length && goToModule(heavy[0].moduleNumber) },
+          { area: "Accessibility", key: "alt", ok: !noAlt.length,
+            text: noAlt.length ? plural(noAlt.length, "quiz image has", "quiz images have") + " no description for screen readers (Module " + list([...new Set(noAlt)]) + ")." : "Quiz images have descriptions; math is readable by screen readers; readings with interactive parts are flagged in the Pressbooks export.",
+            fixText: noAlt.length ? "Open Module " + noAlt[0] : "", fix: () => noAlt.length && goToModule(noAlt[0]) },
+          { area: "Accessibility", key: "media", ok: null, manual: true,
+            text: "Videos you link have accurate captions, and linked sites and simulations work with a keyboard." }
+        ];
+      };
 
       const readingWordsForModule = (mod) => {
         let words = 0;
@@ -5728,8 +5871,10 @@
       const assignedIds = new Set(modules.flatMap((m) => m.conceptIds || []));
       const unassignedOutcomes = (studio.graph.nodes || []).filter((n) => !assignedIds.has(n.id));
 
-      const handleMoveOutcome = (nodeId, fromNum, toNum) => {
-        if (fromNum === toNum || !toNum) return;
+      // Moves an outcome between modules. keep: add it to toNum and leave it where it is too (an outcome can be
+      // taught in several modules). toNum null with fromNum: take it out of that module only.
+      const handleMoveOutcome = (nodeId, fromNum, toNum, { keep = false } = {}) => {
+        if (fromNum === toNum || (!toNum && !fromNum)) return;
         const node = outcomeById(nodeId);
         const reading = readingForConcept(studio.aiAuditMap?.[nodeId], safeOerSources, 0);
         const retitle = (m, ids) => {
@@ -5746,7 +5891,7 @@
           };
         };
         const nextModules = modules.map((m) => {
-          if (m.moduleNumber === fromNum) {
+          if (m.moduleNumber === fromNum && !keep) {
             const ids = (m.conceptIds || []).filter((x) => x !== nodeId);
             const stillNeeded = ids.some((x) => readingForConcept(studio.aiAuditMap?.[x], safeOerSources, 0) === reading);
             const readings = reading && !stillNeeded ? (m.oerReadings || []).filter((r) => r !== reading) : m.oerReadings;
@@ -5761,7 +5906,11 @@
           return m;
         });
         commitPlan({ ...(studio.generatedModulePlan || {}), modules: nextModules });
-        studio.setStatusBanner("Moved " + (node?.label || "outcome") + (fromNum ? " from Module " + fromNum : "") + " to Module " + toNum + ".");
+        const elsewhere = nextModules.filter((m) => (m.conceptIds || []).includes(nodeId)).map((m) => m.moduleNumber);
+        studio.setStatusBanner(!toNum
+          ? "Took " + (node?.label || "the outcome") + " out of Module " + fromNum + "." + (elsewhere.length ? " It's still in Module" + (elsewhere.length === 1 ? " " : "s ") + elsewhere.join(", ") + "." : " It isn't in any module now; add it to one so it's taught and assessed.")
+          : keep ? "Added " + (node?.label || "the outcome") + " to Module " + toNum + "; it's now in Modules " + elsewhere.join(", ") + "."
+          : "Moved " + (node?.label || "outcome") + (fromNum ? " from Module " + fromNum : "") + " to Module " + toNum + ".");
       };
 
       // The sample course ships with a plan from an older builder (one outcome per module). Rebuild it
@@ -6583,7 +6732,7 @@
         const lines = [];
         if (mod.pacing) lines.push("<p><strong>When:</strong> " + escapeXml(mod.pacing) + "</p>");
         if (mappedNodes.length) {
-          lines.push("<h2>Learning outcomes</h2><ul>" + mappedNodes.map((n) => "<li>" + escapeXml(n.description || n.label) + "</li>").join("") + "</ul>");
+          lines.push("<h2>What you'll be able to do</h2><p>By the end of this module, you'll be able to:</p><ul>" + mappedNodes.map((n) => "<li>" + escapeXml(studentObjective(n) || n.label) + "</li>").join("") + "</ul>");
         }
         const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || (mod.oerReadings || []).length;
         const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
@@ -6915,6 +7064,47 @@
           const modByNum = (n) => modules.find((x) => x.moduleNumber === Number(n)) || { moduleNumber: Number(n) };
           const canvasModules = [];
 
+          // Start Here: orientation pages, exported unpublished. What only the instructor can say is a yellow box to
+          // fill in; what the app knows (outcomes, how modules work, time, free materials) is written out.
+          if (designOn("startHere")) {
+            const fill = (what) => "<div style='background:#fff7d6;border-left:4px solid #e0a800;padding:8px 12px;margin:10px 0'><p><strong>Instructor, fill this in:</strong> " + what + "</p><p><em>Delete this box when you're done.</em></p></div>";
+            const esc = CE.esc;
+            const outsAll = (studio.graph.nodes || []).filter((n) => n.origin !== "subconcept");
+            const hoursWeek = Math.round(moduleTimeBudget() / weeksPerModule() / 60);
+            const start = { id: "mod_start", title: "Start Here", published: false, items: [] };
+            const pages = [
+              ["welcome", "Welcome to " + studio.courseCode,
+                fill("a short welcome in your own voice (2–3 sentences), and a welcome video if you make one.") +
+                "<h2>About this course</h2><p>" + esc(studio.courseCode + ": " + studio.courseTitle) + ".</p>" +
+                (outsAll.length ? "<h2>What you'll be able to do</h2><p>By the end of this course, you'll be able to:</p><ul>" + outsAll.map((n) => "<li>" + esc(studentObjective(n) || n.label) + "</li>").join("") + "</ul>" : "") +
+                "<h2>Your course materials</h2><p>This course uses open educational resources (OER): every reading is free and online, and yours to keep. You'll find them in each module, and all of them on the <strong>Open Educational Resources (OER)</strong> page under Course Information.</p>"],
+              ["how", "How this course works",
+                "<p>The course has " + modules.length + " modules" + (studio.generatedModulePlan?.weeks ? " over " + studio.generatedModulePlan.weeks + " weeks" : "") + ". Each one is laid out the same way:</p><ul>" +
+                "<li><strong>Overview:</strong> what you'll be able to do and everything in the module, with about how long each part takes.</li>" +
+                "<li><strong>Learn:</strong> the readings and other materials.</li>" +
+                "<li><strong>Practice (optional, ungraded):</strong> practice problems, flashcards and study guides" + (designOn("spacedReview") ? ", and from Module 3 on, a short review of earlier modules (coming back to ideas after time has passed helps you remember them)" : "") + ".</li>" +
+                "<li><strong>Graded work:</strong> quizzes, cases, assignments and discussions.</li>" +
+                "<li><strong>Before you move on:</strong> a quick, ungraded check-in" + (designOn("reflection") ? ", ending with one question about what's still unclear" : "") + ".</li></ul>" +
+                (hoursWeek ? "<h2>How much time to plan</h2><p>Plan on about " + hoursWeek + " hours a week outside class" + (isAsyncCourse() ? " (this is an online course, so that's all of your course time)" : "") + ". Each module's overview gives estimates for its parts.</p>" : "") +
+                "<h2>Communication and deadlines</h2>" + fill("how students should contact you, how soon you reply, when feedback on graded work comes back, and your late-work policy.")],
+              ["instructor", "Meet your instructor",
+                fill("your name, how to reach you, office hours (and where or how they meet), and a few sentences about yourself and why you teach this course. A photo helps students feel they know you.")],
+              ["help", "Getting help",
+                "<p>Everyone needs help sometimes, and using it is a sign of a strong student.</p>" +
+                fill("links and contact details for tutoring, the library, technology help, and counseling or basic-needs support at your college.") +
+                "<h2>Accessibility</h2><p>If you have a disability and need accommodations, contact the college's disability or access services office; once they send your accommodations, let me know so we can put them in place.</p>" +
+                fill("your college's access services office: name, link and contact.")],
+              ["integrity", "Academic integrity and AI use",
+                "<p>Your work in this course should show your own learning. When you use someone else's words or ideas, say where they came from.</p>" +
+                fill("your policy on generative AI tools for this course (for example: not allowed; allowed for brainstorming only; allowed with a note on how you used it), and a link to your college's academic integrity policy.")]
+            ];
+            pages.forEach(([key, title, body]) => {
+              const pg = pkg.page("page_start_" + key, title, body, { published: false });
+              start.items.push({ id: "item_start_" + key, type: "WikiPage", title, ref: pg.id, published: false, keepInModule: true });
+            });
+            canvasModules.push(start);
+          }
+
           // Course information: syllabus, OER library and attributions, project overviews.
           const info = { id: "mod_info", title: "Course Information", published: true, items: [] };
           const syl = pkg.page("page_syllabus", "Syllabus and Schedule", htmlBody(buildLmsCourseReaderHtmlString()));
@@ -7016,7 +7206,7 @@
 
           // Each module: overview, readings, materials, check-in, graded work, quiz.
           let slideFailures = 0;
-          let banksExported = 0;
+          let banksExported = 0, reviewsExported = 0;
           const checkInsFromBook = [];
           const noCheckIn = [];
           let oldPractice = 0;
@@ -7084,9 +7274,20 @@
               if (ci.items.length) {
                 if (ci.from === "book") checkInsFromBook.push(n);
                 checkIn = pkg.quiz({ id: "quiz_check_" + n, title: "Module " + n + " Check-in", practice: true, published: true,
-                  questions: CC.quizQuestionsFromItems(ci.items),
+                  questions: CC.quizQuestionsFromItems(designOn("reflection") ? [...ci.items, reflectionQuestion()] : ci.items),
                   description: "<p>A few quick questions to check your understanding before you move on. Ungraded; take it as often as you like.</p>" });
               } else noCheckIn.push(n);
+            }
+
+            // Spaced review: an ungraded quiz of questions from earlier modules, in Practice.
+            const reviewQs = reviewQuestionsFor(n);
+            if (reviewQs.length) {
+              const rq = pkg.quiz({ id: "quiz_review_" + n, title: "Module " + n + " Review: earlier modules", practice: true, published: true,
+                questions: CC.quizQuestionsFromItems(reviewQs, { feedback: true }),
+                description: "<p>A short mix of questions from earlier modules. Coming back to earlier ideas after some time has passed helps you remember them. Ungraded; take it as often as you like.</p>" });
+              matItems.push({ cat: "practice", id: "item_review_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Review: earlier modules", ref: rq.id });
+              links.materials.push({ cat: "practice", title: "Module " + n + " Review: earlier modules", link: rq.link, minutes: " (about " + reviewQs.length + " min)" });
+              reviewsExported += 1;
             }
 
             // Question banks: one per outcome group, named for the module and outcome (not module items).
@@ -7149,7 +7350,9 @@
             (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
             (notes.length ? " " + notes.join(" ") : "") +
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
-            (banksExported ? " " + banksExported + " question bank" + (banksExported === 1 ? "" : "s") + " (by module and outcome) are under Quizzes → Manage question banks in Canvas." : ""));
+            (banksExported ? " " + banksExported + " question bank" + (banksExported === 1 ? "" : "s") + " (by module and outcome) are under Quizzes → Manage question banks in Canvas." : "") +
+            (designOn("startHere") ? " The Start Here module is unpublished: fill in its yellow boxes, then publish it." : "") +
+            (reviewsExported ? " " + reviewsExported + " spaced review quiz" + (reviewsExported === 1 ? "" : "zes") + " (ungraded) are in the modules' Practice sections." : ""));
         } catch (err) {
           console.error(err);
           setCanvasDialog((d) => (d ? { ...d, error: "The export didn't finish: " + (err?.message || "unknown error") } : d));
@@ -8609,6 +8812,18 @@
                         </div>
                       </div>
 
+                      <fieldset className="min-w-0" data-design-settings>
+                        <legend className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Learning design</legend>
+                        {[["startHere", "Start Here module", "An orientation module (welcome, how the course works, your introduction, getting help, academic integrity), exported unpublished with boxes for you to fill in."],
+                          ["spacedReview", "Spaced review quizzes", "From Module 3 on, a short ungraded quiz brings back questions from earlier modules."],
+                          ["reflection", "Reflection in check-ins", "Each check-in ends with: what's still unclear?"]].map(([k, label, title]) => (
+                          <label key={k} title={title} className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                            <input type="checkbox" data-design={k} checked={designOn(k)} onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), [k]: e.target.checked })} />
+                            {label}
+                          </label>
+                        ))}
+                      </fieldset>
+
                       {(courseWeeks && courseWeeks !== modules.length) || showWeeksPicker ? (
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course length</label>
@@ -9080,29 +9295,32 @@
                                                 <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}: {m.title.slice(0, 40)}</option>
                                               ))}
                                             </select>
+                                            <button type="button" data-remove-outcome={n.id} onClick={() => handleMoveOutcome(n.id, mod.moduleNumber, null)}
+                                              className="text-[10px] font-semibold text-rose-700 hover:underline">Remove from this module</button>
                                           </div>
                                         </li>
                                       );
                                     })}
                                   </ul>
                                 ) : (
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-slate-500 italic">No outcomes in this module yet.</span>
-                                    {(studio.graph.nodes || []).length > 0 && (
-                                      <select
-                                        aria-label={"Add an outcome to Module " + mod.moduleNumber}
-                                        value=""
-                                        onChange={(e) => {
-                                          const id = e.target.value;
-                                          const from = modules.find((m) => (m.conceptIds || []).includes(id));
-                                          handleMoveOutcome(id, from ? from.moduleNumber : null, mod.moduleNumber);
-                                        }}
-                                        className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white"
-                                      >
-                                        <option value="">Add an outcome…</option>
-                                        {(studio.graph.nodes || []).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-                                      </select>
-                                    )}
+                                  <span className="text-slate-500 italic">No outcomes in this module yet.</span>
+                                )}
+                                {(studio.graph.nodes || []).some((n) => !(mod.conceptIds || []).includes(n.id)) && (
+                                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                                    <select
+                                      aria-label={"Add an outcome to Module " + mod.moduleNumber}
+                                      data-add-outcome={mod.moduleNumber}
+                                      value=""
+                                      onChange={(e) => handleMoveOutcome(e.target.value, null, mod.moduleNumber, { keep: true })}
+                                      className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white"
+                                    >
+                                      <option value="">+ Add an outcome…</option>
+                                      {(studio.graph.nodes || []).filter((n) => !(mod.conceptIds || []).includes(n.id)).map((n) => {
+                                        const inMods = modules.filter((m) => (m.conceptIds || []).includes(n.id)).map((m) => m.moduleNumber);
+                                        return <option key={n.id} value={n.id}>{n.label}{inMods.length ? " (also in Module " + inMods.join(", ") + ")" : " (not in any module)"}</option>;
+                                      })}
+                                    </select>
+                                    <span className="text-[10px] text-slate-500">Adding keeps it in its other modules too; use “Move to another module” to move it instead.</span>
                                   </div>
                                 )}
                               </Fold>
@@ -10694,6 +10912,57 @@
                     </div>
                     <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">⬇ All quiz questions (QTI 1.2)</button>
                   </div>
+                  {(() => {
+                    const checks = designReview();
+                    const todo = checks.filter((c) => c.ok === false);
+                    const rows = alignmentRows();
+                    const tone = { aligned: "bg-emerald-50 text-emerald-800 border-emerald-200", below: "bg-amber-50 text-amber-900 border-amber-300", noreading: "bg-amber-50 text-amber-900 border-amber-300", unassessed: "bg-rose-50 text-rose-800 border-rose-200", unplaced: "bg-rose-50 text-rose-800 border-rose-200" };
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-design-review>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h2 className="text-lg font-bold text-slate-900">Course design review</h2>
+                          <span className={"text-xs font-semibold " + (todo.length ? "text-amber-800" : "text-emerald-700")} data-design-summary>
+                            {todo.length ? todo.length + " thing" + (todo.length === 1 ? "" : "s") + " to look at" : "Nothing to fix"} · {checks.filter((c) => c.ok === true).length} of {checks.filter((c) => c.ok !== null).length} checks met
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-slate-100">
+                          {checks.map((c) => (
+                            <li key={c.key} className="py-2 flex items-start gap-3" data-design-check={c.key} data-ok={String(c.ok)}>
+                              <span aria-hidden="true" className={"mt-0.5 w-5 text-center font-bold " + (c.ok === true ? "text-emerald-600" : c.ok === false ? "text-amber-600" : "text-slate-400")}>{c.ok === true ? "✓" : c.ok === false ? "!" : "○"}</span>
+                              <div className="flex-1 min-w-0">
+                                <span className="sr-only">{c.ok === true ? "Met: " : c.ok === false ? "To look at: " : "Check by hand: "}</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 mr-1.5">{c.area}</span>
+                                <span className="text-[13px] text-slate-800">{c.text}</span>
+                              </div>
+                              {c.ok === false && c.fix && c.fixText && <button type="button" onClick={c.fix} className="shrink-0 px-2.5 py-1 rounded-md border border-indigo-200 text-indigo-800 text-[11px] font-semibold hover:bg-indigo-50">{c.fixText}</button>}
+                            </li>
+                          ))}
+                        </ul>
+                        <details className="border-t border-slate-100 pt-2" data-alignment-map>
+                          <summary className="cursor-pointer text-sm font-bold text-slate-900">Outcome alignment map ({rows.filter((r) => r.status === "aligned").length} of {rows.length} aligned)</summary>
+                          <p className="text-[11px] text-slate-500 mt-1">Each outcome, its modules, how well the readings cover it, the practice students get and the graded work that shows it. “Assessed below its level” means the graded work can&rsquo;t show the thinking the outcome asks for, such as an Analyze outcome tested only with recall questions.</p>
+                          <div className="overflow-x-auto mt-2">
+                            <table className="w-full text-left text-[12px] border-collapse">
+                              <thead><tr className="text-slate-600"><th scope="col" className="p-1.5 border-b">Outcome</th><th scope="col" className="p-1.5 border-b">Modules</th><th scope="col" className="p-1.5 border-b">Readings</th><th scope="col" className="p-1.5 border-b">Practice</th><th scope="col" className="p-1.5 border-b">Graded work</th><th scope="col" className="p-1.5 border-b">Status</th></tr></thead>
+                              <tbody>
+                                {rows.map((r) => (
+                                  <tr key={r.node.id} className="align-top" data-align-row={r.status}>
+                                    <td className="p-1.5 border-b"><span className="font-semibold text-slate-900">{r.node.label}</span> <span className="text-[10px] text-slate-500">({r.node.bloom})</span></td>
+                                    <td className="p-1.5 border-b whitespace-nowrap">{r.mods.length ? r.mods.map((m) => <button key={m.moduleNumber} type="button" onClick={() => goToModule(m.moduleNumber)} className="text-blue-700 hover:underline mr-1">M{m.moduleNumber}</button>) : "—"}</td>
+                                    <td className="p-1.5 border-b">{r.reading === "covered" ? "Covered" : r.reading === "partial" ? "Partly" : r.reading === "missing" ? "None" : "Not checked"}</td>
+                                    <td className="p-1.5 border-b">{r.practice.length ? r.practice.slice(0, 3).join("; ") + (r.practice.length > 3 ? "; +" + (r.practice.length - 3) : "") : "—"}</td>
+                                    <td className="p-1.5 border-b">{r.graded.length ? r.graded.slice(0, 3).join("; ") + (r.graded.length > 3 ? "; +" + (r.graded.length - 3) : "") : "—"}</td>
+                                    <td className="p-1.5 border-b"><span className={"inline-block px-1.5 py-0.5 rounded border text-[11px] font-semibold " + tone[r.status]}>{ALIGN_LABEL[r.status]}</span></td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                        <p className="text-[10px] text-slate-500">Checks informed by the <a href="https://oscqr.suny.edu/" target="_blank" rel="noopener" className="underline">OSCQR course design rubric</a> (Online Learning Consortium, originally developed by SUNY Online; CC BY 4.0), adapted for what the app can see.</p>
+                      </div>
+                    );
+                  })()}
                   <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
                     <table className="w-full text-left text-xs" data-course-overview>
                       <caption className="sr-only">Modules with their readings, assessments, materials and time</caption>
