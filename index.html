@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-04" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-05" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-04"></script>
+  <script defer src="assets/theme.js?v=2027-02-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-04"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-04"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-04"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-04"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-04"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-04"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-04"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-04"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-04"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-04"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-04"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-05"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-05"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-05"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-05"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-05"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-05"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-05"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-05"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-05"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-05"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2388,18 +2388,7 @@
                   <div key={i} className="border border-amber-200 bg-amber-50/40 rounded-lg p-3 space-y-2" data-review-q={i}>
                     {editing === i ? (
                       <>
-                        <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set(i, { question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
-                        <QuestionExtras q={q} onChange={(patch) => set(i, patch)} />
-                        <ExtraTypeEditor q={q} onChange={(patch) => set(i, patch)} />
-                        {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) && opts.map((o, k) => (
-                          <label key={k} className="flex items-center gap-2">
-                            {q.type === "multiple_answers"
-                              ? <input type="checkbox" checked={(q.correctIndexes || []).includes(k)} onChange={(e) => set(i, { correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), k] : (q.correctIndexes || []).filter((x) => x !== k)).sort((a, b) => a - b) })} aria-label={"Right answer: choice " + (k + 1)} />
-                              : <input type="radio" name={"rq-" + i} checked={(q.correctIndex || 0) === k} onChange={() => set(i, { correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />}
-                            <input value={o} aria-label={"Choice " + (k + 1)} onChange={(e) => set(i, { options: opts.map((x, j) => (j === k ? e.target.value : x)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
-                          </label>
-                        ))}
-                        <textarea rows={2} value={q.rationale || ""} aria-label={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} placeholder={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} onChange={(e) => set(i, { rationale: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                        <QuestionEditFields q={q} name={"rq-" + i} onChange={(patch) => set(i, patch)} />
                         <div className="flex gap-2">
                           <button type="button" data-review-save={i} onClick={() => { set(i, { needsReview: false }); setEditing(null); }} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Save, reviewed</button>
                           <button type="button" onClick={() => setEditing(null)} className="px-3 py-1 rounded border border-slate-300 font-semibold">Cancel</button>
@@ -2408,13 +2397,7 @@
                     ) : (
                       <>
                         <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
-                        {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
-                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks", "formula"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
-                          <>
-                            <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => { const ok = q.type === "multiple_answers" ? (q.correctIndexes || []).includes(k) : (q.correctIndex || 0) === k; return <li key={k} className={ok ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{ok ? " ✓" : ""}</li>; })}</ol>
-                            {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
-                          </>
-                        )}
+                        <QuestionAnswers q={q} />
                         <div className="flex gap-2">
                           <button type="button" data-review-ok={i} onClick={() => set(i, { needsReview: false })} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Looks good</button>
                           <button type="button" data-review-edit={i} onClick={() => setEditing(i)} className="px-3 py-1 rounded border border-slate-300 font-semibold">Edit</button>
@@ -2440,6 +2423,42 @@
       );
     }
 
+    // One question's answers as students and graders see them: choices with the right one marked, the reason, pairs or grading notes.
+    function QuestionAnswers({ q }) {
+      const opts = q.options || [];
+      return (
+        <>
+            {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
+            {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks", "formula"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
+              <>
+                <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => { const ok = q.type === "multiple_answers" ? (q.correctIndexes || []).includes(k) : (q.correctIndex || 0) === k; return <li key={k} className={ok ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{ok ? " ✓" : ""}</li>; })}</ol>
+                {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
+              </>
+            )}
+        </>
+      );
+    }
+    // The fields for editing one question (wording, image, choices and the right answer, the reason); used by quiz review and the question bank.
+    function QuestionEditFields({ q, onChange, name }) {
+      const opts = q.options || [];
+      const set = (patch) => onChange(patch);
+      return (
+        <>
+            <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set({ question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
+            <QuestionExtras q={q} onChange={(patch) => set(patch)} />
+            <ExtraTypeEditor q={q} onChange={(patch) => set(patch)} />
+            {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) && opts.map((o, k) => (
+              <label key={k} className="flex items-center gap-2">
+                {q.type === "multiple_answers"
+                  ? <input type="checkbox" checked={(q.correctIndexes || []).includes(k)} onChange={(e) => set({ correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), k] : (q.correctIndexes || []).filter((x) => x !== k)).sort((a, b) => a - b) })} aria-label={"Right answer: choice " + (k + 1)} />
+                  : <input type="radio" name={name} checked={(q.correctIndex || 0) === k} onChange={() => set({ correctIndex: k })} aria-label={"Right answer: choice " + (k + 1)} />}
+                <input value={o} aria-label={"Choice " + (k + 1)} onChange={(e) => set({ options: opts.map((x, j) => (j === k ? e.target.value : x)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+              </label>
+            ))}
+            <textarea rows={2} value={q.rationale || ""} aria-label={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} placeholder={q.type === "short_answer" || q.type === "essay" ? "Grading notes" : "Why this answer is right"} onChange={(e) => set({ rationale: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+        </>
+      );
+    }
     // A module's question bank: extra questions grouped by outcome, for Canvas question banks.
     function QuestionBankPanel({ bank, hasAi, onChange, onAddToQuiz, onDownload, onBuild }) {
       const groups = [];
@@ -2449,8 +2468,9 @@
         if (!g) { g = { key, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); }
         g.items.push(q);
       });
-      const answer = (q) => q.type === "matching" ? (q.pairs || []).map((p) => p.left + " ↔ " + p.right).join("; ")
-        : q.type === "short_answer" || q.type === "essay" ? (q.rationale || "graded by hand") : answerText(q);
+      // Editing one bank question in place: a working copy, saved back into the bank.
+      const [editing, setEditing] = useState(null);
+      const save = () => { onChange(bank.map((x) => (x === editing.orig ? editing.q : x))); setEditing(null); };
       return (
         <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
           <summary className="cursor-pointer font-bold text-slate-800">
@@ -2466,10 +2486,23 @@
                 <div className="text-[11px] font-bold text-slate-700 mb-1">{g.label} · {g.items.length}</div>
                 <ol className="space-y-1 list-decimal pl-5">
                   {g.items.map((q, i) => (
-                    <li key={i} className="pl-1" data-bank-q>
-                      <MathText text={q.question} />
-                      <MathText as="span" className="block text-[11px] text-emerald-800" text={answer(q)} />
+                    <li key={i} className="pl-1 space-y-1" data-bank-q>
+                      {editing && editing.orig === q ? (
+                        <div className="space-y-2 p-2 rounded-lg border border-indigo-200 bg-indigo-50/40" data-bank-editor>
+                          <QuestionEditFields q={editing.q} name={"bq-" + g.key + "-" + i} onChange={(patch) => setEditing((cur) => ({ ...cur, q: { ...cur.q, ...patch } }))} />
+                          <div className="flex gap-2">
+                            <button type="button" data-bank-save onClick={save} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Save</button>
+                            <button type="button" onClick={() => setEditing(null)} className="px-3 py-1 rounded border border-slate-300 font-semibold">Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-slate-900"><MathText text={q.question} /></p>
+                          <div className="text-[12px]" data-bank-answers><QuestionAnswers q={q} /></div>
+                        </>
+                      )}
                       <span className="flex gap-3 text-[11px]">
+                        {!(editing && editing.orig === q) && <button type="button" data-bank-edit onClick={() => setEditing({ orig: q, q: { ...q } })} className="font-semibold text-slate-700 hover:underline">Edit</button>}
                         <button type="button" data-bank-add onClick={() => onAddToQuiz(q)} className="font-semibold text-indigo-700 hover:underline">Move to the quiz</button>
                         <button type="button" data-bank-remove onClick={() => onChange(bank.filter((x) => x !== q))} className="font-semibold text-rose-700 hover:underline">Remove</button>
                       </span>
