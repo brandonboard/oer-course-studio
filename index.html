@@ -6884,13 +6884,17 @@
       const [unreviewedTick, setUnreviewedTick] = useState(0);
       const setPendingReviewSource = (id) => { if (id && !unreviewedRef.current.includes(id)) unreviewedRef.current = [...unreviewedRef.current, id]; setUnreviewedTick((t) => t + 1); };
       useEffect(() => { unreviewedRef.current = []; }, [activeProjectId]);
+      // One banner after adding a book: the keyword check is done, the AI check is offered, readings are only suggested.
+      const showUnreviewedBanner = (ids, sources) => {
+        const names = ids.map((id) => (sources.find((x) => x.id === id) || {}).title).filter(Boolean);
+        studio.setStatusBanner((ids.length === 1 ? "Added “" + names[0] + "” and checked every outcome by keyword." : ids.length + " books added since the last AI coverage check; each was checked by keyword.") +
+          " The AI check (more accurate) hasn't reviewed " + (ids.length === 1 ? "it" : "them") + " yet. Reading changes are only suggestions until you apply them on the OER Library tab.",
+          { label: ids.length === 1 ? "Check it with AI" : "Check these " + ids.length + " with AI", run: () => { unreviewedRef.current = []; handleAiCoverageReview(ids); } });
+      };
       useEffect(() => {
         const ids = unreviewedRef.current.filter((id) => safeOerSources.some((x) => x.id === id));
         if (!unreviewedTick || !ids.length || isAuditingOer || aiProgress || isAiReviewing || !studio.apiKey) return;
-        const names = ids.map((id) => safeOerSources.find((x) => x.id === id).title);
-        studio.setStatusBanner((ids.length === 1 ? "Added “" + names[0] + "”." : ids.length + " books added since the last AI coverage check.") +
-          " The keyword check is done; the AI coverage check (more accurate, uses your AI key) hasn't looked at " + (ids.length === 1 ? "it" : "them") + " yet.",
-          { label: ids.length === 1 ? "Check it with AI" : "Check these " + ids.length + " with AI", run: () => { unreviewedRef.current = []; handleAiCoverageReview(ids); } });
+        showUnreviewedBanner(ids, safeOerSources);
       }, [unreviewedTick, isAuditingOer, Boolean(aiProgress), isAiReviewing]);
       // Adds a source to the course, checks coverage and updates module readings.
       const attachSource = async (added) => {
@@ -6903,8 +6907,10 @@
           studio.setAiAuditMap(nextAudit);
           if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
           else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome." + (studio.apiKey ? " The AI coverage check can review them by meaning when you're ready." : "") + " Any reading changes are suggestions; apply them on the OER Library tab.");
-          if (studio.apiKey && studio.graph.nodes.length) setPendingReviewSource(added.id);
+          if (studio.apiKey && studio.graph.nodes.length) {
+            setPendingReviewSource(added.id);
+            showUnreviewedBanner(unreviewedRef.current.filter((id) => nextSources.some((x) => x.id === id)), nextSources);
+          } else studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome. Reading changes are only suggestions until you apply them on the OER Library tab.");
         } finally {
           setIsAuditingOer(false);
         }
