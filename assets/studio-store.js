@@ -225,10 +225,43 @@
       }
     };
 
+    // Each outcome's coverage. Once the AI coverage check has reviewed an outcome, its verdict is the status
+    // everyone uses (modules, summaries, export); the keyword result stays as keywordStatus for comparison.
+    // Only the AI's rows for resources still attached count; a resource added since the AI check (not reviewed
+    // yet) can only raise the status, through its keyword match.
+    const RANK = { covered: 2, partial: 1, not_covered: 0 };
+    const withAiVerdict = (entry) => {
+      const r = entry && entry.version === 2 && entry.aiReview;
+      if (!r) return entry;
+      const ids = new Set((oerSources || []).map((x) => x.id));
+      const rows = Array.isArray(r.perSource) && r.perSource.some((x) => x.sourceId)
+        ? r.perSource.filter((x) => x.sourceId && ids.has(x.sourceId))
+        : null;
+      if (rows && !rows.length) return { ...entry, keywordStatus: entry.status };
+      const aiBest = rows ? Math.max(...rows.map((x) => RANK[x.coverage] || 0)) : (RANK[r.verdict] || 0);
+      const reviewedAll = !rows || (oerSources || []).every((src) => rows.some((x) => x.sourceId === src.id));
+      const kwBest = entry.status === "full" ? 2 : entry.status === "partial" ? 1 : 0;
+      // Raised by a keyword match in a resource the AI hasn't reviewed yet.
+      const byKeyword = !reviewedAll && kwBest > aiBest;
+      const best = byKeyword ? kwBest : aiBest;
+      const status = best === 2 ? "full" : best === 1 ? "partial" : "uncovered";
+      const top = rows ? [...rows].sort((a2, b2) => (RANK[b2.coverage] || 0) - (RANK[a2.coverage] || 0) || (b2.depth || 0) - (a2.depth || 0))[0] : null;
+      const sec = top && top.coverage !== "not_covered" && (top.sections || [])[0];
+      return {
+        ...entry,
+        status,
+        keywordStatus: entry.status,
+        statusFrom: byKeyword ? "keyword" : "ai",
+        label: byKeyword
+          ? (status === "full" ? "Strong word match (not yet AI-checked)" : "Partial word match (not yet AI-checked)")
+          : status === "full" ? "Covered (AI check)" : status === "partial" ? "Partly covered (AI check)" : "Not covered (AI check)",
+        foundIn: byKeyword ? (entry.matches && entry.matches[0]) || null : sec ? { sourceTitle: top.sourceTitle, sectionLabel: sec.label, url: sec.url || "" } : null
+      };
+    };
     const nodeOerAuditMap = useMemo(() => {
       const map = {};
       graph.nodes.forEach((n) => {
-        map[n.id] = E.auditOerCoverageForNode(n, oerSources, aiAuditMap);
+        map[n.id] = withAiVerdict(E.auditOerCoverageForNode(n, oerSources, aiAuditMap));
       });
       return map;
     }, [graph.nodes, oerSources, aiAuditMap]);
