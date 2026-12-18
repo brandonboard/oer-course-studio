@@ -4,30 +4,32 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script src="assets/lazy-libs.js?v=2027-01-30"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-30"></script>
-  <script src="assets/ai-providers.js?v=2027-01-30"></script>
-  <script src="assets/studio-store.js?v=2027-01-30"></script>
-  <script src="assets/studio-shell.js?v=2027-01-30"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-30"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-30"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-30"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-30"></script>
-  <script src="assets/openstax-content.js?v=2027-01-30"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-30"></script>
-  <script src="assets/slide-design.js?v=2027-01-30"></script>
-  <script src="assets/course-extras.js?v=2027-01-30"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-30"></script>
+  <link href="assets/fonts/inter.css?v=2027-01-31" rel="stylesheet" />
+  <script defer src="https://cdn.tailwindcss.com"></script>
+  <script defer src="assets/theme.js?v=2027-01-31"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-01-31"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-01-31"></script>
+  <script defer src="assets/ai-providers.js?v=2027-01-31"></script>
+  <script defer src="assets/studio-store.js?v=2027-01-31"></script>
+  <script defer src="assets/studio-shell.js?v=2027-01-31"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-01-31"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-01-31"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-01-31"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-01-31"></script>
+  <script defer src="assets/openstax-content.js?v=2027-01-31"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-01-31"></script>
+  <script defer src="assets/slide-design.js?v=2027-01-31"></script>
+  <script defer src="assets/course-extras.js?v=2027-01-31"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-01-31"></script>
   <style>
-    html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+    html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
-    .rich-text { font-size: 13px; line-height: 1.6; color: #1e293b; max-width: 72ch; }
-    .rich-text h1 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .6em; color: #1e1b4b; }
-    .rich-text h2 { font-size: 1.02rem; font-weight: 700; margin: 1.4em 0 .4em; color: #1e1b4b; }
+    .rich-text { font-size: 13px; line-height: 1.6; color: #1F2124; max-width: 72ch; }
+    .rich-text h1 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .6em; color: #1F2124; }
+    .rich-text h2 { font-size: 1.02rem; font-weight: 700; margin: 1.4em 0 .4em; color: #1F2124; }
     .rich-text h3 { font-size: .92rem; font-weight: 700; margin: 1.1em 0 .3em; }
     .rich-text p { margin: .55em 0; }
     .rich-text ul { list-style: disc; padding-left: 1.4em; margin: .5em 0; }
@@ -38,11 +40,32 @@
     .rich-text a { color: #1d4ed8; text-decoration: underline; }
     .rich-text > :first-child { margin-top: 0; }
   </style>
+  <style>
+    /* Loading screen, shown until the app replaces it. Plain CSS so it shows before anything else loads. */
+    .boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, system-ui, -apple-system, sans-serif; color: #1F2124; background: #F7F7F5; }
+    .boot-name { font-size: 15px; font-weight: 600; }
+    .boot-bar { width: 180px; height: 3px; border-radius: 2px; background: #E3E3DF; overflow: hidden; }
+    .boot-bar span { display: block; width: 40%; height: 100%; background: #2557A7; border-radius: 2px; animation: boot-slide 1.1s ease-in-out infinite; }
+    .boot-msg { font-size: 13px; color: #55575A; max-width: 320px; text-align: center; }
+    @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) { .boot-bar span { animation: none; width: 60%; } }
+  </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
-  <div id="root"></div>
+  <div id="root">
+    <div class="boot" role="status" aria-live="polite">
+      <div class="boot-name">OER Course Studio</div>
+      <div class="boot-bar" aria-hidden="true"><span></span></div>
+      <div class="boot-msg" id="boot-msg">Loading…</div>
+    </div>
+  </div>
+  <noscript><p style="font-family: system-ui, sans-serif; padding: 24px">OER Course Studio needs JavaScript turned on.</p></noscript>
+  <script>
+    // A slow connection or a blocked script: say so instead of loading forever. The app replaces this screen.
+    setTimeout(function () { var m = document.getElementById("boot-msg"); if (m) m.textContent = "Still loading. On a slow connection this can take a minute; if it doesn't finish, check your internet connection and reload the page."; }, 15000);
+  </script>
 
-  <script type="text/babel">
+  <script type="text/babel" data-presets="react">
     const { useState, useMemo, useRef, useEffect } = React;
     const E = window.IAIEngine || {};
     const NL = String.fromCharCode(10);
@@ -62,13 +85,6 @@
     // Modules and weeks are set separately: a 16-week course can have 12 modules.
     const MODULE_COUNT_PRESETS = [6, 8, 10, 12, 14, 15, 16];
     const WEEK_COUNT_PRESETS = [8, 10, 12, 15, 16];
-    // Rotating accents so neighboring module cards are easy to tell apart.
-    const MODULE_ACCENTS = [
-      { bar: "border-l-indigo-500", badge: "bg-indigo-600", tint: "bg-indigo-50", ring: "ring-indigo-300" },
-      { bar: "border-l-teal-500", badge: "bg-teal-600", tint: "bg-teal-50", ring: "ring-teal-300" },
-      { bar: "border-l-amber-500", badge: "bg-amber-600", tint: "bg-amber-50", ring: "ring-amber-300" },
-      { bar: "border-l-rose-500", badge: "bg-rose-600", tint: "bg-rose-50", ring: "ring-rose-300" }
-    ];
     const MODULE_COUNT_MIN = 2, MODULE_COUNT_MAX = 30;
     const clampModuleCount = (n, fallback = 16) => Math.max(MODULE_COUNT_MIN, Math.min(MODULE_COUNT_MAX, parseInt(n, 10) || fallback));
 
@@ -1345,7 +1361,7 @@
       return (
         <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-2" data-readings-editor={moduleNumber}>
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <span className="text-[10px] font-bold uppercase text-blue-900">Readings</span>
+            <span className="text-xs font-semibold text-blue-900">Readings</span>
             <a href={remixUrl} target="_blank" rel="noopener" className="text-[11px] font-semibold text-blue-700 hover:underline">Edit the text or publish the reader ↗</a>
           </div>
           {!items.length && <p className="text-[11px] text-slate-600 italic" data-no-readings>{sources.length ? "No readings yet. Pick a suggestion or add one below." : "No book or resource is added to this course yet. Add one on the OER Library tab, or add a note here (for example, a link to a web reading)."}</p>}
@@ -1360,12 +1376,12 @@
                   <div className="flex-1 min-w-0 space-y-1">
                     {it.type === "part" ? (
                       <>
-                        <span className="text-[10px] font-bold uppercase text-emerald-800">Part break (Pressbooks)</span>
+                        <span className="text-xs font-semibold text-emerald-800">Part break (Pressbooks)</span>
                         <input value={it.title || ""} onChange={(e) => patch(k, { title: e.target.value })} aria-label={"Part title " + (k + 1)} placeholder="Part title" className="w-full px-2 py-1 text-xs border border-slate-300 rounded" />
                       </>
                     ) : it.type === "note" ? (
                       <>
-                        <span className="text-[10px] font-bold uppercase text-indigo-700">Instructor note</span>
+                        <span className="text-xs font-semibold text-indigo-700">Instructor note</span>
                         <textarea rows={2} value={it.text || ""} onChange={(e) => patch(k, { text: e.target.value })} aria-label={"Instructor note " + (k + 1)} className="w-full p-1.5 text-xs border border-slate-300 rounded" placeholder="e.g., Skim section 2 first; we'll work the examples in class." />
                       </>
                     ) : (
@@ -1514,7 +1530,7 @@
       return (
         <div className="p-3 rounded-lg border border-purple-200 bg-purple-50/40 space-y-2.5" data-sim-picker>
           <div className="flex items-center justify-between gap-2">
-            <div className="text-[10px] font-bold uppercase text-purple-800">Simulation lab</div>
+            <div className="text-xs font-semibold text-purple-800">Simulation lab</div>
             {lab.simUrl && (
               <label className="flex items-center gap-1 text-[10px] font-bold text-purple-900 cursor-pointer">
                 <input type="checkbox" checked={lab.enabled !== false} onChange={(e) => onChange({ ...lab, enabled: e.target.checked })} />
@@ -1661,13 +1677,13 @@
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-projects-panel>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Multi-week projects</h3>
+              <h3 className="text-xs font-semibold text-slate-700">Multi-week projects</h3>
               <p className="text-[11px] text-slate-500">Bigger assignments that run across modules, with milestones that show up in each week&rsquo;s plan and time estimate.</p>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <button type="button" onClick={add} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">+ Add a project</button>
+              <button type="button" onClick={add} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">+ Add a project</button>
               {onAddOpenPedagogy && (
-                <button type="button" data-add-op-project onClick={() => { const pr = onAddOpenPedagogy(); if (pr) setOpenId(pr.id); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold" title="Students create an openly licensed resource for future students, with milestones for choosing a license, drafting, peer review and publishing.">+ Open pedagogy project</button>
+                <button type="button" data-add-op-project onClick={() => { const pr = onAddOpenPedagogy(); if (pr) setOpenId(pr.id); }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold" title="Students create an openly licensed resource for future students, with milestones for choosing a license, drafting, peer review and publishing.">+ Open pedagogy project</button>
               )}
             </div>
           </div>
@@ -1680,7 +1696,7 @@
               <div key={p.id} className="border border-slate-200 rounded-lg" data-project={p.id}>
                 <button type="button" data-project-toggle={p.id} aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : p.id)} className="w-full text-left p-3 flex items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
-                    <div className="font-bold text-slate-900 text-sm">{p.openPedagogy ? <span className="mr-1" title="Open pedagogy project">🌱</span> : null}{p.title}{p.template ? <span className="ml-2 text-[10px] font-semibold text-amber-700">draft</span> : null}</div>
+                    <div className="font-bold text-slate-900 text-sm">{p.title}{p.openPedagogy ? <span className="ml-2 text-[11px] font-medium text-slate-500">open pedagogy</span> : null}{p.template ? <span className="ml-2 text-[10px] font-semibold text-amber-700">draft</span> : null}</div>
                     <div className="text-[11px] text-slate-500">Modules {p.startModule}–{p.dueModule} · {(p.milestones || []).length} milestones · about {formatHours(totalMin)} of student work · {points} points</div>
                     {(rangeIssues.length > 0 || Number(p.startModule) > Number(p.dueModule)) && (
                       <div className="text-[11px] font-semibold text-rose-700" data-project-range-warning={p.id}>
@@ -1709,24 +1725,24 @@
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                       <label className="md:col-span-1">
-                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Title</span>
+                        <span className="block text-xs font-semibold text-slate-500 mb-1">Title</span>
                         <input value={p.title} onChange={(e) => update(p.id, { title: e.target.value })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md" />
                       </label>
                       <label>
-                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Starts</span>
+                        <span className="block text-xs font-semibold text-slate-500 mb-1">Starts</span>
                         <select value={p.startModule} onChange={(e) => update(p.id, { startModule: Number(e.target.value) })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">{moduleOptions}</select>
                       </label>
                       <label>
-                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Due</span>
+                        <span className="block text-xs font-semibold text-slate-500 mb-1">Due</span>
                         <select value={p.dueModule} onChange={(e) => update(p.id, { dueModule: Number(e.target.value) })} className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">{moduleOptions}</select>
                       </label>
                     </div>
                     <label className="block">
-                      <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Description for students</span>
+                      <span className="block text-xs font-semibold text-slate-500 mb-1">Description for students</span>
                       <textarea rows={3} value={p.description} onChange={(e) => update(p.id, { description: e.target.value })} placeholder="What students will make, for whom, and why it matters." className="w-full p-2 border border-slate-300 rounded-md" />
                     </label>
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Outcomes this project assesses</div>
+                      <div className="text-xs font-semibold text-slate-500 mb-1">Outcomes this project assesses</div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {outcomes.map((o) => (
                           <label key={o.id} className="flex items-center gap-1">
@@ -1738,7 +1754,7 @@
                     </div>
                     <div>
                       <div className="flex items-center justify-between">
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Milestones</div>
+                        <div className="text-xs font-semibold text-slate-500">Milestones</div>
                         <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={() => update(p.id, { milestones: CE.defaultMilestones(p.startModule, p.dueModule) })}>Reset to suggested milestones</button>
                       </div>
                       <div className="space-y-1.5 mt-1">
@@ -1800,7 +1816,7 @@
                       )}
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Rubric ({points} points)</div>
+                      <div className="text-xs font-semibold text-slate-500 mb-1">Rubric ({points} points)</div>
                       <div className="space-y-1.5">
                         {(p.rubric || []).map((r) => {
                           const setR = (patch) => update(p.id, { rubric: p.rubric.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) });
@@ -1838,7 +1854,7 @@
                           }}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
                         >
-                          {busyId === p.id ? "Writing…" : "✨ Draft description, milestones & rubric with AI"}
+                          {busyId === p.id ? "Writing…" : "Draft description, milestones & rubric with AI"}
                         </button>
                       ) : (
                         <span className="text-[11px] text-slate-500">Set an AI key to have the description, milestones and rubric drafted for you.</span>
@@ -1879,7 +1895,7 @@
               <button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-slate-700 font-bold">×</button>
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Start from a preset</div>
+              <div className="text-xs font-semibold text-slate-500 mb-1.5">Start from a preset</div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {Object.entries(SD.PRESETS).map(([id, pr]) => (
                   <button key={id} type="button" data-style-preset={id} onClick={() => onChange({ preset: id, describe: style.describe || "", aiColors: false, footer: style.footer })}
@@ -1892,7 +1908,7 @@
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Adjust</div>
+                <div className="text-xs font-semibold text-slate-500">Adjust</div>
                 <div className="flex flex-wrap gap-3">
                   {colorField("primary", "Main color")}
                   {colorField("accent", "Accent")}
@@ -1937,7 +1953,7 @@
               </div>
               <div className="space-y-2">
                 <label className="block text-[11px] text-slate-700">
-                  <span className="text-[10px] font-bold uppercase text-slate-500">Describe the style you want (optional)</span>
+                  <span className="text-xs font-semibold text-slate-500">Describe the style you want (optional)</span>
                   <textarea rows={4} data-style-describe value={style.describe || ""} onChange={(e) => set({ describe: e.target.value })}
                     placeholder="e.g., Like a TED talk: one idea per slide, very little text, big type. Or: our college colors, navy and gold, friendly for first-year students."
                     className="w-full mt-0.5 p-2 border border-slate-300 rounded" />
@@ -1950,7 +1966,7 @@
               </div>
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Preview</div>
+              <div className="text-xs font-semibold text-slate-500 mb-1.5">Preview</div>
               <div className="grid grid-cols-3 gap-2" style={{ "--slide-font": "5px" }}>
                 {SAMPLE_SLIDES.map((sl, i) => <div key={i} dangerouslySetInnerHTML={{ __html: SD.previewHtml(sl, style, i, 3) }} />)}
               </div>
@@ -2465,7 +2481,7 @@
               <button type="button" onClick={() => onChange({ image: null })} className="font-semibold text-rose-700 hover:underline">Remove image</button>
             </div>
           ) : (
-            <button type="button" data-add-image onClick={() => onChange({ image: { url: "", alt: "", credit: "" } })} className="font-semibold text-indigo-700 hover:underline">🖼 Add an image</button>
+            <button type="button" data-add-image onClick={() => onChange({ image: { url: "", alt: "", credit: "" } })} className="font-semibold text-indigo-700 hover:underline">Add an image</button>
           )}
         </div>
       );
@@ -2482,7 +2498,7 @@
       );
       return (
         <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-2 md:col-span-2" data-skills-editor>
-          <div className="text-[10px] font-bold uppercase text-emerald-800">Lab / skills activity{sk.template ? " · template, edit before using" : ""}</div>
+          <div className="text-xs font-semibold text-emerald-800">Lab / skills activity{sk.template ? " · template, edit before using" : ""}</div>
           <input aria-label="Activity title" value={sk.title || ""} onChange={(e) => onChange({ ...sk, title: e.target.value, template: false })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold" />
           <div>
             <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Purpose</label>
@@ -2572,7 +2588,7 @@
       const bookTitle = (books.find((b) => b.slug === slug) || {}).title || "";
       return (
         <details className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm" data-crosswalk>
-          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700">Coming from a publisher textbook? Map its chapters to OpenStax</summary>
+          <summary className="cursor-pointer text-xs font-semibold text-slate-700">Coming from a publisher textbook? Map its chapters to OpenStax</summary>
           <div className="mt-3 space-y-3 text-[12px]">
             <p className="text-slate-600">Paste your current textbook&rsquo;s table of contents (one chapter per line; section lines under a chapter help the match). Each chapter is matched to the OpenStax book&rsquo;s sections by topic. Check the matches, choose a module for each, then add them as readings.</p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -2692,7 +2708,7 @@
         <Fold
           testId={"materials-" + mod.moduleNumber}
           forceOpen={Boolean(notice)}
-          summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">Supporting materials</span>
+          summary={<span><span className="text-xs font-semibold text-slate-700 mr-2">Supporting materials</span>
             {materials.length ? <span className="text-slate-700">{materials.length}: {kinds.join(", ")}</span> : <span className="text-slate-500">None yet</span>}</span>}
         >
           <p className="text-[11px] text-slate-500">Slides, notes, study guides, flashcards and links for this module.</p>
@@ -2701,7 +2717,7 @@
               {materials.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-2 flex-wrap border border-slate-100 rounded-md px-2 py-1.5" data-material={m.type}>
                   <div className="text-[12px] min-w-0">
-                    <span className="text-[10px] font-bold uppercase text-slate-500 mr-1.5">{CE.typeInfo(m.type).label}</span>
+                    <span className="text-xs font-semibold text-slate-500 mr-1.5">{CE.typeInfo(m.type).label}</span>
                     {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.title} ↗</a> : <span className="font-semibold text-slate-800">{m.title}</span>}
                     {m.draft && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">draft{m.aiWritten ? " (AI)" : " (from the book)"}</span>}
                     {m.aiFailed && <span className="ml-1.5 text-[10px] font-semibold text-rose-700" data-material-ai-failed title={m.aiFailed}>{m.partial ? "AI didn't finish" : "AI failed; book version"}: Regenerate to try again</span>}
@@ -2756,9 +2772,9 @@
             </div>
           )}
 
-          <div className="text-[10px] font-bold uppercase text-slate-500 pt-1">Add a material</div>
+          <div className="text-xs font-semibold text-slate-500 pt-1">Add a material</div>
           <details className="space-y-1.5 border border-slate-200 rounded-md px-2 py-1.5" data-quick-draft>
-            <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">✨ Draft one from the reading</summary>
+            <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">Draft one from the reading</summary>
             <div className="flex flex-wrap gap-1.5">
               {CE.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
                 <button
@@ -2776,7 +2792,7 @@
             <div className="flex items-center gap-3 flex-wrap text-[11px]">
               {onEditStyle && (
                 <button type="button" onClick={onEditStyle} data-edit-slide-style className="font-semibold text-indigo-700 hover:underline">
-                  🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
+                  Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
                 </button>
               )}
               {lectureField}
@@ -2792,7 +2808,7 @@
           </details>
 
           <details className="space-y-1.5 border border-slate-200 rounded-md px-2 py-1.5" data-add-link>
-            <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">🔗 Add a link to something you have</summary>
+            <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">Add a link to something you have</summary>
             <div className="grid grid-cols-12 gap-1.5 text-[11px]">
               <select aria-label="Material type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="col-span-3 px-1 py-1 border border-slate-300 rounded bg-white">
                 {CE.MATERIAL_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
@@ -3205,30 +3221,30 @@
         const graded = (studio.generatedModulePlan?.lmsSchedule || {}).gradedItems !== false;
         const LEARN = new Set(["slides", "notes", "video"]);
         const mats = (mod.materials || []).filter((x) => !x.instructorOnly && (x.source === "generated" || x.url));
-        const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
-        const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" }, edit: "readings" }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }))];
+        
+        const learn = [{ title: "Module " + n + " Readings", open: { kind: "readings" }, edit: "readings" }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ title: m.title, open: { kind: "material", m }, edit: "material" }))];
         const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
-        const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }));
+        const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ title: m.title, open: { kind: "material", m }, edit: "material" }));
         const reviewQs = reviewQuestionsFor(n);
-        if (reviewQs.length) practice.push({ icon: "🔁", title: "Module " + n + " Review: earlier modules", open: { kind: "quiz", questions: reviewQs, feedback: true, note: "Questions from earlier modules. Ungraded; coming back to earlier ideas helps you remember them." } });
+        if (reviewQs.length) practice.push({ title: "Module " + n + " Review: earlier modules", open: { kind: "quiz", questions: reviewQs, feedback: true, note: "Questions from earlier modules. Ungraded; coming back to earlier ideas helps you remember them." } });
         // The check-in is the module's last item: a final self-check once everything else is done.
         const last = [
-          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", edit: "quiz", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: designOn("reflection") ? [...a.checkIn, reflectionQuestion()] : a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
+          ...((a || mod.formativeCheck) && checkInOn ? [{ edit: "quiz", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: designOn("reflection") ? [...a.checkIn, reflectionQuestion()] : a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
         if (graded) {
           courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => {
             const isFinal = ms === (p.milestones || [])[(p.milestones || []).length - 1];
             const fc = isFinal && p.formatChoice && p.formatChoice.on ? (p.formatChoice.formats || []) : [];
-            gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || "",
+            gradedItems.push({ title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || "",
               ...(fc.length ? ["Choose your format (same rubric for every format): " + fc.map((f) => f.label + " (" + f.deliverable + (f.access ? "; " + f.access.charAt(0).toLowerCase() + f.access.slice(1) : "") + ")").join("; ") + "."] : [])].filter(Boolean) } });
           }));
-          if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
-          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
-          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
-          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
+          if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
+          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
+          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
+          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
-        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", edit: "quiz", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
+        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ edit: "quiz", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
         return { learn, practice, graded: gradedItems, last };
       };
       // An outline item in a module's work box opens where it's edited: the readings list, the material,
@@ -5325,7 +5341,7 @@
           return draft;
         } catch (err) {
           if (err && err.cancelled) studio.setStatusBanner("Cancelled.");
-          else studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error") + ". Click ✨ Draft with AI on the project to try again.");
+          else studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error") + ". Click Draft with AI on the project to try again.");
           return null;
         } finally {
           setAiProgress(null);
@@ -6297,9 +6313,9 @@
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="font-bold text-slate-900">
                       Module {p.moduleNumber}: {p.title}
-                      {p.hasAssessments && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Assessments built</span>}
-                      {p.removedSource && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Current source removed</span>}
-                      {p.repeated.length > 0 && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800" data-repeat-badge>Repeats Module {Array.from(new Set(p.repeated.map((x) => x.moduleNumber))).join(", ")}</span>}
+                      {p.hasAssessments && <span className="ml-2 text-xs font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Assessments built</span>}
+                      {p.removedSource && <span className="ml-2 text-xs font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Current source removed</span>}
+                      {p.repeated.length > 0 && <span className="ml-2 text-xs font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800" data-repeat-badge>Repeats Module {Array.from(new Set(p.repeated.map((x) => x.moduleNumber))).join(", ")}</span>}
                     </div>
                     <div className="text-slate-600"><span className="font-semibold">Now:</span> {p.before.length ? p.before.map((r, i) => {
                       const rep = p.repeated.find((x) => x.reading === r);
@@ -6470,6 +6486,7 @@
 
       // Books added since the last AI coverage check. The check doesn't start on its own (adding several books
       // would start several); once the keyword check is done, a note offers to check the new ones together.
+      const [isAiReviewing, setIsAiReviewing] = useState(false);
       const unreviewedRef = useRef([]);
       const [unreviewedTick, setUnreviewedTick] = useState(0);
       const setPendingReviewSource = (id) => { if (id && !unreviewedRef.current.includes(id)) unreviewedRef.current = [...unreviewedRef.current, id]; setUnreviewedTick((t) => t + 1); };
@@ -6700,7 +6717,6 @@
       // separately (shown as a checklist), then the results are compared to pick the best match.
       // Sends the outcomes and each book's table of contents (titles, objectives, headings, key
       // terms); never book text.
-      const [isAiReviewing, setIsAiReviewing] = useState(false);
       const [expandedOutcomes, setExpandedOutcomes] = useState(() => new Set());
       const [coverageFilter, setCoverageFilter] = useState("all");
       const [aiReviewSummary, setAiReviewSummary] = useState(null); // shown on the OER Library tab only
@@ -7791,10 +7807,10 @@
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={"text-[10px] font-bold uppercase px-2 py-0.5 rounded " + (selectedNode.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
+                    <span className={"text-xs font-semibold px-2 py-0.5 rounded " + (selectedNode.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
                       {selectedNode.origin === "subconcept" ? "Lesson Topic" : "Course Outcome"}
                     </span>
-                    <span className="text-[10px] font-bold uppercase text-indigo-600">{selectedNode.module} • {selectedNode.bloom}</span>
+                    <span className="text-xs font-semibold text-indigo-600">{selectedNode.module} • {selectedNode.bloom}</span>
                   </div>
                   <h2 className="text-base font-bold text-slate-900 mt-1">{selectedNode.label}</h2>
                 </div>
@@ -7809,7 +7825,7 @@
               {!isEditingNode ? (
                 <>
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                    <div className="text-[11px] font-bold uppercase text-slate-500 mb-1">Student Learning Outcome</div>
+                    <div className="text-[11px] font-semibold text-slate-500 mb-1">Student Learning Outcome</div>
                     <p className="text-xs text-slate-800 leading-relaxed">{selectedNode.description}</p>
                   </div>
 
@@ -7820,7 +7836,7 @@
                         disabled={isExpandingSubconcepts}
                         className="w-full py-2 px-3 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-semibold"
                       >
-                        {isExpandingSubconcepts ? "Breaking Down..." : "✨ Break Down into Lesson Topics"}
+                        {isExpandingSubconcepts ? "Breaking Down..." : "Break Down into Lesson Topics"}
                       </button>
                     )}
                     <button
@@ -7841,7 +7857,7 @@
 
                   <div className={"border rounded-lg p-3 space-y-1.5 " + (selectedNodeAudit?.status === "full" ? "bg-emerald-50/70 border-emerald-200" : selectedNodeAudit?.status === "partial" ? "bg-amber-50/70 border-amber-200" : "bg-rose-50/70 border-rose-200")}>
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase text-slate-800">OER Coverage: {selectedNodeAudit?.label || "Pending OER"}</span>
+                      <span className="text-[11px] font-semibold text-slate-800">OER Coverage: {selectedNodeAudit?.label || "Pending OER"}</span>
                       <button type="button" onClick={() => setActiveTab("oer")} className="text-[11px] font-semibold text-indigo-700 hover:underline">
                         Align OER →
                       </button>
@@ -7850,7 +7866,7 @@
                   </div>
 
                   <div>
-                    <div className="text-[11px] font-bold uppercase text-slate-500 mb-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
                       Builds On ({selectedNodeFoundations.length})
                     </div>
                     {selectedNodeFoundations.length ? (
@@ -7875,7 +7891,7 @@
 
                   {selectedNodeUnlocks.length > 0 && (
                     <div>
-                      <div className="text-[11px] font-bold uppercase text-slate-500 mb-1.5">
+                      <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
                         Leads To ({selectedNodeUnlocks.length})
                       </div>
                       <div className="space-y-1">
@@ -8105,7 +8121,7 @@
                   {items.map((it, i) => (
                     <button type="button" key={i} data-preview-item={it.title} aria-current={previewItem && previewItem.title === it.title ? "true" : undefined} onClick={() => setPreviewItem(it)}
                       className={"w-full text-left pl-8 pr-3 py-2 border-t border-slate-100 text-[13px] flex items-center gap-2 hover:bg-indigo-50 " + (previewItem && previewItem.title === it.title ? "bg-indigo-50 text-indigo-900 font-semibold" : "text-blue-800")}>
-                      <span aria-hidden="true">{it.icon}</span>{it.title}
+                      {it.title}
                     </button>
                   ))}
                 </div>
@@ -8115,7 +8131,7 @@
                   <div role="dialog" aria-modal="true" aria-labelledby="preview-title" className="bg-white rounded-xl max-w-3xl w-full shadow-xl max-h-[92vh] overflow-y-auto" data-student-preview>
                     <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200">
                       <div>
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Student preview (as it will look in Canvas; click an item to open it)</div>
+                        <div className="text-xs font-semibold text-slate-500">Student preview (as it will look in Canvas; click an item to open it)</div>
                         <h3 id="preview-title" className="text-base font-bold text-slate-900">Module {mod.moduleNumber}: {OerRemixCore.stripModulePrefix(mod.title)}</h3>
                       </div>
                       <button type="button" onClick={() => setPreviewModNum(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Close</button>
@@ -8123,7 +8139,7 @@
                     <div className="p-4 grid md:grid-cols-2 gap-4">
                       <div className="border border-slate-200 rounded-lg overflow-hidden text-xs" data-preview-module>
                         <div className="px-3 py-2 font-bold text-slate-900 bg-slate-50">Module {mod.moduleNumber}: {OerRemixCore.stripModulePrefix(mod.title)}</div>
-                        <button type="button" data-preview-item="overview" onClick={() => setPreviewItem(null)} className={"w-full text-left px-3 py-2 border-t border-slate-100 text-[13px] flex items-center gap-2 hover:bg-indigo-50 " + (!previewItem ? "bg-indigo-50 text-indigo-900 font-semibold" : "text-blue-800")}><span aria-hidden="true">📄</span>Module {mod.moduleNumber} Overview</button>
+                        <button type="button" data-preview-item="overview" onClick={() => setPreviewItem(null)} className={"w-full text-left px-3 py-2 border-t border-slate-100 text-[13px] flex items-center gap-2 hover:bg-indigo-50 " + (!previewItem ? "bg-indigo-50 text-indigo-900 font-semibold" : "text-blue-800")}>Module {mod.moduleNumber} Overview</button>
                         {group("Learn", v.learn)}
                         {group("Practice (optional, ungraded)", v.practice)}
                         {group("Graded work", v.graded)}
@@ -8175,7 +8191,7 @@
                         );
                       })() : (
                       <div className="text-[13px] text-slate-800 space-y-2" data-preview-overview>
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Overview page</div>
+                        <div className="text-xs font-semibold text-slate-500">Overview page</div>
                         {mod.pacing && <p><strong>When:</strong> {mod.pacing}</p>}
                         {outs.length > 0 && <><h4 className="font-bold">Learning outcomes</h4><ul className="list-disc pl-5">{outs.map((o) => <li key={o.id}>{o.description || o.label}</li>)}</ul></>}
                         <h4 className="font-bold">Readings</h4>
@@ -8280,7 +8296,7 @@
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
                               <textarea rows={3} value={text} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
                               <div className="flex gap-2 flex-wrap">
-                                <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "✨ Suggest a different one" : "✨ Suggest one"}</button>
+                                <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "Suggest a different one" : "Suggest one"}</button>
                                 <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
                               </div>
                             </div>
@@ -8300,7 +8316,7 @@
                           <div key={n} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2">
                             <span>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</span>
                             {studio.apiKey
-                              ? <button type="button" onClick={() => writeCaseDataset(modOf(n), moduleAssessments[n])} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">✨ Write a dataset</button>
+                              ? <button type="button" onClick={() => writeCaseDataset(modOf(n), moduleAssessments[n])} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Write a dataset</button>
                               : <button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("scenario"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Add data in the module</button>}
                           </div>
                         ))}
@@ -8369,11 +8385,11 @@
                   <p className="text-slate-600">Choose what you have. Either way you&rsquo;ll confirm the course number and title, then the app drafts outcomes and modules you can change.</p>
                   <div className="space-y-2">
                     <button type="button" data-start="syllabus" onClick={() => startCourseFrom("syllabus")} className="w-full text-left p-3 rounded-lg border-2 border-indigo-300 hover:bg-indigo-50">
-                      <strong className="text-sm text-slate-900">📄 A syllabus</strong>
+                      <strong className="text-sm text-slate-900">A syllabus</strong>
                       <span className="block text-slate-600">Upload a Word file or PDF, or paste its text. Outcomes and the schedule are read from it.</span>
                     </button>
                     <button type="button" data-start="description" onClick={() => startCourseFrom("description")} className="w-full text-left p-3 rounded-lg border border-slate-300 hover:bg-slate-50">
-                      <strong className="text-sm text-slate-900">📝 A course description</strong>
+                      <strong className="text-sm text-slate-900">A course description</strong>
                       <span className="block text-slate-600">Paste a catalog or IAI course description; outcomes are drafted from it.</span>
                     </button>
                     {!newCourseChooser.replaceSample && (
@@ -8439,7 +8455,7 @@
                     </div>
                     <div className="grid md:grid-cols-2 gap-4 p-4 overflow-y-auto text-xs">
                       <div>
-                        <h3 className="text-[11px] font-bold uppercase text-slate-500 mb-2">Your document&rsquo;s order</h3>
+                        <h3 className="text-[11px] font-semibold text-slate-500 mb-2">Your document&rsquo;s order</h3>
                         <ol className="space-y-1" data-order-original>
                           {orderReview.items.map((x, i) => (
                             <li key={x.id} className="flex gap-2 px-2 py-1.5 rounded border border-slate-200 bg-slate-50">
@@ -8449,7 +8465,7 @@
                         </ol>
                       </div>
                       <div>
-                        <h3 className="text-[11px] font-bold uppercase text-indigo-700 mb-2">{orderReview.edited ? "Your adjusted order" : "AI-suggested order"}</h3>
+                        <h3 className="text-[11px] font-semibold text-indigo-700 mb-2">{orderReview.edited ? "Your adjusted order" : "AI-suggested order"}</h3>
                         <ol className="space-y-1" data-order-proposed>
                           {orderReview.proposed.map((id, i) => {
                             const x = byId.get(id);
@@ -8537,7 +8553,7 @@
                         ? <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden="true">✓</div>
                         : <div className="w-10 h-10 rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin shrink-0" />}
                       <div>
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1.5">
+                        <div className="text-[11px] font-semibold text-indigo-600 flex items-center gap-1.5">
                           {!aiProgress.done && <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />}
                           {aiProgress.done ? "Done" : "Working"}
                         </div>
@@ -8599,7 +8615,7 @@
                     )}
                     {aiProgress.phase === "materials" && (aiProgress.materialMods || []).length > 0 && (
                       <div className="border-t border-slate-100 pt-2 space-y-1.5 text-xs" data-progress-materials aria-live="polite">
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Supporting materials</div>
+                        <div className="text-xs font-semibold text-slate-500">Supporting materials</div>
                         {(aiProgress.materialMods || []).map((n) => {
                           const items = (materialJobs[n] || {}).items || [];
                           return (
@@ -8692,7 +8708,7 @@
             {buildConfirmation && (
               <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2.5 flex items-center justify-between gap-3 text-xs flex-wrap">
                 <div className="flex items-center gap-2 text-emerald-900">
-                  <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px] uppercase">
+                  <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold text-xs">
                     {buildConfirmation.createdNewProject ? "✓ New Course Project Created" : "✓ Course Built"}
                   </span>
                   <span>
@@ -8755,7 +8771,7 @@
                   {isSampleCourse && (
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap">
                       <div className="flex items-center gap-2.5 text-amber-950">
-                        <span className="px-2 py-0.5 rounded bg-amber-500 text-white font-bold text-[10px] uppercase shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-amber-500 text-white font-semibold text-xs shrink-0">
                           Sample Demo Course
                         </span>
                         <span>
@@ -8765,7 +8781,7 @@
                       <button
                         type="button"
                         onClick={() => setNewCourseChooser({ replaceSample: true })}
-                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
                       >
                         Start my course →
                       </button>
@@ -8777,7 +8793,7 @@
                   {!isSampleCourse && showQuickStart && studio.generatedModulePlan?.gettingStartedDone && (
                     <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-2.5 text-indigo-950">
-                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold text-[10px] uppercase shrink-0">Quick Start</span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold text-xs shrink-0">Quick Start</span>
                         <span>
                           <strong>1.</strong> Import your syllabus or a course description above (each course saves as its own project in the top switcher) →{" "}
                           <strong>2.</strong> Attach your OER text in the OER Library →{" "}
@@ -8855,7 +8871,7 @@
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div className="flex-1 min-w-[260px]">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600" data-course-settings>Course settings</span>
+                        <span className="text-[11px] font-semibold text-indigo-600" data-course-settings>Course settings</span>
                         {isSampleCourse && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
                             Sample Course
@@ -8883,13 +8899,13 @@
                             }}
                             className="px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 text-[11px] font-semibold text-slate-700"
                           >
-                            ✏️ Edit Code / Title
+                            Edit Code / Title
                           </button>
                         </div>
                       ) : (
                         <div className="mt-1.5 p-2.5 rounded-lg bg-slate-50 border border-indigo-200 flex flex-wrap items-end gap-2 text-xs">
                           <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Course Code</label>
+                            <label className="block text-xs font-semibold text-slate-500 mb-0.5">Course Code</label>
                             <input
                               value={courseHeaderDraft.code}
                               onChange={(e) => setCourseHeaderDraft({ ...courseHeaderDraft, code: e.target.value })}
@@ -8898,7 +8914,7 @@
                             />
                           </div>
                           <div className="flex-1 min-w-[180px]">
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Course Title</label>
+                            <label className="block text-xs font-semibold text-slate-500 mb-0.5">Course Title</label>
                             <input
                               value={courseHeaderDraft.title}
                               onChange={(e) => setCourseHeaderDraft({ ...courseHeaderDraft, title: e.target.value })}
@@ -8907,7 +8923,7 @@
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">IAI Code (Opt.)</label>
+                            <label className="block text-xs font-semibold text-slate-500 mb-0.5">IAI Code (Opt.)</label>
                             <input
                               value={courseHeaderDraft.iaiCode}
                               onChange={(e) => setCourseHeaderDraft({ ...courseHeaderDraft, iaiCode: e.target.value })}
@@ -8938,7 +8954,7 @@
 
                     <div className="flex items-center flex-wrap gap-3 text-xs">
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Modality</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Modality</label>
                         <select
                           value={studio.courseModality || "In-Person"}
                           onChange={(e) => handleUpdateModalityOrCount(e.target.value, modules.length || studio.desiredModuleCount)}
@@ -8951,7 +8967,7 @@
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Modules</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Modules</label>
                         <CountPicker
                           testId="modules"
                           label="Number of modules"
@@ -8969,7 +8985,7 @@
 
                       {safeOerSources.length > 0 && textbookOrderKeys().size >= 2 && (
                       <div>
-                        <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Module order</span>
+                        <span className="block text-xs font-semibold text-slate-500 mb-1">Module order</span>
                         <button type="button" data-order-textbook onClick={handleTextbookOrder}
                           title="Reorder the modules so their readings follow the textbook's chapters. Each module's assessments and materials move with its topic."
                           className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-800">
@@ -8979,7 +8995,7 @@
                       )}
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="credit-hours">Credit hours</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="credit-hours">Credit hours</label>
                         <input id="credit-hours" data-credit-hours type="number" min="0.5" max="12" step="0.5"
                           value={studio.generatedModulePlan?.creditHours ?? 3}
                           onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), creditHours: e.target.value })}
@@ -8988,7 +9004,7 @@
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="lecture-minutes">{isAsyncCourse() ? "Average lecture video" : "Average lecture"}</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="lecture-minutes">{isAsyncCourse() ? "Average lecture video" : "Average lecture"}</label>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                           <input id="lecture-minutes" data-lecture-minutes type="number" min="5" max="600" step="5"
                             value={studio.generatedModulePlan?.lectureMinutes ?? ""}
@@ -9001,7 +9017,7 @@
                       </div>
 
                       <fieldset className="min-w-0" data-design-settings>
-                        <legend className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Learning design</legend>
+                        <legend className="block text-xs font-semibold text-slate-500 mb-1">Learning design</legend>
                         {[["startHere", "Start Here module", "An orientation module (welcome, how the course works, your introduction, getting help, academic integrity), exported unpublished with boxes for you to fill in."],
                           ["spacedReview", "Spaced review quizzes", "From Module 3 on, a short ungraded quiz brings back questions from earlier modules."],
                           ["reflection", "Reflection in check-ins", "Each check-in ends with: what's still unclear?"]].map(([k, label, title]) => (
@@ -9014,7 +9030,7 @@
 
                       {(courseWeeks && courseWeeks !== modules.length) || showWeeksPicker ? (
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course length</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Course length</label>
                         <CountPicker
                           testId="weeks"
                           label="Course length in weeks"
@@ -9035,11 +9051,11 @@
                       )}
 
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="first-day">First day of class</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="first-day">First day of class</label>
                         <input id="first-day" type="date" data-first-day value={lmsSchedule.firstDay || ""} onChange={(e) => setLmsSchedule({ firstDay: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1" htmlFor="due-day">Work due</label>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="due-day">Work due</label>
                         <span className="flex items-center gap-1">
                           <select id="due-day" aria-label="Day work is due each week" value={lmsSchedule.dueWeekday ?? 0} onChange={(e) => setLmsSchedule({ dueWeekday: Number(e.target.value) })} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800">
                             {["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"].map((d, i) => <option key={d} value={i}>{d}</option>)}
@@ -9056,7 +9072,7 @@
                         onMouseLeave={() => setShowOpenPedTooltip(false)}
                       >
                         <div className="flex items-center gap-1 mb-1">
-                          <span className="text-[10px] font-bold uppercase text-teal-700">Open Pedagogy</span>
+                          <span className="text-xs font-semibold text-teal-700">Open Pedagogy</span>
                           <button
                             type="button"
                             aria-label="What is Open Pedagogy?"
@@ -9078,7 +9094,7 @@
                               : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-teal-50")
                           }
                         >
-                          <span>{openPedagogyMode ? "🌱 Student co-creation: On" : "🌱 Student co-creation: Off"}</span>
+                          <span>{openPedagogyMode ? "Student co-creation: On" : "Student co-creation: Off"}</span>
                         </button>
 
                         {showOpenPedTooltip && (
@@ -9087,7 +9103,7 @@
                             className="p-3.5 rounded-xl bg-slate-900 text-white shadow-2xl border border-slate-700 z-30 text-left space-y-2 pointer-events-none"
                           >
                             <div className="flex items-center gap-1.5 text-teal-300 font-bold text-xs">
-                              <span>🌱 What is Open Pedagogy (Co-Creation)?</span>
+                              <span>What is Open Pedagogy (Co-Creation)?</span>
                             </div>
                             <p className="text-[11px] text-slate-200 leading-relaxed">
                               <strong>Open Pedagogy</strong> invites students to move from passive textbook consumers to active co-creators of knowledge—producing <em>renewable assignments</em> (like worked examples, study guides, or quiz items) grounded in the assigned OER reading.
@@ -9118,7 +9134,7 @@
                       { done: hasBook && allReadings, text: "Every module has a reading (open them to check)", go: () => setExpandedMods(modules.map((m) => m.moduleNumber)), goText: "Open all modules" },
                       { done: allBuilt, text: "Build assessments (and any supporting materials)", go: () => { const m = needs.find((x) => { const a = moduleAssessments[x.moduleNumber]; return !(a && (a.generatedAt || (a.quiz || []).length)); }); if (m) setBuildAllDialog({ plan: normalizePlan(m.assessmentPlan), fromMod: m.moduleNumber, skipBuilt: true }); }, goText: "Build" },
                       { done: exported, text: "Export to Canvas (or another LMS)", go: () => setActiveTab("export"), goText: "Export" },
-                      { done: Boolean(lastBackupAt), text: "Download a backup: your work is saved only in this browser, so clearing its data or using another computer loses it", go: handleDownloadCourseJsonBackup, goText: "⬇ Back up", key: "backup" }
+                      { done: Boolean(lastBackupAt), text: "Download a backup: your work is saved only in this browser, so clearing its data or using another computer loses it", go: handleDownloadCourseJsonBackup, goText: "Back up", key: "backup" }
                     ];
                     const next = steps.findIndex((x) => !x.done);
                     return (
@@ -9161,7 +9177,7 @@
                     return (
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4" data-progress-strip>
                         <div className="flex flex-wrap items-center gap-5">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Course progress</div>
+                          <div className="text-[11px] font-semibold text-slate-500">Course progress</div>
                           {stat("modules with readings", withReading, n, "readings")}
                           {stat("with assessments", built, needs.length, "assessments")}
                           {stat(mats === 1 ? "supporting material" : "supporting materials", mats, null, "materials")}
@@ -9274,9 +9290,8 @@
                           key={mod.moduleNumber}
                           data-module-card={mod.moduleNumber}
                           className={
-                            "bg-white border border-slate-300 border-l-[6px] rounded-xl shadow-md overflow-hidden transition " +
-                            MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].bar +
-                            (isExpanded ? " ring-2 " + MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].ring : "")
+                            "bg-white border rounded-xl overflow-hidden transition " +
+                            (isExpanded ? "border-indigo-600" : "border-slate-300")
                           }
                         >
                           <button
@@ -9286,20 +9301,17 @@
                             data-module-toggle={mod.moduleNumber}
                             className={
                               "w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition " +
-                              (isExpanded ? MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].tint + " border-b border-slate-200" : "hover:bg-slate-50")
+                              (isExpanded ? "bg-slate-50 border-b border-slate-200" : "hover:bg-slate-50")
                             }
                           >
                             <div className="flex items-center gap-3.5 min-w-0">
-                              <span
-                                className={"w-12 h-12 rounded-lg text-white flex flex-col items-center justify-center shrink-0 shadow-sm " + MODULE_ACCENTS[(mod.moduleNumber - 1) % MODULE_ACCENTS.length].badge}
-                              >
-                                <span className="text-[8px] font-bold uppercase tracking-wider opacity-90 leading-none">Module</span>{" "}
-                                <span className="text-xl font-extrabold leading-none mt-0.5">{mod.moduleNumber}</span>
+                              <span className={"w-8 shrink-0 text-right text-lg font-semibold tabular-nums " + (isExpanded ? "text-indigo-700" : "text-slate-500")}>
+                                <span className="sr-only">Module </span>{mod.moduleNumber}
                               </span>
                               <div className="min-w-0">
-                                <div className="text-base font-bold text-slate-900 truncate">{mod.title}</div>
+                                <div className="text-[15px] font-semibold text-slate-900 truncate">{mod.title}</div>
                                 <div className="text-[11px] text-slate-500 truncate">
-                                  {mod.pacing}{mod.partOf ? " • Part " + mod.partOf.part + " of " + mod.partOf.of : ""} • 📖 {(() => { const rs = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer"); return rs.length ? (rs[0].section || rs[0].title) + (rs.length > 1 ? " +" + (rs.length - 1) + " more" : "") : "No reading yet"; })()}
+                                  {mod.pacing}{mod.partOf ? " • Part " + mod.partOf.part + " of " + mod.partOf.of : ""} • {(() => { const rs = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer"); return rs.length ? (rs[0].section || rs[0].title) + (rs.length > 1 ? " +" + (rs.length - 1) + " more" : "") : "No reading yet"; })()}
                                 </div>
                                 {!isExpanded && (
                                   <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2" data-module-summary={mod.moduleNumber}>
@@ -9339,7 +9351,7 @@
                               </span>
                               {modMilestones.length > 0 && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200" title={modMilestones.map(({ project, milestone }) => project.title + ": " + milestone.title).join("; ")}>
-                                  📌 {modMilestones.map(({ milestone }) => milestone.title).join(", ")}
+                                  {modMilestones.map(({ milestone }) => milestone.title).join(", ")}
                                 </span>
                               )}
                               <span
@@ -9347,7 +9359,7 @@
                                 className={"text-[10px] font-bold px-2 py-0.5 rounded border " + (overBudget(timeEst.totalMinutes) ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-slate-100 text-slate-700 border-slate-200")}
                                 title={"Estimated student time " + timeWord() + ": " + timeEst.items.map((i) => i.label + " " + formatHours(i.minutes)).join(", ") + (overBudget(timeEst.totalMinutes) ? ". That's more than the ~" + formatHours(moduleTimeBudget()) + " a " + creditHours() + "-credit course expects for this module." : "")}
                               >
-                                {overBudget(timeEst.totalMinutes) ? "⚠" : "⏱"} ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()}
+                                {overBudget(timeEst.totalMinutes) ? "⚠" : ""} ~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()}
                               </span>
                               {modAssess && (modAssess.quiz?.length > 0) && (
                                 <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -9369,7 +9381,7 @@
                               {oerCheck.status === "gap" && (
                                 <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 flex items-center justify-between gap-2 flex-wrap">
                                   <span>
-                                    <strong>⚠️ Unaddressed OER Topic Alert:</strong> One or more mapped outcomes are not yet covered in your attached OER chapters.
+                                    <strong>Unaddressed OER Topic Alert:</strong> One or more mapped outcomes are not yet covered in your attached OER chapters.
                                   </span>
                                   <button
                                     type="button"
@@ -9382,11 +9394,11 @@
                               )}
 
                               <div className="flex justify-end">
-                                <button type="button" data-preview-student={mod.moduleNumber} onClick={() => setPreviewModNum(mod.moduleNumber)} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold">👁 Preview as a student</button>
+                                <button type="button" data-preview-student={mod.moduleNumber} onClick={() => setPreviewModNum(mod.moduleNumber)} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold">Preview as a student</button>
                               </div>
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                                 <div className="md:col-span-2">
-                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Module title</label>
+                                  <label className="block text-xs font-semibold text-slate-500 mb-1">Module title</label>
                                   <input
                                     value={mod.title}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { title: e.target.value })}
@@ -9394,7 +9406,7 @@
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Pacing / Week</label>
+                                  <label className="block text-xs font-semibold text-slate-500 mb-1">Pacing / Week</label>
                                   <input
                                     value={mod.pacing || ""}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { pacing: e.target.value })}
@@ -9432,7 +9444,7 @@
                                   const full = st.filter((x) => x === "full").length;
                                   return (
                                     <span>
-                                      <span className="text-[10px] font-bold uppercase text-indigo-800 mr-2">Learning outcomes</span>
+                                      <span className="text-xs font-semibold text-indigo-800 mr-2">Learning outcomes</span>
                                       {mappedNodes.length === 0 ? <span className="text-slate-500">None in this module yet</span> : (
                                         <span className="text-slate-700">
                                           {mappedNodes.length} outcome{mappedNodes.length === 1 ? "" : "s"} · {!safeOerSources.length ? "no book added yet" : (mappedNodes.length === 1
@@ -9452,7 +9464,7 @@
                                       return (
                                         <li key={n.id} className="flex items-start justify-between gap-2">
                                           <div className="flex items-start gap-2">
-                                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                                            <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
                                               {n.bloom}
                                             </span>
                                             <span className="text-slate-800">
@@ -9519,7 +9531,7 @@
                               <div>
                                 <div>
                                   <div className="flex items-center justify-between gap-2 mb-1">
-                                    <label className="block text-[10px] font-bold uppercase text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
+                                    <label className="block text-xs font-semibold text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
                                       In-class activity ({studio.courseModality || "In-Person"})
                                     </label>
                                     <button type="button" data-suggest-activity={mod.moduleNumber} disabled={suggestingActivity === mod.moduleNumber} onClick={() => suggestActivity(mod)} className="text-[11px] font-semibold text-indigo-700 hover:underline disabled:opacity-50">
@@ -9536,7 +9548,7 @@
                                   />
                                   {openPedagogyMode && (
                                     <p className="mt-1 p-2 rounded-md bg-teal-50 border border-teal-200 text-[11px] text-teal-900 leading-relaxed">
-                                      <strong>🌱 Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
+                                      <strong>Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
                                     </p>
                                   )}
                                 </div>
@@ -9544,7 +9556,7 @@
 
                               {modMilestones.length > 0 && (
                                 <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-1" data-module-milestones={mod.moduleNumber}>
-                                  <div className="text-[10px] font-bold uppercase text-indigo-800">Project work this week</div>
+                                  <div className="text-xs font-semibold text-indigo-800">Project work this week</div>
                                   {modMilestones.map(({ project, milestone }) => (
                                     <div key={milestone.id} className="text-[12px] text-slate-800">
                                       <strong>{project.title}: {milestone.title}</strong>{milestone.deliverable ? " — " + milestone.deliverable : ""}
@@ -9563,23 +9575,23 @@
                                   return (
                                     <div className="px-3.5 py-2.5 bg-indigo-50/70 border-b border-indigo-100 space-y-2" data-module-work-outline={mod.moduleNumber}>
                                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">Module {mod.moduleNumber} work</span>
+                                        <span className="text-[11px] font-semibold text-indigo-900">Module {mod.moduleNumber} work</span>
                                         <span className={"text-[11px] font-semibold px-2 py-0.5 rounded border " + (over ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-white text-slate-700 border-slate-200")} data-module-work-time>
-                                          {over ? "⚠" : "⏱"} about {formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()} · {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}
+                                          {over ? "⚠" : ""} about {formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? "+" : ""} {timeWord()} · {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}
                                         </span>
                                       </div>
                                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                                         {groups.map(([label, list]) => (
                                           <div key={label} className="bg-white rounded-md border border-slate-200 p-2" data-work-group={label}>
-                                            <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">{label}</div>
+                                            <div className="text-xs font-semibold text-slate-500 mb-1">{label}</div>
                                             <ul className="space-y-0.5">
                                               {list.map((it, i) => (
                                                 <li key={i}>
                                                   <span className="flex items-start justify-between gap-1">
                                                     <button type="button" data-work-edit={it.edit || "preview"} onClick={() => openWorkItem(mod, it)} title={it.edit ? "Open it to edit" : "See it as a student"}
-                                                      className="text-left text-[11px] text-blue-800 hover:underline"><span aria-hidden="true">{it.icon} </span>{it.title}</button>
+                                                      className="text-left text-[11px] text-blue-800 hover:underline">{it.title}</button>
                                                     <button type="button" data-work-preview onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} aria-label={"See " + it.title + " as a student"} title="See it as a student"
-                                                      className="shrink-0 text-[11px] text-slate-500 hover:text-indigo-700">👁</button>
+                                                      className="shrink-0 text-[11px] text-slate-500 hover:text-indigo-700 hover:underline">Preview</button>
                                                   </span>
                                                 </li>
                                               ))}
@@ -9595,7 +9607,7 @@
                               <div className="bg-white border border-indigo-200 rounded-xl overflow-hidden shadow-xs">
                                 <div className="px-3.5 py-2.5 bg-indigo-50/70 flex items-center justify-between gap-2 flex-wrap">
                                   <div className="space-y-0.5">
-                                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+                                    <span className="text-[11px] font-semibold text-indigo-900">
                                       Module {mod.moduleNumber} Assessments
                                     </span>
                                     <div className="flex items-center gap-3 flex-wrap text-[11px]" role="radiogroup" aria-label={"Who makes Module " + mod.moduleNumber + "'s assessments"} data-assess-mode={mod.moduleNumber}>
@@ -9678,7 +9690,7 @@
                                 {assessMode === "own" && (
                                   <div className="p-4 border-t border-indigo-100 bg-white grid grid-cols-1 md:grid-cols-3 gap-3" data-own-assessment={mod.moduleNumber}>
                                     <div className="md:col-span-2">
-                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">What will you use?</label>
+                                      <label className="block text-xs font-semibold text-slate-500 mb-1">What will you use?</label>
                                       <input
                                         value={mod.ownAssessment?.description || ""}
                                         onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { ownAssessment: { ...(mod.ownAssessment || {}), description: e.target.value } })}
@@ -9687,7 +9699,7 @@
                                       />
                                     </div>
                                     <div>
-                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Student time (minutes)</label>
+                                      <label className="block text-xs font-semibold text-slate-500 mb-1">Student time (minutes)</label>
                                       <input
                                         type="number" min="0" step="5"
                                         value={mod.ownAssessment?.minutes || ""}
@@ -9706,7 +9718,7 @@
                                     <p className="text-[10px] text-slate-600 -mt-1" data-plan-nothing-yet>Nothing is built until you click Build below.</p>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                       <div className="space-y-2">
-                                        <div className="text-[10px] font-bold uppercase text-slate-500">Include</div>
+                                        <div className="text-xs font-semibold text-slate-500">Include</div>
                                         {ASSESSMENT_COMPONENTS.map((c) => (
                                           <label key={c.id} className="flex items-center gap-2 text-[12px] text-slate-800">
                                             <input type="checkbox" checked={Boolean(modPlan.include[c.id])} onChange={(e) => updatePlan({ include: { ...modPlan.include, [c.id]: e.target.checked } })} />
@@ -9724,10 +9736,10 @@
                                             {c.id === "lab" && <span className="text-[11px] text-slate-500">(you&rsquo;ll pick a real simulation)</span>}
                                           </label>
                                         ))}
-                                        {openPedagogyMode && <div className="text-[11px] text-teal-800">🌱 Open pedagogy assignment is included because Co-Creation is on.</div>}
+                                        {openPedagogyMode && <div className="text-[11px] text-teal-800">Open pedagogy assignment is included because Co-Creation is on.</div>}
                                       </div>
                                       <div className="space-y-2">
-                                        <div className="text-[10px] font-bold uppercase text-slate-500">Quiz</div>
+                                        <div className="text-xs font-semibold text-slate-500">Quiz</div>
                                         <label className="flex items-center gap-2 text-[12px] text-slate-800">
                                           How many questions?
                                           <input
@@ -9771,9 +9783,9 @@
                                     </div>
                                     <div data-plan-materials={mod.moduleNumber}>
                                       <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-                                        <div className="text-[10px] font-bold uppercase text-slate-500">Supporting materials to build with these assessments</div>
+                                        <div className="text-xs font-semibold text-slate-500">Supporting materials to build with these assessments</div>
                                         <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
-                                          🎨 Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
+                                          Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
                                         </button>
                                       </div>
                                       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -9797,7 +9809,7 @@
                                       <p className="text-[10px] text-slate-500 mt-1">Built when you click Build, after the assessments. New drafts replace earlier drafts of the same kind; links and files you added stay. A written in-class activity is never replaced.</p>
                                     </div>
                                     <div>
-                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Anything else you want? (optional)</label>
+                                      <label className="block text-xs font-semibold text-slate-500 mb-1">Anything else you want? (optional)</label>
                                       <textarea
                                         rows={2}
                                         value={modPlan.notes}
@@ -9814,7 +9826,7 @@
                                         <div data-plan-time={mod.moduleNumber} role="status" aria-live="polite"
                                           className={"rounded-md border px-3 py-2 text-[11px] " + (over ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-slate-50 border-slate-200 text-slate-700")}>
                                           <div className="font-semibold">
-                                            {over ? "⚠" : "⏱"} With these choices: about {formatHours(est.totalMinutes)}{est.hasUnknown ? "+" : ""} {timeWord()} for this module
+                                            {over ? "⚠" : ""} With these choices: about {formatHours(est.totalMinutes)}{est.hasUnknown ? "+" : ""} {timeWord()} for this module
                                             <span className="font-normal"> · a {creditHours()}-credit course expects about {formatHours(moduleTimeBudget())}{over ? ", so consider fewer or shorter pieces" : ""}</span>
                                           </div>
                                           <div className="mt-0.5 text-slate-600">{est.items.filter((i) => i.minutes > 0 || i.unknown).map((i) => i.label + " " + (i.unknown ? "?" : formatHours(i.minutes))).join(" · ")}</div>
@@ -9860,7 +9872,7 @@
                                       >
                                         {(() => {
                                           const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
-                                          return (studio.apiKey ? "✨ " : "") + "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
+                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
                                         })()}
                                       </button>
                                     </div>
@@ -9895,14 +9907,14 @@
                                           onClick={() => setInlineAssessTab("quiz")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "quiz" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          📝 Quiz ({activeAssessData.quiz?.length || 0})
+                                          Quiz ({activeAssessData.quiz?.length || 0})
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => setInlineAssessTab("scenario")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "scenario" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          🧪 Case &amp; Simulation Lab
+                                          Case &amp; Simulation Lab
                                         </button>
                                         {(activeAssessData.discussion || activeAssessData.assignment || activeAssessData.skills) && (
                                           <button
@@ -9911,7 +9923,7 @@
                                             onClick={() => setInlineAssessTab("writing")}
                                             className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "writing" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                           >
-                                            {activeAssessData.skills ? "💬 Discussion, Assignment & Lab" : "💬 Discussion & Assignment"}
+                                            {activeAssessData.skills ? "Discussion, Assignment & Lab" : "Discussion & Assignment"}
                                           </button>
                                         )}
                                         {openPedagogyMode && (<button
@@ -9919,7 +9931,7 @@
                                           onClick={() => setInlineAssessTab("open_pedagogy")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "open_pedagogy" ? "bg-white text-teal-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          🌱 Renewable Open Pedagogy
+                                          Renewable Open Pedagogy
                                         </button>)}
                                       </div>
 
@@ -10087,7 +10099,7 @@
                                     {inlineAssessTab === "scenario" && (
                                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/40 space-y-2">
-                                          <div className="text-[10px] font-bold uppercase text-amber-800">Applied case / problem{activeAssessData.scenario?.template ? " · template, edit before using" : ""}{activeAssessData.include && activeAssessData.include.scenario === false ? " · not included in this module's plan" : ""}</div>
+                                          <div className="text-xs font-semibold text-amber-800">Applied case / problem{activeAssessData.scenario?.template ? " · template, edit before using" : ""}{activeAssessData.include && activeAssessData.include.scenario === false ? " · not included in this module's plan" : ""}</div>
                                           <div>
                                             <label className="block text-[10px] font-bold text-slate-600 mb-1">Context</label>
                                             <textarea
@@ -10140,7 +10152,7 @@
                                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         {activeAssessData.discussion && (
                                           <div className="p-3 rounded-lg border border-sky-200 bg-sky-50/40 space-y-2">
-                                            <div className="text-[10px] font-bold uppercase text-sky-800">Discussion prompt{activeAssessData.discussion.template ? " · template, edit before using" : ""}</div>
+                                            <div className="text-xs font-semibold text-sky-800">Discussion prompt{activeAssessData.discussion.template ? " · template, edit before using" : ""}</div>
                                             <textarea
                                               rows={5}
                                               value={activeAssessData.discussion.prompt || ""}
@@ -10152,7 +10164,7 @@
                                         )}
                                         {activeAssessData.assignment && (
                                           <div className="p-3 rounded-lg border border-violet-200 bg-violet-50/40 space-y-2">
-                                            <div className="text-[10px] font-bold uppercase text-violet-800">Written assignment{activeAssessData.assignment.template ? " · template, edit before using" : ""}</div>
+                                            <div className="text-xs font-semibold text-violet-800">Written assignment{activeAssessData.assignment.template ? " · template, edit before using" : ""}</div>
                                             <input
                                               value={activeAssessData.assignment.title || ""}
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, title: e.target.value, template: false } })}
@@ -10182,7 +10194,7 @@
                                         </p>
                                         <div className="flex items-center justify-between flex-wrap gap-2">
                                           <span className="text-[11px] font-bold text-teal-900">
-                                            🌱 Student-Authored Renewable Artifact (Scoped to Assigned OER)
+                                            Student-Authored Renewable Artifact (Scoped to Assigned OER)
                                           </span>
                                           <label className="flex items-center gap-1.5 font-bold text-teal-900 cursor-pointer">
                                             <input
@@ -10203,7 +10215,7 @@
                                         </div>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                           <div>
-                                            <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Artifact Format</label>
+                                            <label className="block text-xs font-semibold text-teal-900 mb-1">Artifact Format</label>
                                             <input
                                               value={activeAssessData.renewableAssignment?.artifactType || ""}
                                               onChange={(e) =>
@@ -10216,7 +10228,7 @@
                                             />
                                           </div>
                                           <div>
-                                            <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Public Value / Cohort Audience</label>
+                                            <label className="block text-xs font-semibold text-teal-900 mb-1">Public Value / Cohort Audience</label>
                                             <input
                                               value={activeAssessData.renewableAssignment?.publicValue || ""}
                                               onChange={(e) =>
@@ -10230,7 +10242,7 @@
                                           </div>
                                         </div>
                                         <div>
-                                          <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">Assignment Instructions</label>
+                                          <label className="block text-xs font-semibold text-teal-900 mb-1">Assignment Instructions</label>
                                           <textarea
                                             rows={2}
                                             value={activeAssessData.renewableAssignment?.prompt || ""}
@@ -10244,7 +10256,7 @@
                                           />
                                         </div>
                                         <div>
-                                          <label className="block text-[10px] font-bold uppercase text-teal-900 mb-1">
+                                          <label className="block text-xs font-semibold text-teal-900 mb-1">
                                             Student IP, CC Licensing &amp; Private Opt-Out Clause
                                           </label>
                                           <textarea
@@ -10291,7 +10303,7 @@
                               <div data-time-on-task={mod.moduleNumber}>
                               <Fold
                                 testId={"time-" + mod.moduleNumber}
-                                summary={<span><span className="text-[10px] font-bold uppercase text-slate-700 mr-2">⏱ {isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
+                                summary={<span><span className="text-xs font-semibold text-slate-700 mr-2">{isAsyncCourse() ? "Student time" : "Time outside class"}</span><span className="text-slate-700">~{formatHours(timeEst.totalMinutes)}{timeEst.hasUnknown ? " + reading" : ""} this module</span>{overBudget(timeEst.totalMinutes) && <span className="ml-2 text-amber-800 font-semibold" data-over-budget>more than the ~{formatHours(moduleTimeBudget())} a {creditHours()}-credit course expects</span>}</span>}
                               >
                                 <div className="flex items-center justify-end gap-2 flex-wrap">
                                   <label className="flex items-center gap-1 text-[11px] text-slate-600">
@@ -10353,7 +10365,7 @@
                       ))}
                     </div>
                     <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 text-xs" title="Box color shows either the course unit or the Bloom's thinking level (Remember → Create) each outcome asks of students">
-                      <span className="px-1.5 text-[10px] font-bold uppercase text-slate-500">Color by</span>
+                      <span className="px-1.5 text-xs font-semibold text-slate-500">Color by</span>
                       <button onClick={() => setColorMode("module")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "module" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>Unit</button>
                       <button onClick={() => setColorMode("bloom")} className={"px-2 py-1 rounded text-[11px] font-semibold " + (colorMode === "bloom" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600")}>Thinking level (Bloom's)</button>
                     </div>
@@ -10389,7 +10401,7 @@
                         className="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center gap-1.5"
                       >
                         {isExpandingSubconcepts && <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
-                        <span>{isExpandingSubconcepts ? "Scaffolding..." : "✨ Auto-Scaffold Topics"}</span>
+                        <span>{isExpandingSubconcepts ? "Scaffolding..." : "Auto-Scaffold Topics"}</span>
                         <span
                           aria-label="What does Auto-Scaffold Topics do?"
                           className="w-3.5 h-3.5 rounded-full bg-violet-400/40 text-white text-[9px] font-extrabold inline-flex items-center justify-center leading-none"
@@ -10404,7 +10416,7 @@
                           className="p-3.5 rounded-xl bg-slate-900 text-white shadow-2xl border border-slate-700 z-30 text-left space-y-2 pointer-events-none"
                         >
                           <div className="text-violet-300 font-bold text-xs">
-                            ✨ What Does “Auto-Scaffold Topics” Do?
+                            What Does “Auto-Scaffold Topics” Do?
                           </div>
                           <p className="text-[11px] text-slate-200 leading-relaxed">
                             Your map is initially populated with high-level <strong>Course Outcomes</strong> (solid border)—the broad competencies from your syllabus or course description.
@@ -10520,7 +10532,7 @@
                             <foreignObject x="10" y="7" width={nodeW - 20} height={boxH - 12}>
                               <div xmlns="http://www.w3.org/1999/xhtml" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "3px" }}>
-                                  <span style={{ fontSize: "8.5px", fontWeight: "700", color: palette.text, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  <span style={{ fontSize: "8.5px", fontWeight: "700", color: palette.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                     {n.module} • {n.bloom}
                                   </span>
                                   <div style={{ display: "flex", gap: "2px", flexShrink: 0 }}>
@@ -10569,7 +10581,7 @@
                         const hasAi = nodes.some((n) => (studio.aiAuditMap || {})[n.id]?.aiReview);
                         return (
                           <p className="text-sm text-slate-800 mt-2" data-coverage-headline>
-                            <strong>{full + part} of {nodes.length}</strong> outcomes share key words with a section of your books ({full} strongly, {part} partly){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : <>. Shared words suggest a match; open the sections to confirm{studio.apiKey ? ", or run ✨ Review with AI" : ""}</>}.
+                            <strong>{full + part} of {nodes.length}</strong> outcomes share key words with a section of your books ({full} strongly, {part} partly){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : <>. Shared words suggest a match; open the sections to confirm{studio.apiKey ? ", or run Review with AI" : ""}</>}.
                           </p>
                         );
                       })()}
@@ -10586,7 +10598,7 @@
                         type="button"
                         onClick={handleRunOerCoverageAudit}
                         disabled={isAuditingOer}
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5"
                       >
                         {isAuditingOer && <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
                         {isAuditingOer ? "Checking Outcomes..." : "↻ Re-check Coverage"}
@@ -10599,7 +10611,7 @@
                         title={studio.apiKey ? "Ask the AI to compare your outcomes with each book's outline (section titles, objectives, headings, key terms) by meaning. No chapter text is sent." : "Set up an AI key to use this"}
                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
                       >
-                        {isAiReviewing ? "Reviewing…" : "✨ Review with AI"}
+                        {isAiReviewing ? "Reviewing…" : "Review with AI"}
                       </button>
                       {!studio.apiKey && <span className="text-[11px] text-slate-500 max-w-[9rem] leading-tight" data-ai-needs-key>AI review needs an AI key (Set up AI, top right).</span>}
                     </div>
@@ -10630,7 +10642,7 @@
                             <span className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center">2</span>
                             <div>
                               <div className="font-bold text-indigo-900 text-sm">AI review</div>
-                              <div className="text-[11px] text-slate-600">Optional · uses your AI key · button: ✨ Review with AI</div>
+                              <div className="text-[11px] text-slate-600">Optional · uses your AI key · button: Review with AI</div>
                             </div>
                           </div>
                           <p className="leading-relaxed">Sends the AI each book&rsquo;s <strong>outline</strong>: every section&rsquo;s title, learning objectives, headings and key terms (see the table below). The AI compares each outcome with that outline by meaning rather than exact words, so it can tell that an outcome about &ldquo;measures of spread&rdquo; fits a section on variance and standard deviation even when they share no words.</p>
@@ -10654,7 +10666,7 @@
                         </table>
                       </div>
                       <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 leading-relaxed">
-                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;✨ AI: Covered&rdquo; with &ldquo;Keyword check: Partial word match&rdquo; means the AI judged from the book&rsquo;s outline that it covers the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
+                        <strong>When the two checks disagree</strong>, the outcome is marked ⚠. &ldquo;AI: Covered&rdquo; with &ldquo;Keyword check: Partial word match&rdquo; means the AI judged from the book&rsquo;s outline that it covers the outcome, though the book uses only some of the outcome&rsquo;s words (often it words the idea differently). The reverse often means a shared word with a different meaning. Open the sections and decide.
                       </div>
                       <p className="leading-relaxed"><strong>Neither check changes your modules.</strong> Suggested reading changes appear above the results; you choose which to apply. Treat both checks as a starting point: open the section and confirm before you assign it.</p>
                     </div>
@@ -10670,7 +10682,7 @@
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Add a Textbook or Resource</h3>
+                      <h3 className="text-xs font-semibold text-slate-700">Add a Textbook or Resource</h3>
 
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">Paste a link</label>
@@ -10840,7 +10852,7 @@
 
                     <div className="lg:col-span-2 space-y-3">
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        <h3 className="text-xs font-semibold text-slate-700">
                           Attached OER Sources ({safeOerSources.length})
                         </h3>
                         {safeOerSources.length ? (
@@ -10929,11 +10941,11 @@
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-coverage-results>
                         <div className="flex items-start justify-between gap-3 flex-wrap">
                           <div>
-                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Where Each Outcome Is Covered</h3>
+                            <h3 className="text-xs font-semibold text-slate-700">Where Each Outcome Is Covered</h3>
                             <p className="text-[11px] text-slate-500 max-w-2xl">
                               {Object.values(studio.aiAuditMap || {}).some((a) => a?.aiReview)
                                 ? "Showing the AI review for each outcome; the keyword check's evidence is under each one. Open the sections to confirm."
-                                : "Showing the keyword check. Run ✨ Review with AI to have the AI compare outcomes with each book's outline by meaning. Open the sections to confirm."}
+                                : "Showing the keyword check. Run Review with AI to have the AI compare outcomes with each book's outline by meaning. Open the sections to confirm."}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px]">
@@ -10989,8 +11001,7 @@
                             const open = expandedOutcomes.has(n.id);
                             const word = { covered: "Covered", partial: "Partly covered", not_covered: "Not covered" };
                             const kwWord = { covered: "a strong word match", partial: "only a partial word match", not_covered: "no word match" };
-                            const accent = verdict === "covered" ? "border-l-emerald-500" : verdict === "partial" ? "border-l-amber-500" : verdict === "not_covered" ? "border-l-rose-500" : "border-l-slate-300";
-                            const badge = (c) => "text-[10px] font-bold uppercase px-1.5 py-0.5 rounded " + (c === "covered" ? "bg-emerald-100 text-emerald-800" : c === "partial" ? "bg-amber-100 text-amber-800" : c === "not_covered" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600");
+                            const badge = (c) => "text-xs font-semibold px-1.5 py-0.5 rounded " + (c === "covered" ? "bg-emerald-100 text-emerald-800" : c === "partial" ? "bg-amber-100 text-amber-800" : c === "not_covered" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600");
                             const perSource = r ? (r.perSource || (r.sections ? [{ sourceTitle: "Attached resources", coverage: r.verdict, depth: null, sections: r.sections, covers: r.reason || "", missing: r.missing || "" }] : [])) : [];
                             const best = r ? perSource.find((x) => x.sourceId && x.sourceId === r.bestSourceId) : null;
                             const keywordBlock = matches.length > 0 ? (
@@ -10998,7 +11009,7 @@
                                 {matches.map((m, i) => (
                                   <div key={i} className={"rounded-lg border p-2 " + (i === 0 ? "border-slate-200 bg-slate-50" : "border-slate-100")}>
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-[10px] font-bold uppercase text-slate-500">{i === 0 ? "Best word match" : "Also has the words"}</span>
+                                      <span className="text-xs font-semibold text-slate-500">{i === 0 ? "Best word match" : "Also has the words"}</span>
                                       <span className="font-bold text-slate-800">{m.sourceTitle || m.title || "OER source"}</span>
                                       <span className="text-slate-400">›</span>
                                       {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel || "Open source"} ↗</a> : <span className="font-semibold text-slate-700">{m.sectionLabel || ""}</span>}
@@ -11012,7 +11023,7 @@
                               </div>
                             ) : <div className="text-[11px] text-slate-600">{audit.rationale}</div>;
                             return (
-                              <div key={n.id} className={"bg-white border border-slate-300 border-l-[6px] rounded-xl shadow-sm overflow-hidden text-xs " + accent} data-coverage-outcome={n.id}>
+                              <div key={n.id} className="bg-white border border-slate-300 rounded-xl overflow-hidden text-xs" data-coverage-outcome={n.id}>
                                 <button type="button" aria-expanded={open} data-outcome-toggle={n.id}
                                   onClick={() => setExpandedOutcomes((prev) => { const next = new Set(prev); next.has(n.id) ? next.delete(n.id) : next.add(n.id); return next; })}
                                   className={"w-full text-left px-3.5 py-3 flex items-start justify-between gap-3 " + (open ? "bg-slate-50 border-b border-slate-200" : "hover:bg-slate-50")}>
@@ -11029,7 +11040,7 @@
                                     </div>
                                   </div>
                                   <div className="shrink-0 flex flex-col items-end gap-1">
-                                    {r ? <span className={badge(r.verdict)} data-primary-verdict>✨ AI: {word[r.verdict]}</span> : <span className={badge(kw)} data-primary-verdict>{audit.label}</span>}
+                                    {r ? <span className={badge(r.verdict)} data-primary-verdict>AI: {word[r.verdict]}</span> : <span className={badge(kw)} data-primary-verdict>{audit.label}</span>}
                                     {r && kw && <span className="text-[10px] text-slate-500">{differs ? "⚠ " : ""}Keyword check: {audit.label}</span>}
                                     <span className="text-slate-400 text-sm" aria-hidden="true">{open ? "▾" : "▸"}</span>
                                   </div>
@@ -11039,7 +11050,7 @@
                                     {r ? (
                                       <>
                                         <div className="space-y-1.5" data-ai-review-result={n.id}>
-                                          <div className="text-[11px] font-bold text-indigo-900">✨ AI review (judges meaning from each book&rsquo;s section titles, objectives, headings and key terms)</div>
+                                          <div className="text-[11px] font-bold text-indigo-900">AI review (judges meaning from each book&rsquo;s section titles, objectives, headings and key terms)</div>
                                           {differs && (
                                             <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded p-2" data-review-disagrees>
                                               <strong>The two checks disagree.</strong> The AI review judged this outcome {word[r.verdict].toLowerCase()}; the separate keyword check found {kwWord[kw]}. Open the sections below to decide.
@@ -11049,7 +11060,7 @@
                                             {perSource.map((x, k) => (
                                               <li key={k} className={"rounded border px-2.5 py-1.5 " + (best && x === best ? "border-indigo-300 bg-indigo-50/50" : "border-slate-200")} data-review-source={x.sourceTitle}>
                                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                                  {best && x === best && <span className="text-[10px] font-bold uppercase text-indigo-700">Best match</span>}
+                                                  {best && x === best && <span className="text-xs font-semibold text-indigo-700">Best match</span>}
                                                   <span className="font-semibold text-slate-900">{x.sourceTitle}</span>
                                                   <span className={badge(x.coverage)}>{word[x.coverage]}</span>
                                                   {x.depth != null && (
@@ -11101,7 +11112,7 @@
                       <h2 className="text-lg font-bold text-slate-900">Course overview</h2>
                       <p className="text-xs text-slate-500 mt-0.5">Every module at a glance. Select a module to open it.</p>
                     </div>
-                    <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">⬇ All quiz questions (QTI 1.2)</button>
+                    <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">All quiz questions (QTI 1.2)</button>
                   </div>
                   {(() => {
                     const checks = designReview();
@@ -11122,7 +11133,7 @@
                               <span aria-hidden="true" className={"mt-0.5 w-5 text-center font-bold " + (c.ok === true ? "text-emerald-600" : c.ok === false ? "text-amber-600" : "text-slate-400")}>{c.ok === true ? "✓" : c.ok === false ? "!" : "○"}</span>
                               <div className="flex-1 min-w-0">
                                 <span className="sr-only">{c.ok === true ? "Met: " : c.ok === false ? "To look at: " : "Check by hand: "}</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 mr-1.5">{c.area}</span>
+                                <span className="text-xs font-semibold text-slate-500 mr-1.5">{c.area}</span>
                                 <span className="text-[13px] text-slate-800">{c.text}</span>
                               </div>
                               {c.ok === false && c.fix && c.fixText && <button type="button" onClick={c.fix} className="shrink-0 px-2.5 py-1 rounded-md border border-indigo-200 text-indigo-800 text-[11px] font-semibold hover:bg-indigo-50">{c.fixText}</button>}
@@ -11208,7 +11219,7 @@
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Illinois Articulation Initiative (iTransfer)</span>
+                        <span className="text-[11px] font-semibold text-indigo-600">Illinois Articulation Initiative (iTransfer)</span>
                         {associatedIaiCode && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
                             IAI Code: {associatedIaiCode}
@@ -11227,13 +11238,13 @@
                       onClick={handleDownloadIaiAlignmentReport}
                       className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shrink-0"
                     >
-                      ⬇ Download IAI Alignment Report (.md)
+                      Download IAI Alignment Report (.md)
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">IAI / Core Outcome Mapping</div>
+                      <div className="text-xs font-semibold text-slate-500">IAI / Core Outcome Mapping</div>
                       <div className="text-xl font-extrabold text-indigo-700 mt-1">
                         {mappedOutcomeCount} / {coreOutcomeNodes.length} Outcomes
                       </div>
@@ -11241,7 +11252,7 @@
                     </div>
 
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Zero-Cost OER Coverage</div>
+                      <div className="text-xs font-semibold text-slate-500">Zero-Cost OER Coverage</div>
                       <div className="text-xl font-extrabold text-emerald-700 mt-1">
                         {oerCoveredCount} / {studio.graph.nodes.length} Topics
                       </div>
@@ -11251,7 +11262,7 @@
                     </div>
 
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Course &amp; Delivery Modality</div>
+                      <div className="text-xs font-semibold text-slate-500">Course &amp; Delivery Modality</div>
                       <div className="text-base font-extrabold text-slate-900 mt-1.5">
                         {studio.courseCode} • {studio.courseModality || "In-Person"}
                       </div>
@@ -11269,7 +11280,7 @@
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
                             <th className="p-2.5">Outcome / Supporting Topic</th>
                             <th className="p-2.5">Category</th>
                             <th className="p-2.5">Bloom’s Level</th>
@@ -11288,7 +11299,7 @@
                                   <div className="text-[11px] text-slate-500 line-clamp-1">{n.description}</div>
                                 </td>
                                 <td className="p-2.5">
-                                  <span className={"text-[10px] font-bold uppercase px-2 py-0.5 rounded " + (n.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
+                                  <span className={"text-xs font-semibold px-2 py-0.5 rounded " + (n.origin === "subconcept" ? "bg-violet-100 text-violet-800" : "bg-slate-800 text-white")}>
                                     {n.origin === "subconcept" ? "Lesson Topic" : "Course Outcome"}
                                   </span>
                                 </td>
@@ -11331,7 +11342,7 @@
                   </div>
 
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700">
                       Faculty Articulation &amp; IAI Panel Submission Notes
                     </label>
                     <p className="text-[11px] text-slate-500">
@@ -11386,9 +11397,9 @@
                     })()}
                   </div>
 
-                  <div className="bg-gradient-to-r from-indigo-50 to-white border border-indigo-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div className="bg-white border border-slate-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="max-w-2xl">
-                      <div className="text-xs font-bold text-indigo-900">📚 Course reader: Pressbooks, EPUB or a website</div>
+                      <div className="text-xs font-bold text-indigo-900">Course reader: Pressbooks, EPUB or a website</div>
                       <p className="text-[11px] text-slate-600 mt-0.5">
                         Publishes the readings you chose for each module as one book, with license checks and attributions. You can also edit or adapt the readings&rsquo; text there.
                         {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} so far.</strong>}
@@ -11400,14 +11411,14 @@
                   </div>
 
                   <div className="space-y-3">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
+                    <h3 className="text-xs font-semibold text-slate-600 px-1">
                       Canvas and other LMSs
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="bg-white border-2 border-indigo-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">Instructure Canvas • Recommended</span>
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Instructure Canvas • Recommended</span>
                             <span className="text-[10px] font-bold text-indigo-700">.imscc Archive</span>
                           </div>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Canvas Common Cartridge Package (.imscc)</h4>
@@ -11436,21 +11447,21 @@
                             className="flex-1 py-2.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5"
                           >
                             {isPackagingCartridge && <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
-                            ⬇ Download Canvas Cartridge (.imscc)
+                            Download Canvas Cartridge (.imscc)
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDownloadAllModulesQti("Canvas")}
                             className="py-2.5 px-3 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
                           >
-                            ⬇ QTI Quiz Only (.xml)
+                            QTI Quiz Only (.xml)
                           </button>
                         </div>
                       </div>
 
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
                         <div className="space-y-1.5">
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Brightspace D2L &amp; Blackboard Ultra</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Brightspace D2L &amp; Blackboard Ultra</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Common Cartridge / QTI 1.2 &amp; Linked HTML</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
                             Import the quiz questions (QTI 1.2) into the course&rsquo;s question library, and the module pages as HTML. The Canvas cartridge above uses Canvas&rsquo;s own format, so it isn&rsquo;t the best fit for these systems.
@@ -11462,21 +11473,21 @@
                             onClick={() => handleDownloadAllModulesQti("D2L_Blackboard")}
                             className="flex-1 py-2.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
                           >
-                            ⬇ D2L / Bb QTI 1.2 (.xml)
+                            D2L / Bb QTI 1.2 (.xml)
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDownloadLmsCourseReaderHtml("D2L_Blackboard")}
                             className="py-2.5 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold"
                           >
-                            ⬇ Linked HTML Pages
+                            Linked HTML Pages
                           </button>
                         </div>
                       </div>
 
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
                         <div className="space-y-1.5">
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200">Moodle LMS</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200">Moodle LMS</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Native Moodle XML Question Bank (.xml)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
                             Formatted specifically for <em>Moodle Question Bank → Import → Moodle XML format</em>, preserving category structure, answer weights, and OER-grounded feedback.
@@ -11487,13 +11498,13 @@
                           onClick={handleDownloadMoodleQuizXml}
                           className="w-full py-2 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold"
                         >
-                          ⬇ Download Moodle XML Quiz Bank (.xml)
+                          Download Moodle XML Quiz Bank (.xml)
                         </button>
                       </div>
 
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between space-y-4">
                         <div className="space-y-1.5">
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">Universal Web / Print</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">Universal Web / Print</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Accessible HTML Module Reader (.html)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
                             Clean, WCAG-friendly HTML packet with live clickable OER links, module outcomes, active learning prompts, and Open Pedagogy assignments.
@@ -11504,20 +11515,20 @@
                           onClick={() => handleDownloadLmsCourseReaderHtml("Universal")}
                           className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold"
                         >
-                          ⬇ Download HTML Course Reader (.html)
+                          Download HTML Course Reader (.html)
                         </button>
                       </div>
                     </div>
                   </div>
 
                   <div className="space-y-3">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 px-1">
+                    <h3 className="text-xs font-semibold text-slate-600 px-1">
                       Documents and backup
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
                         <div>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Syllabus &amp; Schedule</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Syllabus &amp; Schedule</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">Course Syllabus (.md)</h4>
                           <p className="text-xs text-slate-600 mt-1">
                             Complete syllabus with outcomes, clickable OER hyperlinks, Student IP/Opt-Out policy, and weekly schedule.
@@ -11528,13 +11539,13 @@
                           onClick={handleDownloadSyllabusMarkdown}
                           className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold"
                         >
-                          ⬇ Download Syllabus (.md)
+                          Download Syllabus (.md)
                         </button>
                       </div>
 
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
                         <div>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">IAI Articulation</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">IAI Articulation</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">IAI Panel Packet (.md)</h4>
                           <p className="text-xs text-slate-600 mt-1">
                             Transfer alignment matrix, live OER links, multi-signal audit evidence, and your panel notes from Transfer Alignment.
@@ -11545,16 +11556,16 @@
                           onClick={handleDownloadIaiAlignmentReport}
                           className="w-full py-2 px-3 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
                         >
-                          ⬇ Download IAI Report (.md)
+                          Download IAI Report (.md)
                         </button>
                       </div>
 
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between space-y-3">
                         <div>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">Archive / Share</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">Archive / Share</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">Studio JSON Snapshot (.json)</h4>
                           <p className="text-xs text-slate-600 mt-1">
-                            Everything in this course, in one file. Restore it from Manage courses → Restore from a backup (also on another computer). The ⬇ Back up button at the top does the same.
+                            Everything in this course, in one file. Restore it from Manage courses → Restore from a backup (also on another computer). The Back up button at the top does the same.
                           </p>
                         </div>
                         <button
@@ -11562,7 +11573,7 @@
                           onClick={handleDownloadCourseJsonBackup}
                           className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold"
                         >
-                          ⬇ Download course backup (.json)
+                          Download course backup (.json)
                         </button>
                       </div>
                     </div>
@@ -11868,7 +11879,7 @@
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course number (found automatically if blank)</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Course number (found automatically if blank)</label>
                       <input
                         value={importCourseCode}
                         onChange={(e) => { setImportCourseCode(e.target.value); setPendingIdentityReview(null); }}
@@ -11877,7 +11888,7 @@
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Course title (found automatically if blank)</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Course title (found automatically if blank)</label>
                       <input
                         value={importCourseTitle}
                         onChange={(e) => { setImportCourseTitle(e.target.value); setPendingIdentityReview(null); }}
@@ -11888,7 +11899,7 @@
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">
                       {importSourceType === "iai"
                         ? "Course description (catalog entry or IAI descriptor)"
                         : uploadedFileName ? "Text read from the file (you can edit it)" : "Or paste the syllabus text"}
@@ -11907,7 +11918,7 @@
                   </div>
 
                   <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 space-y-2 text-xs">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-900">
+                    <div className="text-xs font-semibold text-indigo-900">
                       How the course runs
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -11982,7 +11993,7 @@
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] font-bold uppercase text-amber-950 mb-1">Course Number *</label>
+                          <label className="block text-xs font-semibold text-amber-950 mb-1">Course Number *</label>
                           <input
                             value={pendingIdentityReview.code}
                             onChange={(e) => setPendingIdentityReview({ ...pendingIdentityReview, code: e.target.value })}
@@ -11990,7 +12001,7 @@
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-[10px] font-bold uppercase text-amber-950 mb-1">Course Title *</label>
+                          <label className="block text-xs font-semibold text-amber-950 mb-1">Course Title *</label>
                           <input
                             value={pendingIdentityReview.title}
                             onChange={(e) => setPendingIdentityReview({ ...pendingIdentityReview, title: e.target.value })}

@@ -123,18 +123,17 @@
           type: "button",
           onClick: () => onSelectTab && onSelectTab(tab.id),
           className:
-            "px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 whitespace-nowrap " +
+            "px-3 py-2.5 text-[13px] border-b-2 transition flex items-center gap-1.5 whitespace-nowrap " +
             (isActive
-              ? "border-indigo-600 text-indigo-700 bg-indigo-50/40"
-              : "border-transparent " + (isAdvanced ? "text-slate-500" : "text-slate-600") + " hover:text-slate-900 hover:bg-slate-50")
+              ? "border-indigo-600 text-slate-900 font-semibold"
+              : "border-transparent font-medium " + (isAdvanced ? "text-slate-500" : "text-slate-600") + " hover:text-slate-900")
         },
         tab.step
           ? h(
               "span",
               {
                 className:
-                  "w-4 h-4 rounded-full text-[10px] font-extrabold inline-flex items-center justify-center " +
-                  (isActive ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-700")
+                  "text-[12px] font-medium " + (isActive ? "text-slate-500" : "text-slate-400")
               },
               tab.step
             )
@@ -145,8 +144,7 @@
               "span",
               {
                 className:
-                  "text-[10px] px-1.5 py-0.2 rounded-full font-bold " +
-                  (isActive ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600")
+                  "text-[12px] font-normal text-slate-500"
               },
               tab.unit ? tab.badge + " " + tab.unit[tab.badge === 1 ? 0 : 1] : tab.badge
             )
@@ -177,15 +175,10 @@
       // Top Global Header
       h(
         "header",
-        { className: "bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 shrink-0 flex-wrap" },
+        { className: "bg-white text-slate-900 px-4 py-2 flex items-center justify-between gap-3 border-b border-slate-200 shrink-0 flex-wrap" },
         h(
           "div",
           { className: "flex items-center gap-3 min-w-0 flex-wrap" },
-          h(
-            "div",
-            { className: "w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-xs tracking-wider shadow-sm shrink-0" },
-            "OER"
-          ),
           h(
             "div",
             { className: "min-w-0" },
@@ -194,18 +187,18 @@
               { className: "flex items-center gap-2" },
               h(
                 "span",
-                { className: "text-[11px] font-extrabold uppercase tracking-wider text-indigo-300" },
+                { className: "text-sm font-semibold text-slate-900" },
                 "OER Course Studio"
               ),
               h(
                 "span",
-                { className: "hidden sm:inline-block text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold" },
+                { className: "hidden sm:inline-block text-[11px] px-1.5 py-px rounded border border-slate-300 text-slate-600 font-medium" },
                 studio?.courseCode || "Course"
               )
             ),
             h(
               "h1",
-              { className: "text-sm font-bold text-white truncate max-w-xs sm:max-w-md" },
+              { className: "text-[13px] font-normal text-slate-600 truncate max-w-xs sm:max-w-md" },
               studio?.courseTitle || "Standalone Curriculum Workbench"
             )
           ),
@@ -214,11 +207,11 @@
           projects.length > 0
             ? h(
                 "div",
-                { className: "flex items-center flex-wrap gap-1.5 bg-slate-800/90 border border-slate-700 rounded-lg px-2 py-1 max-w-full" },
+                { className: "flex items-center flex-wrap gap-1.5 max-w-full" },
                 h(
                   "span",
-                  { className: "text-[10px] font-bold uppercase text-slate-400 hidden md:inline" },
-                  "Course:"
+                  { className: "text-xs text-slate-500 hidden md:inline" },
+                  "Course"
                 ),
                 h(
                   "select",
@@ -226,7 +219,7 @@
                     "aria-label": "Switch active course project",
                     value: activeProjectId,
                     onChange: (e) => onSwitchProject && onSwitchProject(e.target.value),
-                    className: "bg-slate-800 text-white text-xs font-bold rounded px-1.5 py-0.5 border border-slate-600 focus:outline-none max-w-[210px]"
+                    className: "bg-white text-slate-900 text-xs font-medium rounded-md px-2 py-1.5 border border-slate-300 max-w-[260px]"
                   },
                   projects.map((p) =>
                     h(
@@ -243,7 +236,7 @@
                     title: "Start a new course: import a syllabus, describe the course, or copy this one",
                     "data-new-course": "",
                     onClick: () => onCreateProject && onCreateProject(),
-                    className: "px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap"
+                    className: "px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium whitespace-nowrap"
                   },
                   "+ New course"
                 ),
@@ -254,7 +247,7 @@
                     title: "Open, copy or delete your courses",
                     "data-manage-courses": "",
                     onClick: () => onOpenProjectManager && onOpenProjectManager(),
-                    className: "px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold whitespace-nowrap"
+                    className: "px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium whitespace-nowrap"
                   },
                   "Manage courses (" + projects.length + ")"
                 )
@@ -272,18 +265,15 @@
               onClick: openAiSettings,
               "data-ai-settings": "",
               className:
-                "px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 " +
-                (studio?.apiKey
-                  ? "bg-emerald-950/70 border-emerald-700 text-emerald-300 hover:bg-emerald-900/70"
-                  : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700")
+                "px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 flex items-center gap-1.5"
             },
             h("span", {
-              className: "w-2 h-2 rounded-full " + (studio?.apiKey ? "bg-emerald-400" : "bg-amber-400")
+              className: "w-2 h-2 rounded-sm " + (studio?.apiKey ? "bg-emerald-600" : "bg-slate-400")
             }),
             h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
           ),
           studio?.lastSavedTime
-            ? h("span", { className: "hidden sm:inline text-[11px] text-emerald-300", "data-saved": "", title: "Your courses are saved only in this browser (not online). Clearing the browser's data, a private window, or another computer won't have them: use Back up to keep a copy." }, "✓ Saved in this browser " + studio.lastSavedTime)
+            ? h("span", { className: "hidden sm:inline text-xs text-slate-500", "data-saved": "", title: "Your courses are saved only in this browser (not online). Clearing the browser's data, a private window, or another computer won't have them: use Back up to keep a copy." }, "Saved in this browser " + studio.lastSavedTime)
             : null,
           onBackup
             ? h(
@@ -294,12 +284,12 @@
                   onClick: onBackup,
                   title: "Your courses are saved only in this browser. Download a backup file so you can restore this course if the browser's data is cleared or on another computer." + (backupStatus && backupStatus.label ? " " + backupStatus.label : ""),
                   className:
-                    "px-2 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap " +
+                    "px-2.5 py-1.5 rounded-md text-xs font-medium border whitespace-nowrap " +
                     (backupStatus && backupStatus.stale
-                      ? "bg-amber-500/15 border-amber-400 text-amber-200 hover:bg-amber-500/25"
-                      : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700")
+                      ? "bg-amber-50 border-amber-500 text-amber-900 hover:bg-amber-100"
+                      : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50")
                 },
-                backupStatus && backupStatus.stale ? "⚠ Back up" : "⬇ Back up"
+                backupStatus && backupStatus.stale ? "Back up now" : "Back up"
               )
             : null
         )
@@ -322,7 +312,7 @@
             "aria-expanded": advancedOpen ? "true" : "false",
             title: "Optional tools: concept map and transfer (IAI) alignment",
             className:
-              "px-2.5 py-1.5 rounded-md text-[11px] font-bold whitespace-nowrap flex items-center gap-1 " +
+              "px-2.5 py-1.5 rounded-md text-[13px] font-medium whitespace-nowrap flex items-center gap-1 " +
               (advancedOpen ? "text-slate-800 bg-slate-100" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50")
           },
           "Advanced",
@@ -362,7 +352,7 @@
       studio?.statusBanner
         ? h(
             "div",
-            { className: "bg-slate-800 text-white px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0" },
+            { className: "bg-slate-100 text-slate-800 border-b border-slate-200 px-4 py-1.5 text-xs flex items-center justify-between gap-2 shrink-0" },
             h("span", { className: "flex-1" }, studio.statusBanner),
             typeof studio.setStatusBanner === "function"
               ? h(
@@ -371,7 +361,7 @@
                     type: "button",
                     "aria-label": "Dismiss",
                     onClick: () => studio.setStatusBanner(""),
-                    className: "text-slate-300 hover:text-white font-bold px-1"
+                    className: "text-slate-500 hover:text-slate-900 font-bold px-1"
                   },
                   "×"
                 )

@@ -48,6 +48,7 @@ The storage keys keep their original `iai_` prefix so existing saved courses con
 ## Code layout
 
 - `assets/curriculum-engine.js`: outcome parsing and the concept graph.
+- `assets/theme.js`: the app's look. Pages use Tailwind class names; this file redefines them so the whole app shares one muted blue (indigo, violet, purple and blue), neutral grays (slate, gray), one muted green (emerald, teal, green), small corner radii, flat borders instead of shadows (overlays keep a soft one) and Inter. Change the look here rather than class by class.
 - `assets/lazy-libs.js`: loads the Word (mammoth), PDF (pdf.js) and zip (JSZip) libraries the first time a file is read or an export is built, instead of on every visit (`window.needLib(name)`).
 - `assets/oer-ingest.js`: adding a resource by link or file. Recognizes OpenStax links, reads Pressbooks books through their public REST API, and parses uploaded PDF (sections from bookmarks), EPUB and Word files. Imported text is stored in IndexedDB in the same format Remix & Publish uses.
 - `assets/course-extras.js`: multi-week projects (milestones, rubric) and supporting materials: link types, places to look, and draft generators (slides as .pptx via PptxGenJS loaded on demand, lecture notes, study guides, flashcards; practice problems and answer keys with AI). Drafts are built from the reading's section titles, objectives, headings and glossary; AI prompts include only those, never book text.
