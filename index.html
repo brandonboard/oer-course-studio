@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-28"></script>
-  <script src="assets/ai-providers.js?v=2027-01-28"></script>
-  <script src="assets/studio-store.js?v=2027-01-28"></script>
-  <script src="assets/studio-shell.js?v=2027-01-28"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-28"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-28"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-28"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-28"></script>
-  <script src="assets/openstax-content.js?v=2027-01-28"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-28"></script>
-  <script src="assets/slide-design.js?v=2027-01-28"></script>
-  <script src="assets/course-extras.js?v=2027-01-28"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-28"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-29"></script>
+  <script src="assets/ai-providers.js?v=2027-01-29"></script>
+  <script src="assets/studio-store.js?v=2027-01-29"></script>
+  <script src="assets/studio-shell.js?v=2027-01-29"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-29"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-29"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-29"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-29"></script>
+  <script src="assets/openstax-content.js?v=2027-01-29"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-29"></script>
+  <script src="assets/slide-design.js?v=2027-01-29"></script>
+  <script src="assets/course-extras.js?v=2027-01-29"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-29"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3096,9 +3096,21 @@
 
       // Auto-save active project whenever workspace state changes
       // Single save path: every change to project state lands here, so handlers never save manually.
+      const lastSavedBodyRef = useRef("");
+      // What a save says about the course, without the save time or the concept map's layout (each tab
+      // lays the map out for its own window, so positions differ between tabs with the same course).
+      const LAYOUT_FIELDS = ["x", "y", "width", "height", "rank", "band", "isReversedRow", "fx", "fy"];
+      const bodyOf = (snap) => {
+        try {
+          const nodes = ((snap.graph && snap.graph.nodes) || []).map((n) => { const c = { ...n }; LAYOUT_FIELDS.forEach((f) => delete c[f]); return c; });
+          return JSON.stringify({ ...snap, updatedAt: 0, graph: { ...(snap.graph || {}), nodes } });
+        } catch (e) { return ""; }
+      };
       useEffect(() => {
         if (!activeProjectId) return;
-        saveProjectToStorage(activeProjectId, buildCurrentProjectSnapshot(activeProjectId, isSampleCourse));
+        const snap = buildCurrentProjectSnapshot(activeProjectId, isSampleCourse);
+        lastSavedBodyRef.current = bodyOf(snap);
+        saveProjectToStorage(activeProjectId, snap);
         setLastSavedTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       }, [
         activeProjectId,
@@ -3117,6 +3129,28 @@
         openPedagogyMode,
         iaiJustificationNotes
       ]);
+
+      // The same course open in another tab: its saves don't change this tab (each tab saves its whole
+      // copy, so the last save wins). Say so, and offer to load the other tab's version.
+      useEffect(() => {
+        if (!activeProjectId) return undefined;
+        const key = PROJECT_DATA_PREFIX + activeProjectId;
+        const onStorage = (e) => {
+          if (e.key !== key || !e.newValue) return;
+          try { if (bodyOf(JSON.parse(e.newValue)) === lastSavedBodyRef.current) return; } catch (err) { return; }
+          studio.setStatusBanner("This course was just changed in another tab or window. Changes made here will replace those, so keep editing in one place.", {
+            label: "Load the other tab's version",
+            run: () => {
+              try {
+                const snap = JSON.parse(localStorage.getItem(key) || "null");
+                if (snap) { applyProjectSnapshotToWorkspace(snap); studio.clearStatusIssues(); studio.setStatusBanner("Loaded the version saved in the other tab."); }
+              } catch (err) {}
+            }
+          });
+        };
+        window.addEventListener("storage", onStorage);
+        return () => window.removeEventListener("storage", onStorage);
+      }, [activeProjectId]);
 
       // Keep the read-only reader data current when remix.html (often in another tab) saves changes.
       useEffect(() => {

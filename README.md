@@ -42,6 +42,7 @@ Everything stays in the user's browser; there is no server.
 - Imported books and edited text: IndexedDB (`iai_oer_content_v1`). Use **Backup Reader** / **Restore from Backup** on the Remix & Publish page to move a reader to another computer.
 
 The storage keys keep their original `iai_` prefix so existing saved courses continue to load.
+- **Several tabs:** each tab keeps the course it has open and saves only that course. A new tab opens the course you opened most recently. If the same course is open in two tabs, whichever saves last wins; when the other tab saves a change, this one says so and offers to load that version. AI settings changed in one tab apply in all of them.
 
 ## Code layout
 
