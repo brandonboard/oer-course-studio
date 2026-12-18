@@ -596,6 +596,87 @@
     return [...out].filter(Boolean);
   }
 
+  // ---- Formulas (algorithmic questions) ---------------------------------------------------
+  // A small, safe formula reader (no eval): + - * / ^, parentheses, names, and sqrt, sin, cos, tan, exp,
+  // ln, log (base 10), abs, min, max, round, pi, e. Trig is in radians, as in Canvas.
+  const FORMULA_FN = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, ln: Math.log, log: Math.log10, abs: Math.abs, min: Math.min, max: Math.max, round: Math.round };
+  function parseFormula(src) {
+    const toks = String(src).replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").match(/\d*\.?\d+(?:e[+-]?\d+)?|[A-Za-z_]\w*|\S/gi) || [];
+    let i = 0;
+    const names = new Set();
+    const peek = () => toks[i], next = () => toks[i++];
+    const expect = (t) => { if (next() !== t) throw new Error("expected “" + t + "”"); };
+    const expr = () => { let n = term(); while (peek() === "+" || peek() === "-") { const op = next(), a = n, b = term(); n = op === "+" ? (s) => a(s) + b(s) : (s) => a(s) - b(s); } return n; };
+    const term = () => { let n = power(); while (peek() === "*" || peek() === "/") { const op = next(), a = n, b = power(); n = op === "*" ? (s) => a(s) * b(s) : (s) => a(s) / b(s); } return n; };
+    const power = () => { const a = unary(); if (peek() === "^") { next(); const b = power(); return (s) => Math.pow(a(s), b(s)); } return a; };
+    const unary = () => { if (peek() === "-") { next(); const a = power(); return (s) => -a(s); } if (peek() === "+") { next(); return power(); } return atom(); };
+    const atom = () => {
+      const t = next();
+      if (t === undefined) throw new Error("the formula ends too soon");
+      if (t === "(") { const n = expr(); expect(")"); return n; }
+      if (/^[\d.]/.test(t)) { const v = parseFloat(t); return () => v; }
+      if (/^[A-Za-z_]/.test(t)) {
+        if (peek() === "(") {
+          if (!FORMULA_FN[t]) throw new Error("unknown function “" + t + "”");
+          next(); const args = [];
+          if (peek() !== ")") { args.push(expr()); while (peek() === ",") { next(); args.push(expr()); } }
+          expect(")"); const f = FORMULA_FN[t];
+          return (s) => f(...args.map((a) => a(s)));
+        }
+        if (t === "pi") return () => Math.PI;
+        if (t === "e") return () => Math.E;
+        names.add(t);
+        return (s) => { if (!(t in s)) throw new Error("unknown name “" + t + "”"); return s[t]; };
+      }
+      throw new Error("unexpected “" + t + "”");
+    };
+    const fn = expr();
+    if (i < toks.length) throw new Error("unexpected “" + toks[i] + "”");
+    return { fn, names: [...names] };
+  }
+  // A seeded random generator, so a question's sample numbers are the same each time.
+  function seededRandom(seed) {
+    let a = 0; for (const c of String(seed)) a = (a * 31 + c.charCodeAt(0)) | 0;
+    return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // One student's version of an algorithmic question: { values, answer, text }.
+  function formulaInstance(q, seed) {
+    const rnd = seededRandom(String(seed) + "|" + (q.question || ""));
+    const values = {};
+    (q.variables || []).forEach((v) => {
+      const d = Math.max(0, Math.min(6, parseInt(v.decimals, 10) || 0));
+      const x = Number(v.min) + rnd() * (Number(v.max) - Number(v.min));
+      values[v.name] = Number(x.toFixed(d));
+    });
+    const answer = parseFormula(q.formula).fn(values);
+    const text = String(q.question || "").replace(/\[([A-Za-z_]\w*)\]/g, (m, n) => (n in values ? String(values[n]) : m));
+    return { values, answer, text };
+  }
+  // Problems with an algorithmic question, or [] when it's usable: every variable has a range and appears in
+  // the question as [name], the formula uses only those variables, and gives a number across the ranges.
+  function checkFormulaQuestion(q) {
+    const p = [];
+    const vars = q.variables || [];
+    if (!vars.length) p.push("Add at least one variable.");
+    vars.forEach((v) => {
+      if (!/^[A-Za-z_]\w*$/.test(v.name || "")) p.push("“" + (v.name || "") + "” isn't a usable variable name.");
+      if (!(Number(v.max) > Number(v.min))) p.push((v.name || "A variable") + ": the highest value must be above the lowest.");
+      if (!String(q.question || "").includes("[" + v.name + "]")) p.push("The question doesn't show [" + v.name + "].");
+    });
+    if (/\b(rad|deg)\s*\(/.test(q.formula || "")) p.push("Write degrees as x*pi/180 (Canvas has no rad or deg).");
+    let parsed = null;
+    try { parsed = parseFormula(q.formula || ""); } catch (e) { p.push("Formula: " + e.message); }
+    if (parsed) {
+      parsed.names.filter((n) => !vars.some((v) => v.name === n)).forEach((n) => p.push("The formula uses “" + n + "”, which isn't a variable."));
+      if (!p.length) {
+        let bad = 0;
+        for (let k = 0; k < 30; k++) { try { if (!Number.isFinite(formulaInstance(q, "check" + k).answer)) bad++; } catch (e) { bad++; } }
+        if (bad) p.push("Some numbers in these ranges give no answer (for example dividing by zero or a square root of a negative); narrow the ranges.");
+      }
+    }
+    return p;
+  }
+
   // ---- Downloads -------------------------------------------------------------------------
 
   function loadPptx() {
@@ -662,6 +743,7 @@
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
+    parseFormula, formulaInstance, checkFormulaQuestion, seededRandom,
     readableHtml, loadKatex, hasMath, mathHtml, mathInHtml, latexToText, plainMath, answerVariants,
     slidesToPptxBlob, pageHtml, flashcardsCsv, flashcardsHtml, materialBodyHtml
   };

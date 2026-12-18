@@ -612,5 +612,47 @@
     return scored.filter((b) => b.score >= scored[0].score * 0.45).slice(0, limit);
   }
 
-  global.OerCoverage = { MIN_READING_WORDS, openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
+  // Publisher crosswalk: the best sections of one OpenStax book for each chapter of another textbook.
+  // chapters: [{ title, text }] (text: the chapter's section titles). Returns, per chapter, up to `limit`
+  // sections { number, title, chapter, url, score, strength: "strong" | "partial" | "weak" }, best first.
+  async function crosswalk(slug, chapters, limit = 4) {
+    const book = await loadOpenStaxBook(slug);
+    const sections = ((book && book.sections) || []).filter((s) => s.title && !/^(introduction|key terms|summary|review questions|chapter review)$/i.test(String(s.title).trim()));
+    const df = {};
+    sections.forEach((s) => {
+      const p = prepareSection(s);
+      new Set([...p.title, ...p.objectives, ...p.terms, ...p.headings, ...Object.keys(p.counts)]).forEach((t) => { df[t] = (df[t] || 0) + 1; });
+    });
+    const idf = (t) => Math.log(1 + sections.length / (1 + (df[t] || 0)));
+    return (chapters || []).map((ch) => {
+      const seq = tokens(ch.title + " " + (ch.text || ""));
+      const terms = [...new Set(seq)];
+      const bigrams = [];
+      for (let k = 0; k + 1 < seq.length; k++) if (seq[k] !== seq[k + 1]) bigrams.push(seq[k] + " " + seq[k + 1]);
+      let scored = sections.map((s) => ({ s, r: scoreSection(terms, bigrams, idf, s) })).filter((x) => x.r.score > 0)
+        .sort((a, b) => b.r.score - a.r.score);
+      // Publisher chapters usually line up with one OpenStax chapter: the one carrying most of the top
+      // matches' score gets a boost, and is offered whole when most of its sections match.
+      const chapNum = (x) => String(x.s.number || "").split(".")[0];
+      const mass = {};
+      scored.slice(0, 8).forEach((x) => { mass[chapNum(x)] = (mass[chapNum(x)] || 0) + x.r.score; });
+      const lead = Object.entries(mass).sort((a, b) => b[1] - a[1])[0];
+      if (lead) scored = scored.map((x) => ({ ...x, adj: x.r.score * (chapNum(x) === lead[0] ? 1.3 : 1) })).sort((a, b) => b.adj - a.adj);
+      const top = scored.length ? scored[0].r.score : 1;
+      const inLead = lead ? sections.filter((s) => String(s.number || "").split(".")[0] === lead[0]) : [];
+      const leadHits = lead ? scored.filter((x) => chapNum(x) === lead[0] && x.r.score >= top * 0.25).length : 0;
+      return {
+        chapter: ch,
+        wholeChapter: lead && inLead.length >= 2 && leadHits >= Math.ceil(inLead.length * 0.6)
+          ? { number: lead[0], name: String(inLead[0].chapter || "").replace(new RegExp("^" + lead[0] + "\\s*"), ""), sections: inLead.map((s) => ({ number: s.number, title: s.title })) }
+          : null,
+        matches: scored.slice(0, limit).map(({ s, r }) => ({
+          number: s.number, title: s.title, chapter: s.chapter || "", url: s.url || "", score: Math.round(r.score * 10) / 10,
+          strength: r.coverage >= 0.5 && r.score >= top * 0.6 ? "strong" : r.coverage >= 0.25 ? "partial" : "weak"
+        }))
+      };
+    });
+  }
+
+  global.OerCoverage = { crosswalk, MIN_READING_WORDS, openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
 })(window);

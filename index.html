@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-24"></script>
-  <script src="assets/ai-providers.js?v=2027-01-24"></script>
-  <script src="assets/studio-store.js?v=2027-01-24"></script>
-  <script src="assets/studio-shell.js?v=2027-01-24"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-24"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-24"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-24"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-24"></script>
-  <script src="assets/openstax-content.js?v=2027-01-24"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-24"></script>
-  <script src="assets/slide-design.js?v=2027-01-24"></script>
-  <script src="assets/course-extras.js?v=2027-01-24"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-24"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-25"></script>
+  <script src="assets/ai-providers.js?v=2027-01-25"></script>
+  <script src="assets/studio-store.js?v=2027-01-25"></script>
+  <script src="assets/studio-shell.js?v=2027-01-25"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-25"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-25"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-25"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-25"></script>
+  <script src="assets/openstax-content.js?v=2027-01-25"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-25"></script>
+  <script src="assets/slide-design.js?v=2027-01-25"></script>
+  <script src="assets/course-extras.js?v=2027-01-25"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-25"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -901,6 +901,7 @@
       { id: "short_answer", label: "Short answer" },
       { id: "matching", label: "Matching" },
       { id: "numeric", label: "Numeric answer", hint: "A number, checked within a tolerance (math, science, business)" },
+      { id: "formula", label: "Algorithmic (different numbers for each student)", hint: "Canvas gives each student their own numbers and grades the calculation, like publisher homework" },
       { id: "multiple_answers", label: "Select all that apply" },
       { id: "fill_in_blanks", label: "Fill in the blanks", hint: "Good for vocabulary and languages" },
       { id: "essay", label: "Essay", hint: "Graded by hand (humanities, writing)" }
@@ -909,10 +910,11 @@
     function suggestedQuestionTypes(courseText) {
       const t = String(courseText || "").toLowerCase();
       const out = [];
-      if (/\b(math|mth|calculus|algebra|statistic|stat|trigonometry|physics|phy|chemistry|chm|chem|accounting|acc|finance|economics|eco|business math|engineering|biochem|pharmacolog|dosage)/.test(t)) out.push("numeric");
+      if (/\b(math|mth|calculus|algebra|statistic|stat|trigonometry|physics|phy|chemistry|chm|chem|accounting|acc|finance|economics|eco|business math|engineering|biochem|pharmacolog|dosage)/.test(t)) out.push("numeric", "formula");
       if (/\b(spanish|spa|french|fre|german|ger|chinese|japanese|arabic|italian|asl|language|vocabulary|esl|eal|medical terminology|terminology)/.test(t)) out.push("fill_in_blanks");
       if (/\b(english|eng|literature|history|his|philosophy|phi|humanities|hum|ethics|religion|art history|sociology|soc|political|psychology|psy|anthropology|ant|composition|writing)/.test(t)) out.push("essay");
       if (/\b(biology|bio|anatomy|physiology|nursing|nur|microbiology|health)/.test(t)) out.push("multiple_answers");
+      if (/\b(nursing|nur|pharmacolog|dosage|nutrition|hvac|welding|electronics|machin|construction)/.test(t) && !out.includes("formula")) out.push("formula");
       return out;
     }
     // The newer question types, from an AI reply or an edit: null when q isn't one of them (or isn't usable).
@@ -939,12 +941,19 @@
         return { type: "fill_in_blanks", ...base, options: [], correctIndex: null, blanks };
       }
       if (q.type === "essay") return { type: "essay", ...base, options: [], correctIndex: null };
+      if (q.type === "formula") {
+        const variables = (Array.isArray(q.variables) ? q.variables : []).map((v) => ({ name: String((v && v.name) || "").trim(), min: Number(v && v.min), max: Number(v && v.max), decimals: Math.max(0, Math.min(6, parseInt(v && v.decimals, 10) || 0)) }));
+        const fq = { type: "formula", ...base, options: [], correctIndex: null, variables, formula: String(q.formula || "").trim(),
+          tolerance: Math.abs(Number(q.tolerance) || 0), answerDecimals: Math.max(0, Math.min(6, parseInt(q.answerDecimals, 10) || 2)) };
+        return window.CourseExtras.checkFormulaQuestion(fq).length ? null : fq;
+      }
       return null;
     }
     // The right answer as text (question banks, review lists, check-in summaries).
     function answerText(q) {
       if (!q) return "";
       if (q.type === "numeric") return String(q.answer) + (q.tolerance ? " ± " + q.tolerance : "");
+      if (q.type === "formula") return "= " + q.formula + (q.tolerance ? " (± " + q.tolerance + ")" : "") + "; each student gets their own " + (q.variables || []).map((v) => "[" + v.name + "]").join(", ");
       if (q.type === "multiple_answers") return (q.correctIndexes || []).map((i) => (q.options || [])[i]).filter(Boolean).join("; ");
       if (q.type === "fill_in_blanks") return Object.entries(q.blanks || {}).map(([b, l]) => "[" + b + "] " + (l || []).join(" / ")).join("; ");
       if (q.type === "essay" || q.type === "short_answer") return q.rationale || "graded by hand";
@@ -1050,8 +1059,8 @@
       const quiz = (assess?.quiz || []);
       // Matching counts as two objective questions; a numeric answer usually needs working out (3 min).
       const counts = quiz.length
-        ? { obj: quiz.filter((q) => OBJECTIVE_TYPES.has(q.type) && q.type !== "numeric").length + quiz.filter((q) => q.type === "matching").length, num: quiz.filter((q) => q.type === "numeric").length, sa: quiz.filter((q) => q.type === "short_answer").length, essay: quiz.filter((q) => q.type === "essay").length }
-        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2 + c.multiple_answers + c.fill_in_blanks, num: c.numeric, sa: c.short_answer, essay: c.essay }; })();
+        ? { obj: quiz.filter((q) => OBJECTIVE_TYPES.has(q.type) && q.type !== "numeric").length + quiz.filter((q) => q.type === "matching").length, num: quiz.filter((q) => q.type === "numeric" || q.type === "formula").length, sa: quiz.filter((q) => q.type === "short_answer").length, essay: quiz.filter((q) => q.type === "essay").length }
+        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2 + c.multiple_answers + c.fill_in_blanks, num: c.numeric + c.formula, sa: c.short_answer, essay: c.essay }; })();
       if (p.include.quiz && (counts.obj || counts.sa || counts.num || counts.essay)) {
         items.push({
           label: "Quiz",
@@ -1091,7 +1100,7 @@
         const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
         // The newer types use the shared Common Cartridge writer (numeric, select all that apply; blanks and essays
         // as hand-graded questions), so every LMS gets the same question.
-        if (["numeric", "multiple_answers", "fill_in_blanks", "essay"].includes(qType) && window.CanvasCartridge) {
+        if (["numeric", "multiple_answers", "fill_in_blanks", "essay", "formula"].includes(qType) && window.CanvasCartridge) {
           const cq = window.CanvasCartridge.quizQuestionsFromItems([q])[0];
           if (cq) { lines.push("      " + window.CanvasCartridge.questionItem(cq, qid, true)); return; }
         }
@@ -1172,6 +1181,10 @@
           });
           lines.push('  </question>');
           return;
+        }
+        if (q.type === "formula" && window.CourseExtras) {
+          // Moodle gets one version of an algorithmic question, as a numerical question.
+          try { const v = window.CourseExtras.formulaInstance(q, "moodle"); q = { ...q, type: "numeric", question: v.text, answer: Number(v.answer.toFixed(q.answerDecimals ?? 2)) }; } catch (e) {}
         }
         if (q.type === "numeric" && Number.isFinite(Number(q.answer))) {
           lines.push('  <question type="numerical">');
@@ -2021,6 +2034,34 @@
           </div>
         );
       }
+      if (q.type === "formula") {
+        const vars = q.variables || [];
+        const problems = window.CourseExtras.checkFormulaQuestion(q);
+        let ex = null; try { ex = problems.length ? null : window.CourseExtras.formulaInstance(q, "example"); } catch (e) {}
+        const setVar = (k, patch) => onChange({ variables: vars.map((v, j) => (j === k ? { ...v, ...patch } : v)) });
+        return (
+          <div className="space-y-1.5 text-[11px]" data-edit-formula>
+            <p className="text-slate-500">Put each changing number in the question as [name]. Canvas picks each student&rsquo;s numbers from the ranges and checks their answer against the formula.</p>
+            {vars.map((v, k) => (
+              <div key={k} className="flex items-center gap-1.5 flex-wrap">
+                <input value={v.name} aria-label={"Variable " + (k + 1) + " name"} onChange={(e) => setVar(k, { name: e.target.value.trim() })} className="w-24 px-2 py-1 border border-slate-300 rounded bg-white font-mono" />
+                from <input type="number" step="any" value={v.min} aria-label={"Lowest " + v.name} onChange={(e) => setVar(k, { min: Number(e.target.value) })} className="w-20 px-2 py-1 border border-slate-300 rounded bg-white" />
+                to <input type="number" step="any" value={v.max} aria-label={"Highest " + v.name} onChange={(e) => setVar(k, { max: Number(e.target.value) })} className="w-20 px-2 py-1 border border-slate-300 rounded bg-white" />
+                <label className="flex items-center gap-1">decimals <input type="number" min="0" max="6" value={v.decimals || 0} onChange={(e) => setVar(k, { decimals: Number(e.target.value) || 0 })} className="w-14 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+                <button type="button" aria-label={"Remove variable " + v.name} onClick={() => onChange({ variables: vars.filter((_, j) => j !== k) })} className="text-rose-700 font-semibold">✕</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => onChange({ variables: [...vars, { name: "x" + (vars.length + 1), min: 1, max: 10, decimals: 0 }] })} className="text-indigo-700 font-semibold hover:underline">+ Variable</button>
+            <label className="flex items-center gap-1.5">Answer = <input value={q.formula || ""} aria-label="Formula for the answer" onChange={(e) => onChange({ formula: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white font-mono" /></label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="flex items-center gap-1">± <input type="number" step="any" min="0" value={q.tolerance ?? 0} aria-label="Tolerance" onChange={(e) => onChange({ tolerance: Math.abs(Number(e.target.value) || 0) })} className="w-20 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+              <label className="flex items-center gap-1">answer decimals <input type="number" min="0" max="6" value={q.answerDecimals ?? 2} onChange={(e) => onChange({ answerDecimals: Number(e.target.value) || 0 })} className="w-14 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+            </div>
+            {problems.length ? <p className="text-amber-800" data-formula-problems>{problems.join(" ")}</p>
+              : ex && <p className="text-emerald-800" data-formula-example>Example: &ldquo;{ex.text}&rdquo; → {Number(ex.answer.toFixed(q.answerDecimals ?? 2))}</p>}
+          </div>
+        );
+      }
       if (q.type === "multiple_answers") return <p className="text-[11px] text-slate-500">Tick every correct option. Students get the point only for exactly that set.</p>;
       if (q.type === "essay") return <p className="text-[11px] text-slate-500">Graded by hand in Canvas. The grading notes are shown to graders.</p>;
       return null;
@@ -2054,9 +2095,13 @@
       const [submitted, setSubmitted] = useState(false);
       // A matching answer is { leftIndex: rightText }; right when every pair is matched correctly.
       const norm = (x) => String(x == null ? "" : x).trim().toLowerCase().replace(/\s+/g, " ");
+      // An algorithmic question: this preview's own numbers ("Try new numbers" draws another set).
+      const [seeds, setSeeds] = useState({});
+      const inst = (q, i) => { try { return window.CourseExtras.formulaInstance(q, "preview" + i + "-" + (seeds[i] || 0)); } catch (e) { return { text: q.question, answer: NaN }; } };
       const isRight = (q, i) => q.type === "short_answer" || q.type === "essay" ? null
         : q.type === "matching" ? (q.pairs || []).every((p, k) => ans[i] && ans[i][k] === p.right)
         : q.type === "numeric" ? (() => { const x = parseFloat(ans[i]); return Number.isFinite(x) && Math.abs(x - Number(q.answer)) <= (Number(q.tolerance) || 0) + 1e-9; })()
+        : q.type === "formula" ? (() => { const x = parseFloat(ans[i]); const a = inst(q, i).answer; return Number.isFinite(x) && Math.abs(x - a) <= (Number(q.tolerance) || 0) + Math.pow(10, -(q.answerDecimals ?? 2)) / 2 + 1e-9; })()
         : q.type === "multiple_answers" ? (() => { const a = [...(ans[i] || [])].sort((x, y) => x - y); const c = [...(q.correctIndexes || [])].sort((x, y) => x - y); return a.length === c.length && a.every((x, k) => x === c[k]); })()
         : q.type === "fill_in_blanks" ? Object.entries(q.blanks || {}).every(([b, list]) => (list || []).some((x) => norm(x) === norm((ans[i] || {})[b])))
         : ans[i] === (q.correctIndex || 0);
@@ -2080,7 +2125,7 @@
             const opts = q.type === "true_false" && !(q.options || []).length ? ["True", "False"] : (q.options || []);
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
-                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : <MathText text={q.question} />}</legend>
+                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : q.type === "formula" ? <MathText text={inst(q, i).text} /> : <MathText text={q.question} />}</legend>
                 {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
                 {q.type === "matching" ? (
                   <div className="space-y-1 mt-1" data-preview-matching>
@@ -2099,6 +2144,12 @@
                         </label>
                       );
                     })}
+                  </div>
+                ) : q.type === "formula" ? (
+                  <div className="mt-1 flex items-center gap-2 flex-wrap">
+                    <input type="text" inputMode="decimal" aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} className="w-40 px-2 py-1 border border-slate-300 rounded text-[13px]" />
+                    <button type="button" data-preview-new-numbers={i} onClick={() => { setSeeds({ ...seeds, [i]: (seeds[i] || 0) + 1 }); setAns({ ...ans, [i]: "" }); setChecked({ ...checked, [i]: false }); }} className="text-[11px] font-semibold text-indigo-700 hover:underline">Try new numbers</button>
+                    <span className="text-[11px] text-slate-500">Each student gets their own numbers.</span>
                   </div>
                 ) : q.type === "numeric" ? (
                   <input type="text" inputMode="decimal" aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} className="mt-1 w-40 px-2 py-1 border border-slate-300 rounded text-[13px]" />
@@ -2137,7 +2188,7 @@
                 )}
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
-                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite{q.type === "numeric" ? " (the answer is " + q.answer + (q.tolerance ? " ± " + q.tolerance : "") + ")" : q.type === "fill_in_blanks" ? " (" + Object.entries(q.blanks || {}).map(([b, l]) => b.slice(1) + ": " + (l || [])[0]).join("; ") + ")" : ""}. </strong> : <strong>{q.type === "essay" ? "What a strong answer includes: " : "Sample answer: "}</strong>}
+                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite{q.type === "formula" ? " (the answer is " + Number(inst(q, i).answer.toFixed(q.answerDecimals ?? 2)) + ")" : q.type === "numeric" ? " (the answer is " + q.answer + (q.tolerance ? " ± " + q.tolerance : "") + ")" : q.type === "fill_in_blanks" ? " (" + Object.entries(q.blanks || {}).map(([b, l]) => b.slice(1) + ": " + (l || [])[0]).join("; ") + ")" : ""}. </strong> : <strong>{q.type === "essay" ? "What a strong answer includes: " : "Sample answer: "}</strong>}
                     <MathText text={q.rationale} />
                   </p>
                 )}
@@ -2263,7 +2314,7 @@
                         <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set(i, { question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
                         <QuestionExtras q={q} onChange={(patch) => set(i, patch)} />
                         <ExtraTypeEditor q={q} onChange={(patch) => set(i, patch)} />
-                        {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(q.type) && opts.map((o, k) => (
+                        {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) && opts.map((o, k) => (
                           <label key={k} className="flex items-center gap-2">
                             {q.type === "multiple_answers"
                               ? <input type="checkbox" checked={(q.correctIndexes || []).includes(k)} onChange={(e) => set(i, { correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), k] : (q.correctIndexes || []).filter((x) => x !== k)).sort((a, b) => a - b) })} aria-label={"Right answer: choice " + (k + 1)} />
@@ -2281,7 +2332,7 @@
                       <>
                         <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
                         {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
-                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
+                        {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks", "formula"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
                           <>
                             <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => { const ok = q.type === "multiple_answers" ? (q.correctIndexes || []).includes(k) : (q.correctIndex || 0) === k; return <li key={k} className={ok ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{ok ? " ✓" : ""}</li>; })}</ol>
                             {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
@@ -2447,6 +2498,120 @@
               {!list.length && <button type="button" onClick={() => onChange(CE.defaultRubric(kind))} className="font-semibold text-indigo-700 hover:underline">Use a starting rubric</button>}
             </div>
             <p className="text-[10px] text-slate-500">The total sets the assignment&rsquo;s points. In Canvas each criterion gets Full, Partial (half) and No credit ratings, and the rubric is used for grading.</p>
+          </div>
+        </details>
+      );
+    }
+
+    // Publisher crosswalk: faculty paste their current textbook's table of contents; each chapter is matched to
+    // an OpenStax book's sections (or a whole chapter), and the matches can be added to modules as readings.
+    function parseToc(text) {
+      const lines = String(text || "").split(/\r?\n/).map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
+      const isChapter = (l) => /^\s*(chapter|unit|part|module|ch\.?)\s*\d+/i.test(l) || /^\d+\s*[.:)\-–]?\s+[A-Za-z]/.test(l.trim()) && !/^\d+\.\d+/.test(l.trim());
+      const anyChapter = lines.some(isChapter);
+      const out = [];
+      lines.forEach((l) => {
+        const t = l.trim().replace(/^[-•*]\s*/, "");
+        if (!anyChapter || isChapter(l)) out.push({ title: t.replace(/^(chapter|unit|part|module|ch\.?)\s*\d+\s*[.:)\-–]?\s*/i, "").replace(/^\d+\s*[.:)\-–]?\s+/, "") || t, label: t, text: "" });
+        else if (out.length) out[out.length - 1].text += (out[out.length - 1].text ? "; " : "") + t.replace(/^\d+(\.\d+)+\s*/, "");
+      });
+      return out.slice(0, 60);
+    }
+    function PublisherCrosswalk({ defaultSlug, modules, onUse }) {
+      const [books, setBooks] = useState([]);
+      const [slug, setSlug] = useState(defaultSlug || "");
+      const [toc, setToc] = useState("");
+      const [rows, setRows] = useState(null); // [{ chapter, matches, wholeChapter, pick: "whole" | Set of numbers, mod }]
+      const [busy, setBusy] = useState(false);
+      const [copied, setCopied] = useState("");
+      useEffect(() => { window.OerCoverage.openStaxIndexReady.then((b) => setBooks(Object.values(b).map((x) => ({ slug: x.slug, title: x.title })).sort((a, c) => a.title.localeCompare(c.title)))); }, []);
+      useEffect(() => { if (!slug && defaultSlug) setSlug(defaultSlug); }, [defaultSlug]);
+      const run = async () => {
+        const chapters = parseToc(toc);
+        if (!chapters.length || !slug) return;
+        setBusy(true);
+        try {
+          const res = await window.OerCoverage.crosswalk(slug, chapters);
+          setRows(res.map((r, i) => ({ ...r, pick: r.wholeChapter ? "whole" : (r.matches[0] && r.matches[0].strength !== "weak" ? [r.matches[0].number] : []), mod: modules[i] ? modules[i].moduleNumber : "" })));
+        } finally { setBusy(false); }
+      };
+      const setRow = (i, patch) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+      const chosen = (r) => (r.pick === "whole" && r.wholeChapter ? r.wholeChapter.sections.map((x) => x.number + " " + x.title) : r.matches.filter((m) => (r.pick || []).includes(m.number)).map((m) => m.number + " " + m.title));
+      const ready = (rows || []).filter((r) => r.mod !== "" && chosen(r).length);
+      const csv = () => {
+        const q = (t) => (/[",\n]/.test(String(t)) ? '"' + String(t).replace(/"/g, '""') + '"' : String(t));
+        return [["Your textbook's chapter", "OpenStax sections", "Module"], ...(rows || []).map((r) => [r.chapter.label, chosen(r).join("; "), r.mod ? "Module " + r.mod : ""])].map((x) => x.map(q).join(",")).join("\n");
+      };
+      const bookTitle = (books.find((b) => b.slug === slug) || {}).title || "";
+      return (
+        <details className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm" data-crosswalk>
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700">Coming from a publisher textbook? Map its chapters to OpenStax</summary>
+          <div className="mt-3 space-y-3 text-[12px]">
+            <p className="text-slate-600">Paste your current textbook&rsquo;s table of contents (one chapter per line; section lines under a chapter help the match). Each chapter is matched to the OpenStax book&rsquo;s sections by topic. Check the matches, choose a module for each, then add them as readings.</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="md:col-span-2 block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">Table of contents</span>
+                <textarea rows={7} value={toc} onChange={(e) => setToc(e.target.value)} data-crosswalk-toc aria-label="Your textbook's table of contents"
+                  placeholder={"Chapter 6 A Tour of the Cell\n  6.1 Biologists use microscopes\n  6.2 Eukaryotic cells have internal membranes\nChapter 7 Membrane Structure and Function\n…"}
+                  className="w-full p-2 border border-slate-300 rounded-md font-mono text-[12px]" />
+              </label>
+              <div className="space-y-2">
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">OpenStax book</span>
+                  <select value={slug} onChange={(e) => { setSlug(e.target.value); setRows(null); }} data-crosswalk-book className="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white">
+                    <option value="">Choose a book…</option>
+                    {books.map((b) => <option key={b.slug} value={b.slug}>{b.title}</option>)}
+                  </select>
+                </label>
+                <button type="button" data-crosswalk-run disabled={!toc.trim() || !slug || busy} onClick={run} className="w-full py-2 rounded-md bg-slate-800 text-white font-bold disabled:opacity-40">{busy ? "Matching…" : "Match chapters"}</button>
+                <p className="text-[11px] text-slate-500">{parseToc(toc).length ? parseToc(toc).length + " chapter" + (parseToc(toc).length === 1 ? "" : "s") + " found." : ""}</p>
+              </div>
+            </div>
+            {rows && (
+              <div className="space-y-2" data-crosswalk-results>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead><tr className="text-left text-slate-600"><th className="p-1.5 border-b">Your chapter</th><th className="p-1.5 border-b">{bookTitle || "OpenStax"}: matches</th><th className="p-1.5 border-b">Module</th></tr></thead>
+                    <tbody>
+                      {rows.map((r, i) => (
+                        <tr key={i} className="align-top" data-crosswalk-row={i}>
+                          <td className="p-1.5 border-b font-semibold text-slate-800">{r.chapter.label}</td>
+                          <td className="p-1.5 border-b space-y-0.5">
+                            {r.wholeChapter && (
+                              <label className="flex items-start gap-1.5 font-semibold text-emerald-900">
+                                <input type="radio" name={"cw-" + i} checked={r.pick === "whole"} onChange={() => setRow(i, { pick: "whole" })} />
+                                Whole chapter {r.wholeChapter.number} {r.wholeChapter.name} ({r.wholeChapter.sections.length} sections)
+                              </label>
+                            )}
+                            {r.wholeChapter && <label className="flex items-start gap-1.5"><input type="radio" name={"cw-" + i} checked={r.pick !== "whole"} onChange={() => setRow(i, { pick: r.matches[0] ? [r.matches[0].number] : [] })} />Pick sections</label>}
+                            {(!r.wholeChapter || r.pick !== "whole") && r.matches.map((m) => (
+                              <label key={m.number} className={"flex items-start gap-1.5 " + (r.wholeChapter ? "ml-5" : "")}>
+                                <input type="checkbox" checked={(r.pick || []).includes(m.number)} onChange={(e) => setRow(i, { pick: e.target.checked ? [...(r.pick || []), m.number] : (r.pick || []).filter((x) => x !== m.number) })} />
+                                <span>{m.number} {m.title} <span className={"text-[10px] font-semibold " + (m.strength === "strong" ? "text-emerald-700" : m.strength === "partial" ? "text-amber-700" : "text-slate-500")}>({m.strength} match)</span></span>
+                              </label>
+                            ))}
+                            {!r.matches.length && <span className="text-slate-500">No match in this book. Try another book, or add a reading by hand.</span>}
+                          </td>
+                          <td className="p-1.5 border-b">
+                            <select value={r.mod} onChange={(e) => setRow(i, { mod: e.target.value === "" ? "" : Number(e.target.value) })} aria-label={"Module for " + r.chapter.label} className="px-1.5 py-1 border border-slate-300 rounded bg-white">
+                              <option value="">Don&rsquo;t add</option>
+                              {modules.map((m) => <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}</option>)}
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" data-crosswalk-use disabled={!ready.length} onClick={() => onUse(slug, ready.map((r) => ({ mod: r.mod, labels: chosen(r), part: r.pick === "whole" && r.wholeChapter ? "Chapter " + r.wholeChapter.number + " " + r.wholeChapter.name : "" })))}
+                    className="px-3 py-1.5 rounded-md bg-indigo-600 text-white font-bold disabled:opacity-40">Add {ready.length} chapter{ready.length === 1 ? "" : "s"} of readings to modules</button>
+                  <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(csv()); setCopied("Copied. Paste into a spreadsheet."); } catch (e) { setCopied("Copying was blocked by the browser."); } }} className="px-3 py-1.5 rounded-md border border-slate-300 font-semibold">Copy the crosswalk as CSV</button>
+                  <span className="text-[11px] text-slate-500" role="status">{copied}</span>
+                </div>
+                <p className="text-[11px] text-slate-500">Matches are by topic words, so check each before you assign it. Readings are added after any a module already has; nothing is removed.</p>
+              </div>
+            )}
           </div>
         </details>
       );
@@ -3487,11 +3652,14 @@
               '; for numeric use options [], give the number in "answer" (a plain number, no units; put units in the question) and the allowed rounding in "tolerance" (0 for exact)' +
               '; for multiple_answers ("select all that apply") give 4-6 options and the 0-based indexes of every correct one in "correctIndexes" (at least 2 correct, at least 1 wrong) and say "Select all that apply" in the question' +
               '; for fill_in_blanks write the question with 1-3 blanks marked [b1], [b2], [b3] and give every accepted answer for each in "blanks": { "b1": ["answer", "other spelling"] }' +
-              '; for essay use options [], ask a question that takes a paragraph or more, and put what a strong answer includes in rationale (grading notes).';
+              '; for essay use options [], ask a question that takes a paragraph or more, and put what a strong answer includes in rationale (grading notes)' +
+              '; for formula (each student gets different numbers) write the question with each changing number as [name] (plain text, no LaTeX in this question), give "variables": [{ "name": "dose", "min": 50, "max": 500, "decimals": 0 }] with realistic ranges, the plain-text "formula" for the answer using only those names, + - * / ^, sqrt, sin, cos, tan, exp, ln, log, pi (trig in radians: write degrees as x*pi/180), the allowed "tolerance" and "answerDecimals"; put units in the question and the worked method in rationale.';
             const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
             const normQ = (q) => {
               const extra = normalizeExtraType(q, source);
               if (extra) return extra;
+              // A newer type the AI wrote but got wrong (a formula with an unknown name, a blank with no answer) is dropped.
+              if (["numeric", "multiple_answers", "fill_in_blanks", "essay", "formula"].includes(q && q.type)) return null;
               const pairs = Array.isArray(q.pairs) ? q.pairs.map((p) => ({ left: String((p && p.left) || "").trim(), right: String((p && p.right) || "").trim() })).filter((p) => p.left && p.right) : [];
               if (q.type === "matching" && pairs.length >= 2) return { type: "matching", question: String(q.question || "Match each item with its pair."), options: [], correctIndex: null, pairs: pairs.slice(0, 8), rationale: String(q.rationale || ""), source };
               return {
@@ -3621,7 +3789,7 @@
               const failedOutcomes = [];
               bankRes.forEach((r, i) => {
                 const o = bankOutcomes[i];
-                const got = r.status === "fulfilled" ? r.value.map(normQ) : [];
+                const got = r.status === "fulfilled" ? r.value.map(normQ).filter(Boolean) : [];
                 if (!got.length) { failedOutcomes.push({ o, err: r.status === "rejected" ? r.reason : "no usable reply" }); return; }
                 const rest = bank.filter((q) => q.outcomeId !== o.id);
                 const have = new Set(rest.map(qKey));
@@ -3634,7 +3802,7 @@
             let quiz = retryParts ? prev.quiz || [] : [];
             const freshKeys = new Set();
             if (doQuiz) {
-              const got = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.qs).map(normQ) : [];
+              const got = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.qs).map(normQ).filter(Boolean) : [];
               const fails = quizRes.status === "fulfilled" ? quizRes.value.flatMap((x) => x.fails) : [{ count: total(needCounts), err: quizRes.reason }];
               got.forEach((q) => freshKeys.add(qKey(q)));
               quiz = [...keptQuiz, ...got].slice(0, wanted);
@@ -5994,7 +6162,7 @@
           studio.setAiAuditMap(nextAudit);
           if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
           else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome." + (studio.apiKey ? " The AI review is checking the matches by meaning next." : "") + " Any reading changes are suggestions; apply them on the OER Library tab.");
+          studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome." + (studio.apiKey ? " The AI coverage check can review them by meaning when you're ready." : "") + " Any reading changes are suggestions; apply them on the OER Library tab.");
           if (studio.apiKey && studio.graph.nodes.length) setPendingReviewSource(added.id);
         } finally {
           setIsAuditingOer(false);
@@ -6120,6 +6288,28 @@
           aiProgressRef.current = null;
           studio.setStatusBanner("Couldn't read " + src.title + " again: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleRereadSource(src) });
         }
+      };
+      // Crosswalk matches into module readings: the OpenStax book is added to the course if it isn't yet, and
+      // a whole chapter starts with a part break named after it.
+      const handleUseCrosswalk = async (slug, assignments) => {
+        if (!assignments.length) return;
+        let src = safeOerSources.find((x) => window.OerCoverage.catalogSlugForSource(x) === slug);
+        if (!src) {
+          const info = await window.OerIngest.analyzeLink("https://openstax.org/details/books/" + slug);
+          if (!info || info.kind !== "openstax") { studio.setStatusBanner("Couldn't add that OpenStax book to the course."); return; }
+          src = { id: "oer_" + Date.now().toString(36), title: info.title, author: "OpenStax", url: info.url, license: info.license, catalogSlug: info.slug, chapters: "" };
+          await attachSource(src);
+        }
+        const byNum = {};
+        assignments.forEach(({ mod, labels, part }) => {
+          const cur = byNum[mod] || [...(remixData.remixPlan[mod] || [])];
+          if (part) cur.push({ id: "rx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: "part", title: part });
+          labels.forEach((l) => cur.push(OerRemixCore.newReaderItem(src, l)));
+          byNum[mod] = cur;
+        });
+        setReaderItemsMany(byNum);
+        const n = assignments.reduce((t, a) => t + a.labels.length, 0);
+        studio.setStatusBanner("Added " + n + " reading" + (n === 1 ? "" : "s") + " from " + src.title + " to " + Object.keys(byNum).length + " module" + (Object.keys(byNum).length === 1 ? "" : "s") + ". Check them in each module's Readings.");
       };
       const handleUploadResource = (file) => {
         if (!file) return;
@@ -9369,7 +9559,7 @@
                                                   onChange={(e) => {
                                                     const t = e.target.value;
                                                     const nextQuiz = [...activeAssessData.quiz];
-                                                    const noChoices = ["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(t);
+                                                    const noChoices = ["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(t);
                                                     nextQuiz[qIdx] = {
                                                       ...q,
                                                       type: t,
@@ -9377,6 +9567,7 @@
                                                       correctIndex: noChoices || t === "multiple_answers" ? null : 0,
                                                       ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {}),
                                                       ...(t === "numeric" && !Number.isFinite(Number(q.answer)) ? { answer: 0, tolerance: 0 } : {}),
+                                                      ...(t === "formula" && !(q.variables || []).length ? { variables: [{ name: "a", min: 1, max: 10, decimals: 0 }, { name: "b", min: 1, max: 10, decimals: 0 }], formula: "a*b", tolerance: 0, answerDecimals: 2, question: /\[a\]/.test(q.question || "") ? q.question : (q.question || "") + " (uses [a] and [b])" } : {}),
                                                       ...(t === "multiple_answers" && !(q.correctIndexes || []).length ? { correctIndexes: [0] } : {}),
                                                       ...(t === "fill_in_blanks" && !q.blanks ? { blanks: {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {})
                                                     };
@@ -9433,7 +9624,7 @@
                                               </div>
                                             )}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                              {(["short_answer", "matching", "numeric", "fill_in_blanks", "essay"].includes(q.type) ? [] : (q.options || [])).map((opt, oIdx) => (
+                                              {(["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) ? [] : (q.options || [])).map((opt, oIdx) => (
                                                 <div key={oIdx} className="flex items-center gap-1.5">
                                                   <input
                                                     type={q.type === "multiple_answers" ? "checkbox" : "radio"}
@@ -10061,6 +10252,12 @@
                   )}
 
 
+
+                  <PublisherCrosswalk
+                    defaultSlug={(safeOerSources.map((x) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(x)).find(Boolean)) || ""}
+                    modules={modules}
+                    onUse={handleUseCrosswalk}
+                  />
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-add-resource>
