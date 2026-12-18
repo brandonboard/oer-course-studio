@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-27"></script>
-  <script src="assets/ai-providers.js?v=2027-01-27"></script>
-  <script src="assets/studio-store.js?v=2027-01-27"></script>
-  <script src="assets/studio-shell.js?v=2027-01-27"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-27"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-27"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-27"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-27"></script>
-  <script src="assets/openstax-content.js?v=2027-01-27"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-27"></script>
-  <script src="assets/slide-design.js?v=2027-01-27"></script>
-  <script src="assets/course-extras.js?v=2027-01-27"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-27"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-28"></script>
+  <script src="assets/ai-providers.js?v=2027-01-28"></script>
+  <script src="assets/studio-store.js?v=2027-01-28"></script>
+  <script src="assets/studio-shell.js?v=2027-01-28"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-28"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-28"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-28"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-28"></script>
+  <script src="assets/openstax-content.js?v=2027-01-28"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-28"></script>
+  <script src="assets/slide-design.js?v=2027-01-28"></script>
+  <script src="assets/course-extras.js?v=2027-01-28"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-28"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3893,7 +3893,9 @@
             const doBank = perOutcome > 0 && (!retryParts || retryParts.includes("bank"));
             const allBankOutcomes = mappedNodes.length ? mappedNodes : [{ id: "", label: OerRemixCore.stripModulePrefix(mod.title), description: outcomeText[0] || OerRemixCore.stripModulePrefix(mod.title) }];
             // Try again asks only for the outcomes that have no bank questions yet.
-            const bankOutcomes = retryParts ? allBankOutcomes.filter((o) => !(prev.bank || []).some((q) => q.outcomeId === o.id && !q.fromBook)) : allBankOutcomes;
+            // Try again asks for the outcomes whose bank is missing or short, and only for the questions they lack.
+            const aiBankFor = (o) => (prev.bank || []).filter((q) => q.outcomeId === o.id && !q.fromBook);
+            const bankOutcomes = retryParts ? allBankOutcomes.filter((o) => aiBankFor(o).length < perOutcome) : allBankOutcomes;
             // Try again keeps the questions the AI already wrote and asks only for the rest.
             const keptQuiz = retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
             const needCounts = { ...counts };
@@ -3923,9 +3925,9 @@
               (avoid.length ? "These questions are already in the quiz; don't repeat or closely paraphrase them: " + avoid.map((q) => "\"" + String(q).slice(0, 160) + "\"").join("; ") + "\n" : "") +
               "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
             // A part whose reply was cut off or unreadable is tried once more as two smaller parts.
-            const askBatch = async (b, depth = 0) => {
+            const askBatch = async (b, depth = 0, promptFor = quizPrompt) => {
               try {
-                const r = await aiCall(quizPrompt(b), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) });
+                const r = await aiCall(promptFor(b), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) });
                 const qs = Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : [];
                 if (!qs.length) { const e = new Error("no questions in the reply"); e.badJson = true; throw e; }
                 return { qs: qs.slice(0, total(b.counts)), fails: [] };
@@ -3934,7 +3936,7 @@
                 const list = flat(b.counts);
                 if (depth === 0 && list.length >= 2 && err && (err.truncated || err.badJson)) {
                   const half = Math.ceil(list.length / 2);
-                  const res = await Promise.allSettled([list.slice(0, half), list.slice(half)].map((l) => askBatch({ ...b, counts: fromFlat(l) }, 1)));
+                  const res = await Promise.allSettled([list.slice(0, half), list.slice(half)].map((l) => askBatch({ ...b, counts: fromFlat(l) }, 1, promptFor)));
                   const stop = res.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
                   if (stop) throw stop.reason;
                   return res.reduce((acc, r) => (r.status === "fulfilled" ? { qs: [...acc.qs, ...r.value.qs], fails: [...acc.fails, ...r.value.fails] } : acc), { qs: [], fails: [] });
@@ -3964,13 +3966,30 @@
                 " }."
               : "";
             const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
-            const bankPrompt = (o) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
+            const bankPrompt = (o, avoidQs) => (b) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
               "Focus only on this outcome: " + (o.description || o.label) + "\n" +
               "Vary the difficulty: a few recall questions, most applying the idea.\n" +
-              "Don't repeat or closely paraphrase these quiz questions: " + (prev.quiz || []).slice(0, 20).map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
-              "Write exactly " + total(bankCounts) + " question" + (total(bankCounts) === 1 ? "" : "s") + ": " + typeLine(bankCounts) + ".\n" + quizShape;
-            const bankAsk = (o) => aiCall(bankPrompt(o), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })
-              .then((r) => (Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : []));
+              "Don't repeat or closely paraphrase these questions: " + [...(prev.quiz || []).slice(0, 20), ...avoidQs].map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
+              "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
+            // Each outcome's bank is written in parts of up to 5 questions, one after another so later parts
+            // can avoid earlier ones. A part that's cut off is tried again as two smaller parts; the outcome
+            // counts as missed only if no part came back.
+            const bankAsk = async (o) => {
+              const had = retryParts ? aiBankFor(o) : [];
+              const list = flat(bankCounts).slice(had.length);
+              const n = Math.ceil(list.length / BATCH);
+              const parts = Array.from({ length: n }, () => []);
+              list.forEach((t, i) => parts[i % n].push(t));
+              let qs = [];
+              const fails = [];
+              for (const part of parts) {
+                const r = await askBatch({ counts: fromFlat(part) }, 0, bankPrompt(o, [...had, ...qs]));
+                qs = [...qs, ...r.qs];
+                fails.push(...r.fails);
+              }
+              if (!qs.length && fails.length) throw fails[0].err;
+              return { qs, want: list.length, had: had.length, err: fails[0] && fails[0].err };
+            };
             const bankPromise = doBank ? Promise.allSettled(bankOutcomes.map(bankAsk)) : Promise.resolve(null);
             const [quizRes, checkRes, wRes] = await Promise.allSettled([
               doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
@@ -3990,14 +4009,20 @@
               if (stopB) throw stopB.reason;
               if (!retryParts) bank = [];
               const failedOutcomes = [];
+              let shortBy = 0;
+              let shortErr = null;
               bankRes.forEach((r, i) => {
                 const o = bankOutcomes[i];
-                const got = r.status === "fulfilled" ? r.value.map(normQ).filter(Boolean) : [];
+                const got = r.status === "fulfilled" ? r.value.qs.map(normQ).filter(Boolean) : [];
                 if (!got.length) { failedOutcomes.push({ o, err: r.status === "rejected" ? r.reason : "no usable reply" }); return; }
-                const rest = bank.filter((q) => q.outcomeId !== o.id);
+                if (got.length < r.value.want) { shortBy += r.value.want - got.length; shortErr = shortErr || r.value.err; }
+                // On a retry the outcome's earlier AI questions stay; its book stand-ins go.
+                const rest = bank.filter((q) => q.outcomeId !== o.id || (retryParts && !q.fromBook));
                 const have = new Set(rest.map(qKey));
                 bank = [...rest, ...got.filter((q) => !have.has(qKey(q))).map((q) => ({ ...q, outcomeId: o.id, outcomeLabel: o.label }))];
               });
+              // Some parts came back and some didn't: the bank is usable, just smaller than planned.
+              if (shortBy && !failedOutcomes.length) aiMissed.push({ part: "bank", what: shortBy + " question bank question" + (shortBy === 1 ? "" : "s"), why: friendlyWhy(shortErr), rows: ["assess:bank"] });
               if (failedOutcomes.length) aiMissed.push({ part: "bank", what: "the question bank for " + failedOutcomes.length + " of " + allBankOutcomes.length + " outcome" + (allBankOutcomes.length === 1 ? "" : "s"), why: friendlyWhy(failedOutcomes[0].err), rows: ["assess:bank"] });
             }
 
