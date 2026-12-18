@@ -2,7 +2,16 @@
   const { useState, useMemo, useEffect, useCallback } = React;
   const E = global.IAIEngine;
 
+  // The course this tab opens comes from that course's own saved copy. The shared workspace record
+  // (written by whichever tab saved last) is only a fallback for workspaces from before courses were
+  // saved separately; reading it first could load another tab's course into this one.
   function loadSavedWorkspace() {
+    try {
+      const id = localStorage.getItem("iai_active_project_id_v1");
+      const raw = id && localStorage.getItem("iai_project_data_" + id);
+      const snap = raw ? JSON.parse(raw) : null;
+      if (snap && snap.graph && Array.isArray(snap.graph.nodes) && snap.graph.nodes.length) return snap;
+    } catch (e) {}
     try {
       const raw = localStorage.getItem(E.STORAGE_KEY);
       return raw ? JSON.parse(raw) : null;
@@ -134,23 +143,10 @@
       assessTargetId, syllabusText, generatedAssessment, targetCourseCode, targetCourseTitle, targetCourseDesc
     ]);
 
-    // Sync if another browser tab updates localStorage
+    // AI settings changed in another tab apply here too. Course content does not: each tab keeps the
+    // course it has open (pulling in another tab's course here would then be saved over this one).
     useEffect(() => {
       const onStorage = (ev) => {
-        if (ev.key === E.STORAGE_KEY && ev.newValue) {
-          try {
-            const p = JSON.parse(ev.newValue);
-            if (p.courseCode) setCourseCode(p.courseCode);
-            if (p.courseTitle) setCourseTitle(p.courseTitle);
-            if (p.courseDescription) setCourseDescription(p.courseDescription);
-            if (Array.isArray(p.oerSources)) setOerSources(p.oerSources);
-            if (p.aiAuditMap) setAiAuditMap(p.aiAuditMap);
-            if (p.graph?.nodes?.length) setGraph(E.computeAcyclicLayout(p.graph.nodes, p.graph.edges || [], viewportWidth));
-            if (p.generatedModulePlan) setGeneratedModulePlan(p.generatedModulePlan);
-            if (p.syllabusText) setSyllabusText(p.syllabusText);
-            if (p.generatedAssessment) setGeneratedAssessment(p.generatedAssessment);
-          } catch (e) {}
-        }
         if (AI.isStorageKey(ev.key)) {
           setAiProvider(AI.getProvider());
           setApiKey(AI.getKey());
