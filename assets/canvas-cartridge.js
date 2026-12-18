@@ -358,10 +358,11 @@
         const org = modules.map((m) => [
           '        <item identifier="org_' + x(m.id) + '">',
           "          <title>" + x(m.title) + "</title>",
-          ...m.items.filter((it) => it.ref && it.published !== false).map(orgItem),
+          ...m.items.filter((it) => it.ref && (it.published !== false || it.keepInModule)).map(orgItem),
           "        </item>"
         ].join(NL));
-        const hiddenItems = modules.flatMap((m) => m.items.filter((it) => it.ref && it.published === false).map((it) => ({ ...it, title: m.title + ": " + it.title })));
+        // keepInModule: unpublished only until the instructor finishes it (Start Here), so it stays in its module.
+        const hiddenItems = modules.flatMap((m) => m.items.filter((it) => it.ref && it.published === false && !it.keepInModule).map((it) => ({ ...it, title: m.title + ": " + it.title })));
         if (hiddenItems.length) {
           org.push(['        <item identifier="org_instructor_only">', "          <title>Instructor only (hide before publishing)</title>", ...hiddenItems.map(orgItem), "        </item>"].join(NL));
         }
