@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-01" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-02" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-01"></script>
+  <script defer src="assets/theme.js?v=2027-02-02"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-01"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-02"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-01"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-01"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-01"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-01"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-01"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-01"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-01"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-01"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-01"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-01"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-01"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-01"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-01"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-02"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-02"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-02"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-02"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-02"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-02"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-02"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-02"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-02"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-02"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-02"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-02"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-02"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -578,11 +578,32 @@
       return groups;
     }
 
-    // Builds the module plan. Every outcome lands in a module:
-    //  - more outcomes than modules: consecutive outcomes are grouped, balancing reading load
-    //  - fewer outcomes than modules: bigger outcomes stretch over several weeks (Part 1, Part 2…)
+    // Fits groups of outcomes (each group taught together; usually one outcome each) to `count` modules:
+    //  - more groups than modules: consecutive groups share a module, balancing their weight
+    //  - fewer groups than modules: heavier groups stretch over several weeks (Part 1, Part 2…)
+    // Returns units { nodes, parts }, in order.
+    function unitsForGroups(groups, count, weightOf) {
+      const gs = groups.filter((g) => g.length);
+      if (!gs.length) return Array.from({ length: count }, () => ({ nodes: [], parts: 1 }));
+      const weights = gs.map((g) => g.reduce((t, n) => t + weightOf(n), 0));
+      if (gs.length >= count) {
+        return partitionByWeight(weights, count).map(([i, j]) => ({ nodes: gs.slice(i, j).flat(), parts: 1 }));
+      }
+      // Give the extra weeks to the heaviest groups (largest-remainder by weight).
+      const total = weights.reduce((t, w) => t + w, 0);
+      const extra = count - gs.length;
+      const shares = weights.map((w) => (w / total) * extra);
+      const parts = shares.map((x) => 1 + Math.floor(x));
+      let left = count - parts.reduce((t, p) => t + p, 0);
+      shares.map((x, i) => [x - Math.floor(x), i]).sort((p, q) => q[0] - p[0]).forEach(([, i]) => { if (left > 0) { parts[i] += 1; left -= 1; } });
+      return gs.map((g, i) => ({ nodes: g, parts: parts[i] }));
+    }
+
+    // Builds the module plan. Every outcome lands in a module (see unitsForGroups). `presetGroups`
+    // (arrays of outcome ids, in teaching order) keeps outcomes the instructor put together in one module;
+    // without it each outcome is its own group, in the order the concept map allows.
     // Outcomes with no coverage match stay in the plan, flagged, instead of being dropped.
-    function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}) {
+    function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}, presetGroups = null) {
       const count = Math.max(4, Math.min(20, parseInt(moduleCount, 10) || 16));
       const sources = Array.isArray(oerSources) ? oerSources : [];
       const hasOer = sources.length > 0;
@@ -598,22 +619,15 @@
       const shortTitle = titleForOutcomes;
 
       // Units of one or more modules: each is { nodes, parts }.
-      let units = [];
-      if (!ordered.length) {
-        units = Array.from({ length: count }, () => ({ nodes: [], parts: 1 }));
-      } else if (ordered.length >= count) {
-        units = partitionByWeight(ordered.map(weightOf), count).map(([i, j]) => ({ nodes: ordered.slice(i, j), parts: 1 }));
-      } else {
-        // Give the extra weeks to the heaviest outcomes (largest-remainder by weight).
-        const weights = ordered.map(weightOf);
-        const total = weights.reduce((t, w) => t + w, 0);
-        const extra = count - ordered.length;
-        const shares = weights.map((w) => (w / total) * extra);
-        const parts = shares.map((x) => 1 + Math.floor(x));
-        let left = count - parts.reduce((t, p) => t + p, 0);
-        shares.map((x, i) => [x - Math.floor(x), i]).sort((p, q) => q[0] - p[0]).forEach(([, i]) => { if (left > 0) { parts[i] += 1; left -= 1; } });
-        units = ordered.map((n, i) => ({ nodes: [n], parts: parts[i] }));
-      }
+      const byId = new Map((graph?.nodes || []).map((n) => [n.id, n]));
+      const groups = Array.isArray(presetGroups) && presetGroups.length
+        ? presetGroups.map((ids) => ids.map((id) => byId.get(id)).filter(Boolean))
+        : ordered.map((n) => [n]);
+      const units = unitsForGroups(groups, count, weightOf);
+      const placed = new Set(units.flatMap((u) => u.nodes.map((n) => n.id)));
+      // An outcome left out of the groups still gets taught: it joins the last module.
+      const left = ordered.filter((n) => !placed.has(n.id));
+      if (left.length && units.length) units[units.length - 1] = { ...units[units.length - 1], nodes: [...units[units.length - 1].nodes, ...left] };
 
       const modules = [];
       const usedBy = new Map(); // reading → module that assigns it
@@ -737,8 +751,28 @@
       } catch (e) { return undefined; }
     }
 
+    // Bloom level of an outcome: from its leading verb when it has one ("Write a thesis" → Create), else from
+    // any level's verb in the text.
+    const BLOOM_LEAD_VERBS = {
+      Create: "create design formulate construct develop synthesize compose write draft produce propose plan generate author revise devise invent build",
+      Evaluate: "evaluate justify critique assess defend judge appraise argue recommend support prioritize validate",
+      Analyze: "analyze analyse differentiate compare contrast examine investigate distinguish organize categorize deconstruct outline attribute interpret diagnose",
+      Apply: "apply solve calculate compute demonstrate use implement model graph cite execute perform operate conduct employ practice measure",
+      Understand: "explain summarize describe classify discuss paraphrase illustrate predict infer understand",
+      Remember: "define list recall identify state name recognize label memorize"
+    };
+    const BLOOM_BY_VERB = (() => { const m = {}; Object.entries(BLOOM_LEAD_VERBS).forEach(([lvl, vs]) => vs.split(" ").forEach((v) => { if (!m[v]) m[v] = lvl; })); return m; })();
     function inferBloomFromText(text) {
       const lower = String(text || "").toLowerCase();
+      const lead = lower.trim()
+        .replace(/^(upon (successful )?completion[^,]*,\s*)?(the\s+)?(students?|learners?)\s+(will|should|can)(\s+be\s+able\s+to)?\s*[:,\-–]?\s*/, "")
+        .replace(/^(be able to)\s*/, "")
+        .match(/^[a-z]+/);
+      if (lead) {
+        const v = lead[0];
+        const hit = BLOOM_BY_VERB[v] || BLOOM_BY_VERB[v.replace(/(ies)$/, "y").replace(/(es|s)$/, "")];
+        if (hit) return hit;
+      }
       if (/\b(create|design|formulate|construct|develop|synthesize|compose)\b/.test(lower)) return "Create";
       if (/\b(evaluate|justify|critique|assess|defend|judge|appraise)\b/.test(lower)) return "Evaluate";
       if (/\b(analyze|differentiate|compare|contrast|examine|deconstruct|investigate)\b/.test(lower)) return "Analyze";
@@ -2949,7 +2983,6 @@
       const [showImportWeeks, setShowImportWeeks] = useState(false);
       const [sampleChoice, setSampleChoice] = useState("delete"); // what to do with the sample course on import
       // Module order at import: "syllabus" keeps the document's order, "ai" asks the AI for a prerequisite-aware order.
-      const [importOrder, setImportOrder] = useState("syllabus");
       // The order review shown before anything is built: { items, original, proposed, reasons, edited }.
       const [orderReview, setOrderReview] = useState(null);
       const orderReviewRef = useRef(null);
@@ -4411,7 +4444,7 @@
         })(),
         { key: "review", ok: !unreviewed.length, nums: unreviewed, text: unreviewed.length ? "Quiz questions not reviewed yet: Module" + (unreviewed.length === 1 ? " " : "s ") + list(unreviewed) : "Every quiz question has been reviewed", fix: unreviewed.length ? () => openQuizReview() : null, fixText: "Review them" },
           { key: "license", ok: !badLicense.length, text: badLicense.length ? "License not recognized: " + badLicense.map((x) => x.title).join(", ") : "Every source's license is recognized", fix: badLicense.length ? () => setActiveTab("oer") : null, fixText: "Fix in OER Library" },
-          { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("modules"), fixText: "Set in Course settings" }
+          { key: "firstDay", ok: Boolean(lmsSchedule.firstDay), soft: true, text: lmsSchedule.firstDay ? "First day of class is set, so assignments get due dates" : "No first day of class: assignments import without due dates", fix: lmsSchedule.firstDay ? null : () => setActiveTab("settings"), fixText: "Set in Course settings" }
         ];
         return items;
       };
@@ -4508,7 +4541,7 @@
           reorder: false, // true when the topics' order changes: work follows each topic to its new module
           ...overrides
         };
-        const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit);
+        const plan = safeBuildModulePlan(ctx.code, ctx.title, ctx.graph, ctx.sources, ctx.count, ctx.modality, ctx.audit, ctx.groups || null);
         plan.courseWeeks = ctx.weeks || null;
         // Keep what faculty set per module, following each module's topics to its new place, and the course's projects.
         const countChanged = plan.modules.length !== modules.length || ctx.reorder;
@@ -4883,7 +4916,6 @@
 
         // A syllabus with a weekly schedule keeps its order by default; a course description gets the AI's order.
         const hasSchedule = (parsed.scheduleHints || []).length >= 3;
-        setImportOrder(studio.apiKey && !(importSourceType === "syllabus" && hasSchedule) ? "ai" : "syllabus");
         setPendingIdentityReview({
           code: proposedCode,
           title: proposedTitle,
@@ -5059,63 +5091,147 @@
             }
           }
 
-          // Module order: the document's, or the AI's suggestion reviewed before anything is built.
-          let orderNote = "";
-          if (importOrder === "ai" && studio.apiKey && createdNodes.length >= 3) {
-            setAiProgress({ title: "AI Building Your Course Structure", step: "Step 2 of 3 • Suggesting an order based on what builds on what...", percent: 50 });
-            const listed = createdNodes.map((n, i) => (i + 1) + ". " + n.label + ": " + String(n.description || "").slice(0, 220)).join(NL);
-            let proposed = null;
-            let reasons = {};
-            try {
-              const r = await aiCall(
-                "These are the learning outcomes of a college course (" + finalCode + " " + finalTitle + "), in the order the document lists them:\n" + listed + "\n\n" +
-                "Suggest the order to teach them so each outcome comes after the ideas it builds on. Keep the document's order wherever it already works; move an outcome only when it depends on one listed later.\n" +
-                'Return JSON: { "order": [outcome numbers in teaching order, each exactly once], "reasons": { "<number>": "one short line on why it moved (only for outcomes you moved)" } }.'
-              );
-              const nums = Array.isArray(r && r.data && r.data.order) ? r.data.order.map((x) => parseInt(x, 10) - 1) : [];
-              const seen = new Set();
-              const ord = nums.filter((i) => i >= 0 && i < createdNodes.length && !seen.has(i) && seen.add(i));
-              createdNodes.forEach((_, i) => { if (!seen.has(i)) ord.push(i); });
-              proposed = ord;
-              Object.entries((r && r.data && r.data.reasons) || {}).forEach(([k, v]) => {
-                const i = parseInt(k, 10) - 1;
-                if (createdNodes[i] && v) reasons[createdNodes[i].id] = String(v).slice(0, 200);
-              });
-            } catch (e) {
-              if (e && e.cancelled) throw e;
-              orderNote = "The AI couldn't suggest an order (" + String((e && e.message) || "no reply").replace(/\.$/, "").slice(0, 120) + "), so modules follow your document's order.";
-            }
-            if (proposed && proposed.every((v, i) => v === i)) {
-              orderNote = "The AI checked the order and kept your document's order: each topic already comes after what it builds on.";
-            } else if (proposed) {
-              setAiProgress(null);
-              const chosen = await new Promise((resolve) => {
-                orderReviewRef.current = resolve;
-                setOrderReview({
-                  items: createdNodes.map((n) => ({ id: n.id, label: n.label })),
-                  proposed: proposed.map((i) => createdNodes[i].id),
-                  aiProposed: proposed.map((i) => createdNodes[i].id),
-                  reasons
-                });
-              });
-              orderReviewRef.current = null;
-              setOrderReview(null);
-              if (chosen === "cancel") { const c = new Error("Cancelled."); c.cancelled = true; throw c; }
-              setAiProgress({ title: "AI Building Your Course Structure", step: "Step 2 of 3 • Mapping outcomes into concept progression...", percent: 60 });
-              if (Array.isArray(chosen) && chosen.some((id, i) => id !== createdNodes[i].id)) {
-                const pos = new Map(chosen.map((id, i) => [id, i]));
-                createdNodes = [...createdNodes].sort((a, b) => pos.get(a.id) - pos.get(b.id));
-                // An edge pointing backward would undo the chosen order; the rest of the concept map stays.
-                createdEdges = createdEdges.filter((e) => pos.get(e.source) < pos.get(e.target));
-                // Week titles from the document no longer line up with the new order.
-                scheduleHints = [];
-                orderNote = "Modules follow the order you approved, based on what builds on what.";
-              } else {
-                orderNote = "Modules follow your document's order.";
-              }
-            }
-          }
+          // Nothing is built yet: the instructor checks the outcomes first (the Outcomes step), then builds.
+          setAiProgress(null);
+          setOutcomeReview({
+            ctx: { code: finalCode, title: finalTitle, iaiCode: finalIaiCode, usedAi, aiFailReason, modality: importModality, weeks: importWeeks || null, identity: confirmedIdentity },
+            // The basic reader names an outcome after its own sentence, so the name follows edits to the wording.
+            items: createdNodes.map((n) => ({ id: n.id, description: n.description, original: n.description, label: n.label, labelRule: usedAi ? "" : "line", bloom: n.bloom, week: (weekTitleByOutcome && weekTitleByOutcome[n.id]) || "", module: n.module, oerIdea: n.oerIdea, origin: n.origin })),
+            joined: [], // outcomes taught in the same module as the outcome above them
+            count: targetCount,
+            edges: createdEdges,
+            scheduleHints,
+            weekTitleByOutcome,
+            originalOrder: createdNodes.map((n) => n.id),
+            reasons: {},
+            orderNote: ""
+          });
+        } catch (err) {
+          console.error("Course build error:", err);
+          setImportError(err && err.cancelled ? "Cancelled. Nothing was built; you can try again." : "Unexpected error while building course: " + (err?.message || "Please try again."));
+          setShowImportModal(true);
+        } finally {
+          setIsImporting(false);
+          setAiProgress(null);
+        }
+      };
 
+      // ---- The Outcomes step of a new course: review, then build ----
+      const [outcomeReview, setOutcomeReview] = useState(null);
+      const [reviewBusy, setReviewBusy] = useState("");
+      const reviewDragRef = useRef(null);
+      const updateReview = (patch) => setOutcomeReview((rv) => (rv ? { ...rv, ...(typeof patch === "function" ? patch(rv) : patch) } : rv));
+      // Groups of outcome ids, one per module the instructor wants them taught in together.
+      const reviewGroups = (rv) => {
+        const groups = [];
+        (rv?.items || []).forEach((it, i) => {
+          if (i > 0 && (rv.joined || []).includes(it.id) && groups.length) groups[groups.length - 1].push(it.id);
+          else groups.push([it.id]);
+        });
+        return groups;
+      };
+      // Back to the course step, keeping what was typed.
+      const handleReviewBack = () => {
+        const rv = outcomeReview;
+        setOutcomeReview(null);
+        if (rv?.ctx?.identity) setPendingIdentityReview(rv.ctx.identity);
+        setShowImportModal(true);
+      };
+      // The AI suggests a teaching order (what builds on what); the instructor compares and chooses, as before.
+      const suggestReviewOrder = async () => {
+        const rv = outcomeReview;
+        if (!rv || !studio.apiKey || rv.items.length < 3) return;
+        const items = rv.items;
+        const listed = items.map((n, i) => (i + 1) + ". " + (n.label || labelFromStatement(n.description)) + ": " + String(n.description || "").slice(0, 220)).join(NL);
+        setReviewBusy("order");
+        let proposed = null;
+        const reasons = {};
+        try {
+          const r = await aiCall(
+            "These are the learning outcomes of a college course (" + rv.ctx.code + " " + rv.ctx.title + "), in the instructor's current order:\n" + listed + "\n\n" +
+            "Suggest the order to teach them so each outcome comes after the ideas it builds on. Keep the current order wherever it already works; move an outcome only when it depends on one listed later.\n" +
+            'Return JSON: { "order": [outcome numbers in teaching order, each exactly once], "reasons": { "<number>": "one short line on why it moved (only for outcomes you moved)" } }.'
+          );
+          const nums = Array.isArray(r && r.data && r.data.order) ? r.data.order.map((x) => parseInt(x, 10) - 1) : [];
+          const seen = new Set();
+          const ord = nums.filter((i) => i >= 0 && i < items.length && !seen.has(i) && seen.add(i));
+          items.forEach((_, i) => { if (!seen.has(i)) ord.push(i); });
+          proposed = ord;
+          Object.entries((r && r.data && r.data.reasons) || {}).forEach(([k, v]) => {
+            const i = parseInt(k, 10) - 1;
+            if (items[i] && v) reasons[items[i].id] = String(v).slice(0, 200);
+          });
+        } catch (e) {
+          setReviewBusy("");
+          if (!(e && e.cancelled)) updateReview({ orderNote: "The AI couldn't suggest an order (" + String((e && e.message) || "no reply").replace(/\.$/, "").slice(0, 120) + "). Your order is unchanged." });
+          return;
+        }
+        setReviewBusy("");
+        if (proposed.every((v, i) => v === i)) { updateReview({ orderNote: "The AI checked the order and kept it: each outcome already comes after what it builds on." }); return; }
+        const chosen = await new Promise((resolve) => {
+          orderReviewRef.current = resolve;
+          setOrderReview({
+            items: items.map((n) => ({ id: n.id, label: n.label || labelFromStatement(n.description) })),
+            proposed: proposed.map((i) => items[i].id),
+            aiProposed: proposed.map((i) => items[i].id),
+            reasons
+          });
+        });
+        orderReviewRef.current = null;
+        setOrderReview(null);
+        if (!Array.isArray(chosen) || !chosen.some((id, i) => id !== items[i].id)) return;
+        const pos = new Map(chosen.map((id, i) => [id, i]));
+        updateReview((cur) => ({
+          items: [...cur.items].sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9)),
+          reasons,
+          orderNote: "Outcomes follow the order you approved, based on what builds on what."
+        }));
+      };
+
+      // Builds the course from the reviewed outcomes: their wording, order, and which share a module.
+      const handleBuildFromReview = async () => {
+        const rv = outcomeReview;
+        if (!rv || isImporting) return;
+        const kept = rv.items.filter((it) => String(it.description || "").trim());
+        if (!kept.length) return;
+        const finalCode = rv.ctx.code, finalTitle = rv.ctx.title, finalIaiCode = rv.ctx.iaiCode || "";
+        const usedAi = rv.ctx.usedAi, aiFailReason = rv.ctx.aiFailReason || "";
+        const importModality = rv.ctx.modality, importWeeks = rv.ctx.weeks;
+        const targetCount = clampModuleCount(rv.count, 16);
+        const slug = finalCode.replace(/\s+/g, "-");
+        const createdNodes = kept.map((it) => {
+          const description = String(it.description).trim().replace(/\s+/g, " ");
+          const label = String(it.label || "").trim() || labelFromStatement(description);
+          return {
+            id: it.id,
+            origin: it.origin || "iai",
+            ...(it.addedBy ? { addedBy: "instructor" } : {}),
+            label,
+            module: it.week || it.module || "Core Outcomes",
+            bloom: it.bloom || inferBloomFromText(description),
+            skosUri: "iai:" + slug + "/" + it.id,
+            description,
+            oerIdea: it.oerIdea || "Guided practice and OER reading aligned to: " + label
+          };
+        });
+        const pos = new Map(createdNodes.map((n, i) => [n.id, i]));
+        // Links that point back up the list would undo the chosen order; the rest of the concept map stays.
+        const createdEdges = (rv.edges || []).filter((e) => pos.has(e.source) && pos.has(e.target) && pos.get(e.source) < pos.get(e.target));
+        const groups = reviewGroups({ ...rv, items: kept });
+        const unchanged = createdNodes.length === (rv.originalOrder || []).length && createdNodes.every((n, i) => n.id === rv.originalOrder[i]) && groups.every((g) => g.length === 1);
+        // Week titles from the document: one per module and nothing moved → by position; one per outcome →
+        // each outcome keeps its week's title wherever it goes (reordered, grouped, or over several weeks).
+        const hints = rv.scheduleHints || [];
+        const scheduleHints = unchanged && hints.length === targetCount ? hints : [];
+        let weekTitleByOutcome = rv.weekTitleByOutcome || null;
+        if (!scheduleHints.length && !weekTitleByOutcome && hints.length && hints.length === (rv.originalOrder || []).length) {
+          weekTitleByOutcome = {};
+          rv.originalOrder.forEach((id, i) => { if (hints[i]) weekTitleByOutcome[id] = hints[i]; });
+        }
+        const orderNote = rv.orderNote && /approved/.test(rv.orderNote) ? rv.orderNote : "";
+        setIsImporting(true);
+        setAiProgress({ title: usedAi ? "AI Building Your Course Structure" : "Building Your Course Structure", step: "Building " + targetCount + " modules from " + createdNodes.length + " outcomes...", percent: 70 });
+        try {
           const isDifferentCourse =
             finalCode.trim().toUpperCase() !== String(studio.courseCode || "").trim().toUpperCase();
           let targetProjId = activeProjectId;
@@ -5173,7 +5289,8 @@
             moduleTitles: scheduleHints,
             conceptTitles: weekTitleByOutcome,
             weeks: importWeeks || null,
-            fresh: true
+            fresh: true,
+            groups
           });
           // The sample course: remove it or keep it as a reference, as chosen.
           const sampleIds = projects.filter((x) => x.isSample && x.id !== targetProjId).map((x) => x.id);
@@ -5214,10 +5331,10 @@
 
           setActiveTab("modules");
           setExpandedModNum(null);
+          setOutcomeReview(null);
         } catch (err) {
           console.error("Course build error:", err);
-          setImportError(err && err.cancelled ? "Cancelled. Nothing was built; you can try again." : "Unexpected error while building course: " + (err?.message || "Please try again."));
-          setShowImportModal(true);
+          studio.setStatusBanner("Couldn't build the modules: " + (err?.message || "please try again") + ".");
         } finally {
           setIsImporting(false);
           setAiProgress(null);
@@ -8548,6 +8665,205 @@
                 </div>
               </div>
             )}
+            {outcomeReview && (() => {
+              const rv = outcomeReview;
+              const items = rv.items;
+              const strip = (t) => String(t || "").trim().replace(/^(upon (successful )?completion[^,]*,\s*)?(the\s+)?(students?|learners?)\s+(will|should|can)(\s+be\s+able\s+to)?\s*[:,\-–]?\s*/i, "").replace(/^(be able to)\s*/i, "");
+              const setItem = (id, patch) => updateReview((cur) => ({ items: cur.items.map((it) => {
+                if (it.id !== id) return it;
+                const next = { ...it, ...patch };
+                if ("description" in patch) {
+                  if (!it.bloomSet) next.bloom = patch.description.trim() ? inferBloomFromText(patch.description) : it.bloom;
+                  const d = patch.description.trim();
+                  if (it.labelAuto) next.label = d ? labelFromStatement(d) : "";
+                  else if (it.labelRule === "line") next.label = d.length > 52 ? d.slice(0, 49).trim() + "..." : d.replace(/\.$/, "");
+                }
+                return next;
+              }) }));
+              const move = (from, to) => updateReview((cur) => {
+                if (to < 0 || to >= cur.items.length || from === to) return {};
+                const next = [...cur.items];
+                const [x] = next.splice(from, 1);
+                next.splice(to, 0, x);
+                return { items: next };
+              });
+              const remove = (id) => updateReview((cur) => ({ items: cur.items.filter((it) => it.id !== id), joined: (cur.joined || []).filter((x) => x !== id) }));
+              const toggleJoin = (id) => updateReview((cur) => ({ joined: (cur.joined || []).includes(id) ? cur.joined.filter((x) => x !== id) : [...(cur.joined || []), id] }));
+              const newItem = (text = "") => ({ id: "ins_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), description: text, original: "", label: text ? labelFromStatement(text) : "", labelAuto: true, bloom: text ? inferBloomFromText(text) : "", week: "", origin: "instructor", addedBy: "instructor" });
+              const addOne = () => {
+                updateReview((cur) => ({ items: [...cur.items, newItem()] }));
+                setTimeout(() => { const els = document.querySelectorAll("[data-review-text]"); const el = els[els.length - 1]; if (el) el.focus(); }, 50);
+              };
+              const addMany = (text) => {
+                const lines = String(text || "").split(/\n+/).map((l) => l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim()).filter((l) => l.length > 3);
+                if (lines.length) updateReview((cur) => ({ items: [...cur.items, ...lines.map((l) => newItem(l))], pasting: false, pasteText: "" }));
+              };
+              const groups = reviewGroups(rv);
+              const asNode = (it) => ({ id: it.id, label: String(it.label || "").trim() || labelFromStatement(it.description), description: it.description });
+              const byId = new Map(items.map((it) => [it.id, it]));
+              const units = unitsForGroups(groups.map((g) => g.map((id) => asNode(byId.get(id)))), clampModuleCount(rv.count, 16), () => 1);
+              const preview = [];
+              units.forEach((u) => { for (let k = 0; k < u.parts; k++) preview.push({ n: preview.length + 1, title: u.nodes.length ? titleForOutcomes(u.nodes) : "Module " + (preview.length + 1), part: u.parts > 1 ? "Part " + (k + 1) + " of " + u.parts : "", count: u.nodes.length }); });
+              const vagueIds = items.filter((it) => UNMEASURABLE_START.test(strip(it.description))).map((it) => it.id);
+              const empty = items.filter((it) => !String(it.description || "").trim()).length;
+              const levels = [...new Set(items.map((it) => it.bloom).filter(Boolean))];
+              const order = Object.keys(OUTCOME_VERBS);
+              const lo = levels.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+              const weeksInDoc = (rv.scheduleHints || []).length || Object.keys(rv.weekTitleByOutcome || {}).length;
+              const countOptions = [...new Set([...MODULE_COUNT_PRESETS, clampModuleCount(rv.count, 16)])].sort((x, y) => x - y);
+              const merged = units.some((u) => u.nodes.length > 1 && u.nodes.some((n, k) => k > 0 && !(rv.joined || []).includes(n.id)));
+              return (
+                <div className="fixed inset-0 z-[55] bg-slate-50 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="review-title" data-outcome-review>
+                  <div className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 sticky top-0 z-10">
+                    <span className="font-semibold">New course</span>
+                    <ol aria-label="Steps" className="flex flex-wrap gap-x-5 text-[13px] text-slate-500">
+                      <li>1 Course <span className="text-emerald-700">✓</span></li>
+                      <li aria-current="step" className="text-slate-900 font-semibold border-b-2 border-indigo-600">2 Outcomes</li>
+                      <li>3 Build modules</li>
+                    </ol>
+                    <span className="flex-1" />
+                    <span className="text-[13px] text-slate-500">{rv.ctx.code} · {rv.ctx.title}</span>
+                  </div>
+
+                  <div className="max-w-7xl mx-auto px-6 pt-5 pb-28 flex flex-wrap items-start gap-4">
+                    <div className="flex-[999_1_560px] min-w-0 space-y-3">
+                      <div>
+                        <h2 id="review-title" className="text-xl font-semibold text-slate-900">Check your course outcomes</h2>
+                        <p className="text-sm text-slate-600 mt-1 max-w-[70ch]">We found {items.length} outcome{items.length === 1 ? "" : "s"}. Edit the wording, change the order, add, remove or group them. The order here is the module order, and nothing is built until you choose <strong className="text-slate-900">Build modules</strong>.</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-slate-600">
+                        <span data-review-source>{rv.ctx.usedAi ? "Read and cleaned up by AI from your " + (importSourceType === "iai" ? "document" : "syllabus") + "." : "Taken straight from your " + (importSourceType === "iai" ? "document" : "syllabus") + "'s text" + (rv.ctx.aiFailReason ? " (the AI didn't answer)" : "") + ": check the wording."}</span>
+                        {rv.ctx.usedAi && (
+                          <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={Boolean(rv.showOriginal)} onChange={(e) => updateReview({ showOriginal: e.target.checked })} /> Show the original wording</label>
+                        )}
+                        <span className="flex-1" />
+                        {studio.apiKey && items.length >= 3 && (
+                          <button type="button" data-review-ai-order disabled={Boolean(reviewBusy)} onClick={suggestReviewOrder} className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 font-medium disabled:opacity-50">{reviewBusy === "order" ? "Asking the AI…" : "Suggest an order (AI)"}</button>
+                        )}
+                      </div>
+                      {rv.orderNote && <p className="text-[13px] text-slate-700" data-review-order-note role="status">{rv.orderNote}</p>}
+
+                      <ol className="bg-white border border-slate-300 rounded-xl divide-y divide-slate-200" data-review-list>
+                        {items.map((it, i) => {
+                          const joined = i > 0 && (rv.joined || []).includes(it.id);
+                          const vague = vagueIds.includes(it.id);
+                          const level = it.bloom || "Apply";
+                          const verbText = strip(it.description);
+                          const useVerb = (v) => setItem(it.id, { description: v.charAt(0).toUpperCase() + v.slice(1) + " " + verbText.replace(/^(gain (an )?(understanding|knowledge|appreciation)( of)?|(become|be) (familiar with|aware of)|[a-z]+)\s*/i, "") });
+                          return (
+                            <li key={it.id} data-review-item={it.id}
+                              onDragOver={(e) => { if (reviewDragRef.current !== null) e.preventDefault(); }}
+                              onDrop={(e) => { e.preventDefault(); const from = reviewDragRef.current; reviewDragRef.current = null; if (from !== null) move(from, i); }}
+                              className={"grid grid-cols-[18px_26px_minmax(0,1fr)_auto] gap-2.5 items-start px-3.5 py-3 " + (joined ? "bg-slate-50" : "")}>
+                              <span draggable onDragStart={(e) => { reviewDragRef.current = i; e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { reviewDragRef.current = null; }}
+                                title="Drag to reorder" aria-hidden="true" className="text-slate-400 cursor-grab pt-2 select-none">
+                                <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1.4" /><circle cx="9" cy="3" r="1.4" /><circle cx="3" cy="8" r="1.4" /><circle cx="9" cy="8" r="1.4" /><circle cx="3" cy="13" r="1.4" /><circle cx="9" cy="13" r="1.4" /></svg>
+                              </span>
+                              <span className="text-[13px] text-slate-500 text-right pt-1.5 tabular-nums">{i + 1}</span>
+                              <div className="min-w-0 space-y-1.5">
+                                <label className="block">
+                                  <span className="sr-only">Outcome {i + 1}</span>
+                                  <textarea rows={2} data-review-text={it.id} value={it.description} onChange={(e) => setItem(it.id, { description: e.target.value })}
+                                    placeholder="Students will be able to… (start with a verb)"
+                                    className={"w-full px-2 py-1.5 text-[14px] border rounded-md resize-y " + (vague ? "border-amber-500" : "border-slate-300")} />
+                                </label>
+                                {rv.showOriginal && it.original && it.original !== it.description && (
+                                  <p className="text-[12px] text-slate-500" data-review-original>Original: {it.original}</p>
+                                )}
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-600">
+                                  <label className="inline-flex items-center gap-1">Short name
+                                    <input value={it.label || ""} data-review-label={it.id} placeholder={it.description ? labelFromStatement(it.description) : ""}
+                                      onChange={(e) => setItem(it.id, { label: e.target.value, labelAuto: false, labelRule: "" })} className="w-48 px-1.5 py-0.5 border border-slate-300 rounded text-slate-900" />
+                                  </label>
+                                  <label className="inline-flex items-center gap-1">Level
+                                    <select value={it.bloom || ""} data-review-bloom={it.id} onChange={(e) => setItem(it.id, { bloom: e.target.value, bloomSet: true })} className="px-1 py-0.5 border border-slate-300 rounded bg-white text-slate-900">
+                                      <option value="">—</option>
+                                      {order.map((b) => <option key={b} value={b}>{b}</option>)}
+                                    </select>
+                                  </label>
+                                  {it.week && <span>{it.week.replace(/^\s*(week\s*\d+)\s*[:.\-–—]\s*/i, "$1: ")}</span>}
+                                  {it.addedBy && <span>Added by you</span>}
+                                  {i > 0 && (
+                                    <label className="inline-flex items-center gap-1" title="Teach this outcome in the same module as the one above">
+                                      <input type="checkbox" data-review-join={it.id} checked={joined} onChange={() => toggleJoin(it.id)} /> Same module as {i}
+                                    </label>
+                                  )}
+                                </div>
+                                {rv.reasons && rv.reasons[it.id] && <p className="text-[12px] text-slate-600">Moved: {rv.reasons[it.id]}</p>}
+                                {vague && (
+                                  <div className="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5" data-review-vague>
+                                    “{verbText.split(/\s+/)[0]}” is hard to observe or assess. Try:{" "}
+                                    {OUTCOME_VERBS[level].map((v) => <button key={v} type="button" data-review-verb={v} onClick={() => useVerb(v)} className="mx-0.5 underline text-indigo-700">{v}</button>)}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex gap-1">
+                                <button type="button" aria-label={"Move outcome " + (i + 1) + " up"} disabled={i === 0} onClick={() => move(i, i - 1)} className="w-8 h-8 rounded-md border border-slate-300 bg-white text-slate-600 disabled:opacity-30">↑</button>
+                                <button type="button" aria-label={"Move outcome " + (i + 1) + " down"} disabled={i === items.length - 1} onClick={() => move(i, i + 1)} className="w-8 h-8 rounded-md border border-slate-300 bg-white text-slate-600 disabled:opacity-30">↓</button>
+                                <button type="button" aria-label={"Remove outcome " + (i + 1)} data-review-remove={it.id} onClick={() => remove(it.id)} className="w-8 h-8 rounded-md border border-slate-300 bg-white text-rose-700">✕</button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                        <li className="px-3.5 py-2.5 space-y-2">
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" data-review-add onClick={addOne} className="px-3 py-2 rounded-md border border-dashed border-slate-400 bg-white text-slate-800 font-medium">+ Add an outcome</button>
+                            <button type="button" data-review-paste-toggle onClick={() => updateReview({ pasting: !rv.pasting })} className="px-1 py-2 text-indigo-700 underline">Paste several at once</button>
+                          </div>
+                          {rv.pasting && (
+                            <div className="space-y-1.5" data-review-paste>
+                              <label className="block text-[12px] text-slate-600">One outcome per line
+                                <textarea rows={4} value={rv.pasteText || ""} onChange={(e) => updateReview({ pasteText: e.target.value })} className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded-md text-[14px] text-slate-900" />
+                              </label>
+                              <button type="button" data-review-paste-add onClick={() => addMany(rv.pasteText)} className="px-3 py-1.5 rounded-md bg-indigo-600 text-white font-medium">Add these</button>
+                            </div>
+                          )}
+                        </li>
+                      </ol>
+                    </div>
+
+                    <aside className="flex-[1_1_300px] w-full lg:max-w-[360px] space-y-3 lg:sticky lg:top-16">
+                      <section className="bg-white border border-slate-300 rounded-xl" data-review-preview>
+                        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200">
+                          <h3 className="text-sm font-semibold text-slate-900">Module preview</h3>
+                          <label className="inline-flex items-center gap-1.5 text-[13px] text-slate-600">Modules
+                            <select value={clampModuleCount(rv.count, 16)} data-review-count onChange={(e) => updateReview({ count: parseInt(e.target.value, 10) })} className="px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-900">
+                              {countOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                        <p className="px-3.5 pt-2 text-[12px] text-slate-500">Updates as you edit. {merged ? "There are more outcomes than modules, so some share a module." : groups.length < clampModuleCount(rv.count, 16) ? "With more modules than outcomes, some outcomes take two or more weeks." : "One outcome, or one group, per module."}</p>
+                        <ol className="px-3.5 py-2 max-h-[55vh] overflow-y-auto">
+                          {preview.map((m) => (
+                            <li key={m.n} data-review-module={m.n} className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 py-1.5 border-b border-slate-100 text-[13px]">
+                              <span className="text-slate-500 text-right tabular-nums">{m.n}</span>
+                              <span className="text-slate-900">{m.title}{m.part ? " (" + m.part + ")" : ""}<span className="block text-[12px] text-slate-500">Week {m.n}{m.count > 1 ? " · " + m.count + " outcomes" : ""}</span></span>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                      <section className="bg-white border border-slate-300 rounded-xl px-3.5 py-3 text-[13px] text-slate-700 space-y-1" data-review-checks>
+                        <h3 className="text-sm font-semibold text-slate-900 mb-1">Checks</h3>
+                        <p>{vagueIds.length ? <span className="text-amber-700">!</span> : <span className="text-emerald-700">✓</span>} {vagueIds.length ? vagueIds.length + " outcome" + (vagueIds.length === 1 ? " starts" : "s start") + " with a verb that's hard to assess" : "Every outcome starts with a measurable verb"}</p>
+                        <p><span className="text-emerald-700">✓</span> {lo.length ? "Levels from " + lo[0] + (lo.length > 1 ? " to " + lo[lo.length - 1] : "") : "No levels set yet"}</p>
+                        {weeksInDoc > 0 && <p>{weeksInDoc === clampModuleCount(rv.count, 16) ? <span className="text-emerald-700">✓</span> : <span className="text-slate-500">·</span>} Your {importSourceType === "iai" ? "document" : "syllabus"} lists {weeksInDoc} week{weeksInDoc === 1 ? "" : "s"}{weeksInDoc === clampModuleCount(rv.count, 16) ? ", one per module" : ""}</p>}
+                        {empty > 0 && <p><span className="text-amber-700">!</span> {empty} empty outcome{empty === 1 ? "" : "s"} will be left out</p>}
+                      </section>
+                    </aside>
+                  </div>
+
+                  <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-300 px-6 py-3 flex flex-wrap items-center gap-3 z-10">
+                    <button type="button" data-review-back onClick={handleReviewBack} className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 font-medium">Back</button>
+                    <span className="text-[13px] text-slate-500">After building you can still add outcomes and move them between modules.</span>
+                    <span className="flex-1" />
+                    <button type="button" data-review-build disabled={isImporting || items.length - empty === 0} onClick={handleBuildFromReview}
+                      className="px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50">
+                      Build {preview.length} module{preview.length === 1 ? "" : "s"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
             {aiProgress && (() => {
               const w = aiProgress.wait;
               const now = Date.now();
@@ -8786,110 +9102,10 @@
             {/* ===================================================================== */}
             {/* TAB 1: SYLLABUS & MODULES (Strictly Grounded in Verified OER Topics)  */}
             {/* ===================================================================== */}
-            {activeTab === "modules" && (
-              <div className="flex-1 overflow-y-auto p-5">
-                <div className="max-w-7xl mx-auto space-y-4">
-                  {/* Sample Pre-Populated Calculus Notice */}
-                  {isSampleCourse && (
-                    <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap">
-                      <div className="flex items-center gap-2.5 text-amber-950">
-                        <span className="px-2 py-0.5 rounded bg-amber-500 text-white font-semibold text-xs shrink-0">
-                          Sample Demo Course
-                        </span>
-                        <span>
-                          This is a sample <strong>Calculus I</strong> course to explore. When you&rsquo;re ready, start your own from a syllabus or a course description.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setNewCourseChooser({ replaceSample: true })}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
-                      >
-                        Start my course →
-                      </button>
-                    </div>
-                  )}
-
-                  {/* First-Run Quick Start Banner */}
-                  {/* The Getting started checklist replaces Quick Start while it's showing. */}
-                  {!isSampleCourse && showQuickStart && studio.generatedModulePlan?.gettingStartedDone && (
-                    <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 text-indigo-950">
-                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold text-xs shrink-0">Quick Start</span>
-                        <span>
-                          <strong>1.</strong> Import your syllabus or a course description above (each course saves as its own project in the top switcher) →{" "}
-                          <strong>2.</strong> Attach your OER text in the OER Library →{" "}
-                          <strong>3.</strong> Export a full Canvas <code>.imscc</code> cartridge with live OER hyperlinks from Export &amp; LMS.
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setShowQuickStart(false);
-                          try { localStorage.setItem("iai_hide_quickstart", "true"); } catch (e) {}
-                        }}
-                        className="text-indigo-700 hover:text-indigo-950 font-bold shrink-0 px-1.5"
-                      >
-                        Got it ×
-                      </button>
-                    </div>
-                  )}
-
-                  {/* The same reading in more than one module: split it, keep it in one, or leave it. */}
-                  {(() => {
-                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
-                    if (!reps.length) return null;
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-2" data-repeat-note>
-                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
-                        {reps.slice(0, 6).map((r) => (
-                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
-                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
-                            <span className="flex gap-1.5">
-                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
-                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
-                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
-                            </span>
-                          </div>
-                        ))}
-                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
-                  {(() => {
-                    const issues = readingOrderIssues();
-                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
-                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5" data-reading-order-note>
-                        <div className="text-slate-700">
-                          <strong>Reading order:</strong>{" "}
-                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
-                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
-                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
-                        </div>
-                        <div className="flex gap-2 flex-wrap">
-                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
-                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Outcomes with no matching section in the course's books: a plain note, not a warning. */}
-                  {safeOerSources.length > 0 && unaddressedCount > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs flex-wrap" data-uncovered-note>
-                      <div className="text-slate-700">
-                        {unaddressedCount} outcome{unaddressedCount === 1 ? " has" : "s have"} no matching section in your books yet. You can pick a reading by hand, add another resource, or leave {unaddressedCount === 1 ? "it" : "them"} to class time.
-                      </div>
-                      <button type="button" data-show-uncovered onClick={() => { setCoverageFilter("attention"); setActiveTab("oer"); }} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700 shrink-0">
-                        See which
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Course Structure & Delivery Header (with inline Course Code / Title editor) */}
+            {activeTab === "settings" && (
+              <div className="flex-1 overflow-y-auto p-5" data-settings-tab>
+                <div className="max-w-5xl mx-auto space-y-4">
+                  {/* Course settings: code and title, modality, module count and weeks, dates, credit hours, learning design, open pedagogy. */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
                     <div className="flex-1 min-w-[260px]">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -9142,6 +9358,112 @@
                       </div>
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+            {activeTab === "modules" && (
+              <div className="flex-1 overflow-y-auto p-5">
+                <div className="max-w-7xl mx-auto space-y-4">
+                  {/* Sample Pre-Populated Calculus Notice */}
+                  {isSampleCourse && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap">
+                      <div className="flex items-center gap-2.5 text-amber-950">
+                        <span className="px-2 py-0.5 rounded bg-amber-500 text-white font-semibold text-xs shrink-0">
+                          Sample Demo Course
+                        </span>
+                        <span>
+                          This is a sample <strong>Calculus I</strong> course to explore. When you&rsquo;re ready, start your own from a syllabus or a course description.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setNewCourseChooser({ replaceSample: true })}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
+                      >
+                        Start my course →
+                      </button>
+                    </div>
+                  )}
+
+                  {/* First-Run Quick Start Banner */}
+                  {/* The Getting started checklist replaces Quick Start while it's showing. */}
+                  {!isSampleCourse && showQuickStart && studio.generatedModulePlan?.gettingStartedDone && (
+                    <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 text-indigo-950">
+                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold text-xs shrink-0">Quick Start</span>
+                        <span>
+                          <strong>1.</strong> Import your syllabus or a course description above (each course saves as its own project in the top switcher) →{" "}
+                          <strong>2.</strong> Attach your OER text in the OER Library →{" "}
+                          <strong>3.</strong> Export a full Canvas <code>.imscc</code> cartridge with live OER hyperlinks from Export &amp; LMS.
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setShowQuickStart(false);
+                          try { localStorage.setItem("iai_hide_quickstart", "true"); } catch (e) {}
+                        }}
+                        className="text-indigo-700 hover:text-indigo-950 font-bold shrink-0 px-1.5"
+                      >
+                        Got it ×
+                      </button>
+                    </div>
+                  )}
+
+                  {/* The same reading in more than one module: split it, keep it in one, or leave it. */}
+                  {(() => {
+                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+                    if (!reps.length) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-2" data-repeat-note>
+                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
+                        {reps.slice(0, 6).map((r) => (
+                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
+                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
+                            <span className="flex gap-1.5">
+                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
+                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
+                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
+                            </span>
+                          </div>
+                        ))}
+                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
+                  {(() => {
+                    const issues = readingOrderIssues();
+                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
+                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5" data-reading-order-note>
+                        <div className="text-slate-700">
+                          <strong>Reading order:</strong>{" "}
+                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
+                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
+                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
+                        </div>
+                        <div className="flex gap-2 flex-wrap">
+                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
+                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Outcomes with no matching section in the course's books: a plain note, not a warning. */}
+                  {safeOerSources.length > 0 && unaddressedCount > 0 && (
+                    <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs flex-wrap" data-uncovered-note>
+                      <div className="text-slate-700">
+                        {unaddressedCount} outcome{unaddressedCount === 1 ? " has" : "s have"} no matching section in your books yet. You can pick a reading by hand, add another resource, or leave {unaddressedCount === 1 ? "it" : "them"} to class time.
+                      </div>
+                      <button type="button" data-show-uncovered onClick={() => { setCoverageFilter("attention"); setActiveTab("oer"); }} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700 shrink-0">
+                        See which
+                      </button>
+                    </div>
+                  )}
+
 
                   {/* First-run guide for a new course; ticks itself off and can be hidden. */}
                   {!isSampleCourse && !studio.generatedModulePlan?.gettingStartedDone && modules.length > 0 && (() => {
@@ -9281,6 +9603,16 @@
                     );
                   })()}
                   {renderReadingProposals(true)}
+
+                  {/* Course settings live on their own tab; a one-line summary here links to them. */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600" data-settings-summary>
+                    <span className="font-semibold text-slate-900">{studio.courseCode}: {studio.courseTitle}</span>
+                    <span>{studio.courseModality || "In-Person"}</span>
+                    <span>{modules.length} modules{studio.generatedModulePlan?.courseWeeks && studio.generatedModulePlan.courseWeeks !== modules.length ? " over " + studio.generatedModulePlan.courseWeeks + " weeks" : ""}</span>
+                    <span>{creditHours()} credit hour{creditHours() === 1 ? "" : "s"}</span>
+                    <span>{lmsSchedule.firstDay ? "Starts " + new Date(lmsSchedule.firstDay + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "No first day set"}</span>
+                    <button type="button" data-open-settings onClick={() => setActiveTab("settings")} className="text-indigo-700 underline font-medium">Course settings</button>
+                  </div>
 
                   {/* Module Accordion Cards (start collapsed) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]" data-module-list-controls>
@@ -11495,7 +11827,7 @@
                                 {lmsSchedule.firstDay
                                   ? <>Due dates: each module&rsquo;s week from {new Date(lmsSchedule.firstDay + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}, work due {["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][lmsSchedule.dueWeekday ?? 0]} at {lmsSchedule.dueTime || "23:59"}.</>
                                   : <>No first day of class set, so items import without due dates.</>}{" "}
-                                <button type="button" onClick={() => setActiveTab("modules")} className="underline font-semibold text-indigo-700">Change in Course settings</button>
+                                <button type="button" onClick={() => setActiveTab("settings")} className="underline font-semibold text-indigo-700">Change in Course settings</button>
                               </p>
                             )}
                           </div>
@@ -12071,25 +12403,9 @@
                         </div>
                       </div>
 
-                      <fieldset className="p-2.5 rounded-lg bg-white border border-amber-300 space-y-1.5" data-import-order>
-                        <legend className="px-1 text-[11px] font-bold text-amber-950">What order should the modules follow?</legend>
-                        {studio.apiKey ? (
-                          <>
-                            <label className="flex items-start gap-2">
-                              <input type="radio" name="import-order" value="syllabus" checked={importOrder === "syllabus"} onChange={() => setImportOrder("syllabus")} className="mt-0.5" />
-                              <span><strong>Keep my {importSourceType === "iai" ? "document" : "syllabus"}&rsquo;s order.</strong>{pendingIdentityReview.hasSchedule ? " Your weekly schedule becomes the modules, in order." : ""}</span>
-                            </label>
-                            <label className="flex items-start gap-2">
-                              <input type="radio" name="import-order" value="ai" checked={importOrder === "ai"} onChange={() => setImportOrder("ai")} className="mt-0.5" />
-                              <span><strong>Let AI suggest an order based on what builds on what.</strong> You&rsquo;ll see its order beside yours, with a reason for each move, and choose before anything is built.</span>
-                            </label>
-                          </>
-                        ) : (
-                          <p className="text-[11px] text-slate-700" data-import-order-local>
-                            Modules follow your {importSourceType === "iai" ? "document" : "syllabus"}&rsquo;s order. After you add a textbook, you can switch to its chapter order in Course settings. With an AI key, the AI can also suggest an order based on what builds on what.
-                          </p>
-                        )}
-                      </fieldset>
+                      <p className="text-[12px] text-slate-700" data-import-order-local>
+                        Next you&rsquo;ll check the outcomes we found: edit, reorder, add or group them, and see the modules they make, before anything is built.
+                      </p>
 
                       {projects.some((x) => x.isSample) && (
                         <fieldset className="p-2.5 rounded-lg bg-white border border-amber-300 space-y-1.5" data-sample-choice>
@@ -12117,9 +12433,10 @@
                           type="button"
                           onClick={() => handleImportCourseContent(pendingIdentityReview)}
                           disabled={!pendingIdentityReview.code.trim() || !pendingIdentityReview.title.trim()}
-                          className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold shadow-xs"
+                          data-confirm-course
+                          className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold"
                         >
-                          ✓ Yes, Build {pendingIdentityReview.code} ({importModuleCount} Modules) →
+                          Next: check the outcomes ({importModuleCount} modules) →
                         </button>
                       </div>
                     </div>

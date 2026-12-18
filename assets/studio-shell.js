@@ -95,7 +95,8 @@
       { id: "modules", step: "1", label: "Syllabus & Modules", badge: tabCounts.modules, unit: ["module", "modules"] },
       { id: "oer", step: "2", label: "OER Library", badge: tabCounts.oer, unit: ["book", "books"] },
       { id: "export", step: "3", label: "Export & LMS" },
-      { id: "assessments", label: "Course overview" }
+      { id: "assessments", label: "Course overview" },
+      { id: "settings", label: "Course settings" }
     ];
     const advancedTabs = [
       { id: "graph", label: "Concept Map", badge: tabCounts.nodes, unit: ["concept", "concepts"] },
