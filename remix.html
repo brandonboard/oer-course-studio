@@ -7,15 +7,14 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="assets/lazy-libs.js?v=2027-01-30"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-29"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-30"></script>
   <script src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script src="assets/openstax-content.js?v=2027-01-29"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-29"></script>
+  <script src="assets/openstax-content.js?v=2027-01-30"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-30"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -430,44 +429,6 @@
         }));
         return out;
       }, [remix.remixPlan, modules]);
-      // A Course Studio reading ("Book title — 2.3 Section") as a source and section.
-      const parseStudioReading = (r) => {
-        const text = String(r || "");
-        const src = allSources
-          .filter((x) => x.title && (text === x.title || text.startsWith(x.title + " — ")))
-          .sort((a, b) => b.title.length - a.title.length)[0];
-        return src ? { src, section: text.slice(src.title.length).replace(/^ — /, "").trim() } : null;
-      };
-      const autoFill = () => {
-        let added = 0;
-        let skipped = 0;
-        const next = { ...remix.remixPlan };
-        const taken = new Set(Object.values(next).flat().map(readingKey).filter((k) => k && !k.endsWith("|")));
-        modules.forEach((mod) => {
-          if ((next[mod.moduleNumber] || []).length) return;
-          // The readings chosen for this module in the Course Studio come first; the audit fills the rest.
-          const fromStudio = (mod.oerReadings || []).map(parseStudioReading).filter(Boolean);
-          const cands = fromStudio.length ? fromStudio.map((x) => ({ sourceId: x.src.id, section: x.section })) : suggestionsFor(mod);
-          const items = [];
-          cands.forEach((c) => {
-            const src = findSource(c.sourceId);
-            if (!src) return;
-            const item = newOerItem(src, c.section);
-            const k = readingKey(item);
-            if (c.section && taken.has(k)) { skipped += 1; return; }
-            if (c.section) taken.add(k);
-            if (fromStudio.length || !items.length) items.push(item);
-          });
-          if (!items.length) return;
-          next[mod.moduleNumber] = items;
-          added += 1;
-        });
-        setRemix((r) => ({ ...r, remixPlan: next }));
-        setBanner((added
-          ? "Added readings to " + added + " empty module" + (added === 1 ? "" : "s") + ", using the readings chosen in the Course Studio where there are any. Review the sections and add notes as needed."
-          : "No empty modules with matches to fill. Add readings manually, or import more sources above.") +
-          (skipped ? " Skipped " + skipped + " reading" + (skipped === 1 ? "" : "s") + " already assigned to an earlier module." : ""));
-      };
 
       // ---------- Editing imported text ----------
       const loadEditHtml = async (item) => {
