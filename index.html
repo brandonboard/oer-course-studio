@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-23"></script>
-  <script src="assets/ai-providers.js?v=2027-01-23"></script>
-  <script src="assets/studio-store.js?v=2027-01-23"></script>
-  <script src="assets/studio-shell.js?v=2027-01-23"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-23"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-23"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-23"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-23"></script>
-  <script src="assets/openstax-content.js?v=2027-01-23"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-23"></script>
-  <script src="assets/slide-design.js?v=2027-01-23"></script>
-  <script src="assets/course-extras.js?v=2027-01-23"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-23"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-24"></script>
+  <script src="assets/ai-providers.js?v=2027-01-24"></script>
+  <script src="assets/studio-store.js?v=2027-01-24"></script>
+  <script src="assets/studio-shell.js?v=2027-01-24"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-24"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-24"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-24"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-24"></script>
+  <script src="assets/openstax-content.js?v=2027-01-24"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-24"></script>
+  <script src="assets/slide-design.js?v=2027-01-24"></script>
+  <script src="assets/course-extras.js?v=2027-01-24"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-24"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2466,12 +2466,13 @@
       );
     }
 
-    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry, lectureField }) {
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry, lectureField, openRequest }) {
       const CE = window.CourseExtras;
       const busy = ((job && job.items) || []).filter((it) => it.status === "running" || it.status === "pending").map((it) => it.kind);
       const [confirmRemove, setConfirmRemove] = useState(null); // material id waiting for "Delete?" to be answered
       const [form, setForm] = useState({ type: "video", title: "", url: "", minutes: "" });
       const [viewId, setViewId] = useState(null);
+      useEffect(() => { if (openRequest && openRequest.id) setViewId(openRequest.id); }, [openRequest && openRequest.at]);
       const setItem = (id, patch) => onChange(materials.map((m) => (m.id === id ? { ...m, ...patch } : m)));
       const addLink = () => {
         if (!form.title.trim() && !form.url.trim()) return;
@@ -2937,23 +2938,40 @@
         const LEARN = new Set(["slides", "notes", "video"]);
         const mats = (mod.materials || []).filter((x) => !x.instructorOnly && (x.source === "generated" || x.url));
         const icon = (m) => m.problems ? "🧩" : m.cards ? "🗂" : m.slides ? "📎" : m.url ? "🔗" : "📄";
-        const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" } }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }))];
+        const learn = [{ icon: "📄", title: "Module " + n + " Readings", open: { kind: "readings" }, edit: "readings" }, ...mats.filter((m) => LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }))];
         const checkInOn = normalizePlan(mod.assessmentPlan).include.checkin !== false && !(a && a.include && a.include.checkin === false);
-        const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m } }));
+        const practice = mats.filter((m) => !LEARN.has(m.type)).map((m) => ({ icon: icon(m), title: m.title, open: { kind: "material", m }, edit: "material" }));
         // The check-in is the module's last item: a final self-check once everything else is done.
         const last = [
-          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
+          ...((a || mod.formativeCheck) && checkInOn ? [{ icon: "🧩", edit: "quiz", title: "Module " + n + " Check-in", open: (a && (a.checkIn || []).length) ? { kind: "quiz", questions: a.checkIn, feedback: true, note: "Ungraded; try it as many times as you like." } : { kind: "text", body: [mod.formativeCheck || "The check-in is written when the module's assessments are built."] } }] : [])
         ];
         const gradedItems = [];
         if (graded) {
           courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || ""].filter(Boolean) } })));
-          if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
-          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
-          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
-          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
+          if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
+          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
+          if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
+          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ icon: "💬", edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
-        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
+        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ icon: "🧩", edit: "quiz", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
         return { learn, practice, graded: gradedItems, last };
+      };
+      // An outline item in a module's work box opens where it's edited: the readings list, the material,
+      // or the question editor's tab. Items with nowhere to edit open the student preview.
+      const [materialOpenReq, setMaterialOpenReq] = useState(null); // { modNum, id, at }
+      const scrollToEl = (sel) => setTimeout(() => { const el = document.querySelector(sel); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 120);
+      const openWorkItem = (mod, it) => {
+        const n = mod.moduleNumber;
+        if (it.edit === "readings") return scrollToEl('[data-readings-editor="' + n + '"]');
+        if (it.edit === "material" && it.open && it.open.m) { setMaterialOpenReq({ modNum: n, id: it.open.m.id, at: Date.now() }); return scrollToEl('[data-materials="' + n + '"]'); }
+        if (["quiz", "scenario", "writing"].includes(it.edit)) {
+          if (!moduleAssessments[n]) setModuleAssessments({ ...moduleAssessments, [n]: getOrCreateModuleAssessment(mod) });
+          setOpenAssessModNum(n);
+          setInlineAssessTab(it.edit);
+          return scrollToEl('[data-module-card="' + n + '"] [data-assess-tabs]');
+        }
+        setPreviewModNum(n);
+        setPreviewItem(it);
       };
 
       // "+ New course": one place to start a course, whichever way faculty have the information.
@@ -6056,6 +6074,53 @@
           });
         }
       };
+      // Reads a Pressbooks book again (newer chapter titles, parts, licenses and text), keeping its place in the
+      // course: the same source, the same chapter ids, and readings that used a chapter's old title renamed.
+      const isPressbooksSource = (src) => /^Pressbooks: /.test(String((src && src.importedFrom) || "")) && Boolean(src.contentId);
+      const handleRereadSource = async (src) => {
+        if (!isPressbooksSource(src)) return;
+        if (await busyElsewhere("Reading " + src.title + " again", () => handleRereadSource(src))) return;
+        const label = "Reading " + src.title + " again from Pressbooks";
+        setAiProgress({ title: label, step: "Starting…", percent: 3 });
+        try {
+          const url = String(src.importedFrom).replace(/^Pressbooks: /, "") || src.url;
+          const info = await window.OerIngest.analyzeLink(url);
+          if (!info || info.kind !== "pressbooks") throw new Error("Pressbooks didn't answer for " + url + (info && info.message ? " (" + info.message + ")" : ""));
+          const parsed = await window.OerIngest.importPressbooks(info, (step, percent) => setAiProgress({ title: label, step, percent }));
+          setAiProgress({ title: label, step: "Saving " + parsed.chapters.length + " chapters…", percent: 95 });
+          const old = await window.OerRemixPublish.OerContentStore.get(src.contentId);
+          await window.OerRemixPublish.OerContentStore.put(src.contentId, { ...(old || {}), chapters: parsed.chapters, images: parsed.images || {}, format: parsed.format, hasOutline: true });
+          const contentChapters = parsed.chapters.map((c) => ({ id: c.id, title: c.title, ...(c.link ? { link: c.link } : {}), ...(c.license ? { license: c.license } : {}), ...(c.part ? { part: c.part } : {}) }));
+          const newTitle = Object.fromEntries(contentChapters.map((c) => [c.id, c.title]));
+          const oldTitle = Object.fromEntries((src.contentChapters || []).map((c) => [c.id, c.title]));
+          studio.setOerSources(safeOerSources.map((x) => (x.id === src.id ? { ...x, chapters: contentChapters.map((c) => c.title).join("; "), contentChapters } : x)));
+          // Readings that named a chapter by its old title get the new one.
+          const byNum = {};
+          let renamed = 0;
+          Object.entries(remixData.remixPlan || {}).forEach(([n, items]) => {
+            let changed = false;
+            const next = (items || []).map((i) => {
+              if (!i || i.type !== "oer" || i.sourceId !== src.id || !i.contentChapterId || !newTitle[i.contentChapterId]) return i;
+              const was = String(i.section || "").trim();
+              if (was && was !== oldTitle[i.contentChapterId]) return i; // a section the instructor typed: keep it
+              if (was === newTitle[i.contentChapterId]) return i;
+              changed = true; renamed += 1;
+              return { ...i, section: newTitle[i.contentChapterId] };
+            });
+            if (changed) byNum[n] = next;
+          });
+          if (Object.keys(byNum).length) setReaderItemsMany(byNum);
+          setAiProgress(null);
+          aiProgressRef.current = null;
+          const parts = new Set(contentChapters.map((c) => c.part).filter(Boolean)).size;
+          studio.setStatusBanner("Read " + src.title + " again: " + contentChapters.length + " chapters" + (parts ? " in " + parts + " parts" : "") + "." + (renamed ? " " + renamed + " reading" + (renamed === 1 ? " was" : "s were") + " renamed to the chapter's new title." : ""));
+        } catch (err) {
+          console.error(err);
+          setAiProgress(null);
+          aiProgressRef.current = null;
+          studio.setStatusBanner("Couldn't read " + src.title + " again: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleRereadSource(src) });
+        }
+      };
       const handleUploadResource = (file) => {
         if (!file) return;
         runImport("Reading " + file.name, async (progress) => {
@@ -8911,8 +8976,12 @@
                                             <ul className="space-y-0.5">
                                               {list.map((it, i) => (
                                                 <li key={i}>
-                                                  <button type="button" onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} title="See it as a student"
-                                                    className="text-left text-[11px] text-blue-800 hover:underline"><span aria-hidden="true">{it.icon} </span>{it.title}</button>
+                                                  <span className="flex items-start justify-between gap-1">
+                                                    <button type="button" data-work-edit={it.edit || "preview"} onClick={() => openWorkItem(mod, it)} title={it.edit ? "Open it to edit" : "See it as a student"}
+                                                      className="text-left text-[11px] text-blue-800 hover:underline"><span aria-hidden="true">{it.icon} </span>{it.title}</button>
+                                                    <button type="button" data-work-preview onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} aria-label={"See " + it.title + " as a student"} title="See it as a student"
+                                                      className="shrink-0 text-[11px] text-slate-500 hover:text-indigo-700">👁</button>
+                                                  </span>
                                                 </li>
                                               ))}
                                             </ul>
@@ -9220,7 +9289,7 @@
                                         Nothing built yet. Use <strong>Choose assessments…</strong> to pick what to include, then Build; or add questions yourself below.
                                       </div>
                                     )}
-                                    <div className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2.5">
+                                    <div data-assess-tabs className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2.5">
                                       <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg">
                                         <button
                                           type="button"
@@ -9600,6 +9669,7 @@
                                 materials={mod.materials || []}
                                 onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
                                 onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                openRequest={materialOpenReq && materialOpenReq.modNum === mod.moduleNumber ? materialOpenReq : null}
                                 lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
                                 job={materialJobs[mod.moduleNumber] || null}
                                 onStopJob={() => stopMaterialJob(mod.moduleNumber)}
@@ -10188,6 +10258,11 @@
                                       ))}
                                     </select>
                                   </div>
+                                  {isPressbooksSource(src) && (
+                                    <button type="button" data-reread-source={src.id} onClick={() => handleRereadSource(src)}
+                                      title="Get the book's current chapters, titles, parts and text from Pressbooks. Your readings stay assigned."
+                                      className="text-[11px] font-semibold text-indigo-700 hover:underline">↻ Re-read this book</button>
+                                  )}
                                   {getChaptersList(src).length > 0 && (
                                     <p className="text-[11px] text-slate-600">
                                       {getChaptersList(src).slice(0, 6).join("; ")}
