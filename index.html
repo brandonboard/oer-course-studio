@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-02" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-03" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-02"></script>
+  <script defer src="assets/theme.js?v=2027-02-03"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-02"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-03"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-02"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-02"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-02"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-02"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-02"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-02"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-02"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-02"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-02"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-02"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-02"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-02"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-02"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-03"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-03"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-03"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-03"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-03"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-03"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-03"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-03"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-03"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-03"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-03"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-03"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-03"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2935,6 +2935,8 @@
       const moduleAssessmentsRef = useRef(moduleAssessments);
       moduleAssessmentsRef.current = moduleAssessments;
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
+      // Rebuilding a built module: everything, or only the parts picked (per module: { some, parts: [] }).
+      const [rebuildPick, setRebuildPick] = useState({});
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz");
       const [planOpenModNum, setPlanOpenModNum] = useState(null);
       const [generatingModNum, setGeneratingModNum] = useState(null);
@@ -3819,26 +3821,44 @@
         const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer + c.matching; })();
         // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
         // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
-        const retryParts = Array.isArray(opts.retryParts) && opts.retryParts.length
-          ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])))]
-          : null;
-        const retryQuizMissing = retryParts && retryParts.includes("quiz")
+        // opts.rebuildParts: the instructor rebuilds just these from scratch and keeps the rest as it is:
+        // "quiz", "checkin", "bank", and the written pieces "scenario", "discussion", "assignment", "skills".
+        // A part newly switched on in the plan has nothing to keep, so it's built too.
+        const WRITTEN_KEYS = ["scenario", "discussion", "assignment", "skills"];
+        const rebuildSet = Array.isArray(opts.rebuildParts) && opts.rebuildParts.length && existing ? new Set(opts.rebuildParts) : null;
+        if (rebuildSet) {
+          if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
+          if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
+          if (Number(plan.bankPerOutcome) > 0 && !(existing.bank || []).length) rebuildSet.add("bank");
+          WRITTEN_KEYS.forEach((k) => { if (plan.include?.[k] && !existing[k]) rebuildSet.add(k); });
+        }
+        const writtenOnly = rebuildSet ? new Set(WRITTEN_KEYS.filter((k) => rebuildSet.has(k))) : null;
+        const rebuilding = Boolean(rebuildSet);
+        const retryParts = rebuildSet
+          ? ["quiz", "checkin", "bank"].filter((k) => rebuildSet.has(k)).concat(writtenOnly.size ? ["written"] : [])
+          : Array.isArray(opts.retryParts) && opts.retryParts.length
+            ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])))]
+            : null;
+        // A written piece is asked for when the plan includes it and (when rebuilding some) it was picked.
+        const wantW = (k) => Boolean(plan.include?.[k]) && (!writtenOnly || writtenOnly.has(k));
+        const retryQuizMissing = !rebuilding && retryParts && retryParts.includes("quiz")
           ? Math.max(1, nQuiz - ((existing && existing.quiz) || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")).length)
           : 0;
         const assessExpect = studio.apiKey ? 40 : 2;
         const assessRows = [
           nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
           plan.include?.checkin !== false ? { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" } : null,
-          plan.include?.scenario ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
-          plan.include?.discussion ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
-          plan.include?.assignment ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
+          wantW("scenario") ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
+          wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
+          wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
+          wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
           Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
           ...assessRows,
         ].map((t) => ({ ...t, status: "pending" }));
-        const stepTitle = retryParts ? "Module " + mod.moduleNumber + ": writing the missing parts" : "Building Module " + mod.moduleNumber + " assessments";
+        const stepTitle = rebuilding ? "Rebuilding part of Module " + mod.moduleNumber + "'s assessments" : retryParts ? "Module " + mod.moduleNumber + ": writing the missing parts" : "Building Module " + mod.moduleNumber + " assessments";
         const stage = (id, note) => {
           const k = steps.findIndex((t) => t.id === id || t.group === id);
           const group = k >= 0 ? steps[k].group : null;
@@ -3855,6 +3875,11 @@
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling,
             slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it later." }));
         };
+        if (!batch && rebuilding) {
+          const names = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab activity" };
+          const picked = [...rebuildSet].filter((k) => names[k] && (WRITTEN_KEYS.includes(k) ? plan.include?.[k] : true)).map((k) => names[k]);
+          if (!window.confirm("Rebuild Module " + mod.moduleNumber + "'s " + picked.join(", ") + "? Your edits to " + (picked.length === 1 ? "it" : "those") + " will be lost; everything else stays as it is.")) return null;
+        }
         if (!batch && !retryParts && existing && ((existing.quiz || []).length || existing.generatedAt)) {
           const ok = window.confirm("Replace Module " + mod.moduleNumber + "'s current assessments with new ones from this plan? Your edits to them will be lost.");
           if (!ok) return null;
@@ -3952,7 +3977,7 @@
                     "; " + (studio.apiKey || aiFailed ? "add your own" : "add your own, or set an AI key to have them written") + "."
                   : "")
               : "";
-          const wantsWritten = plan.include.scenario || plan.include.discussion || plan.include.assignment || plan.include.skills || openPedagogyMode;
+          const wantsWritten = wantW("scenario") || wantW("discussion") || wantW("assignment") || wantW("skills") || (openPedagogyMode && !writtenOnly);
 
           let built = null;
           let note = "";
@@ -4018,9 +4043,9 @@
             // Try again asks only for the outcomes that have no bank questions yet.
             // Try again asks for the outcomes whose bank is missing or short, and only for the questions they lack.
             const aiBankFor = (o) => (prev.bank || []).filter((q) => q.outcomeId === o.id && !q.fromBook);
-            const bankOutcomes = retryParts ? allBankOutcomes.filter((o) => aiBankFor(o).length < perOutcome) : allBankOutcomes;
+            const bankOutcomes = retryParts && !rebuilding ? allBankOutcomes.filter((o) => aiBankFor(o).length < perOutcome) : allBankOutcomes;
             // Try again keeps the questions the AI already wrote and asks only for the rest.
-            const keptQuiz = retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
+            const keptQuiz = !rebuilding && retryParts && retryParts.includes("quiz") ? (prev.quiz || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")) : [];
             const needCounts = { ...counts };
             keptQuiz.forEach((q) => { if (needCounts[q.type] > 0) needCounts[q.type] -= 1; });
             if (keptQuiz.length && total(needCounts) > wanted - keptQuiz.length) {
@@ -4074,18 +4099,18 @@
             const writtenPrompt = wantsWritten
               ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
                 (noReading ? "Base everything on the module outcomes.\n" : "Base everything on that reading.\n") +
-                (plan.include.scenario ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise leave \"dataset\" out and don't refer to data students aren't given. Never include a table that states the answers the prompt asks students to work out.\n" : "") +
-                (plan.include.discussion ? "Include a discussion prompt.\n" : "") +
-                (plan.include.assignment ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
-                (openPedagogyMode ? "Include a renewable open pedagogy assignment.\n" : "") +
-                (plan.include.skills ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
+                (wantW("scenario") ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise leave \"dataset\" out and don't refer to data students aren't given. Never include a table that states the answers the prompt asks students to work out.\n" : "") +
+                (wantW("discussion") ? "Include a discussion prompt.\n" : "") +
+                (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
+                (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
+                (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
                 "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
                 "Return JSON: {" +
-                [plan.include.scenario ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
-                 plan.include.discussion ? ' "discussion": { "prompt": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
-                 plan.include.assignment ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
-                 plan.include.skills ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : "",
-                 openPedagogyMode ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
+                [wantW("scenario") ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
+                 wantW("discussion") ? ' "discussion": { "prompt": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 wantW("assignment") ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
+                 wantW("skills") ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : "",
+                 openPedagogyMode && !writtenOnly ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
             const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
@@ -4098,7 +4123,7 @@
             // can avoid earlier ones. A part that's cut off is tried again as two smaller parts; the outcome
             // counts as missed only if no part came back.
             const bankAsk = async (o) => {
-              const had = retryParts ? aiBankFor(o) : [];
+              const had = retryParts && !rebuilding ? aiBankFor(o) : [];
               const list = flat(bankCounts).slice(had.length);
               const n = Math.ceil(list.length / BATCH);
               const parts = Array.from({ length: n }, () => []);
@@ -4130,7 +4155,7 @@
               const bankRes = await bankPromise;
               const stopB = bankRes.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
               if (stopB) throw stopB.reason;
-              if (!retryParts) bank = [];
+              if (!retryParts || rebuilding) bank = [];
               const failedOutcomes = [];
               let shortBy = 0;
               let shortErr = null;
@@ -4187,20 +4212,20 @@
               : wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
             if (writtenPrompt && !wd) {
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
-              aiMissed.push({ part: "written", what: [plan.include.scenario && "the case", plan.include.discussion && "the discussion", plan.include.assignment && "the written assignment", plan.include.skills && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
+              aiMissed.push({ part: "written", what: [wantW("scenario") && "the case", wantW("discussion") && "the discussion", wantW("assignment") && "the written assignment", wantW("skills") && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
             }
             const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
             built = {
               ...base,
               quiz,
               checkIn,
-              scenario: plan.include.scenario ? (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario : null,
-              discussion: plan.include.discussion ? (wd && wd.discussion) || templates.discussion : null,
-              assignment: plan.include.assignment ? (wd && wd.assignment) || templates.assignment : null,
-              skills: plan.include.skills ? normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills : null,
+              scenario: plan.include.scenario ? (writtenOnly && !wantW("scenario") ? prev.scenario || templates.scenario : (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario) : null,
+              discussion: plan.include.discussion ? (writtenOnly && !wantW("discussion") ? prev.discussion || templates.discussion : (wd && wd.discussion) || templates.discussion) : null,
+              assignment: plan.include.assignment ? (writtenOnly && !wantW("assignment") ? prev.assignment || templates.assignment : (wd && wd.assignment) || templates.assignment) : null,
+              skills: plan.include.skills ? (writtenOnly && !wantW("skills") ? prev.skills || templates.skills : normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills) : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
-              freshQuestionKeys: [...freshKeys],
+              freshQuestionKeys: doQuiz || doCheck || !rebuilding ? [...freshKeys] : prev.freshQuestionKeys || [],
               bank
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
@@ -4309,7 +4334,8 @@
             );
           } else {
             studio.setStatusBanner(
-              (retryParts ? "Module " + mod.moduleNumber + ": the AI filled in the missing parts. Review them before using."
+              (rebuilding ? "Module " + mod.moduleNumber + ": rebuilt what you picked; everything else is as it was. Review the new parts before using."
+              : retryParts ? "Module " + mod.moduleNumber + ": the AI filled in the missing parts. Review them before using."
                 : "Built Module " + mod.moduleNumber + " assessments from your plan." + (studio.apiKey ? "" : " Without an AI key, the case, discussion and assignment are templates to fill in."))
               + matText
             );
@@ -10225,6 +10251,38 @@
                                         </div>
                                       );
                                     })()}
+                                    {modAssess && (() => {
+                                      const pick = rebuildPick[mod.moduleNumber] || { some: false, parts: [] };
+                                      const setPick = (patch) => setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: { ...pick, ...patch } }));
+                                      const nQ = (() => { const c = questionCountsForPlan(modPlan); return QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0); })();
+                                      const options = [
+                                        nQ > 0 && ["quiz", "Quiz"],
+                                        modPlan.include.checkin !== false && ["checkin", "Check-in"],
+                                        Number(modPlan.bankPerOutcome) > 0 && ["bank", "Question bank"],
+                                        modPlan.include.scenario && ["scenario", "Applied case"],
+                                        modPlan.include.discussion && ["discussion", "Discussion"],
+                                        modPlan.include.assignment && ["assignment", "Written assignment"],
+                                        modPlan.include.skills && ["skills", "Lab or skills activity"]
+                                      ].filter(Boolean);
+                                      return (
+                                        <fieldset className="rounded-lg border border-slate-200 p-2.5 text-[12px] text-slate-700 space-y-1.5" data-rebuild-choice={mod.moduleNumber}>
+                                          <legend className="px-1 text-[12px] font-semibold text-slate-900">What to rebuild</legend>
+                                          <label className="flex items-center gap-2"><input type="radio" name={"rebuild-" + mod.moduleNumber} data-rebuild-all checked={!pick.some} onChange={() => setPick({ some: false })} /> Everything (replaces all of Module {mod.moduleNumber}&rsquo;s assessments)</label>
+                                          <label className="flex items-center gap-2"><input type="radio" name={"rebuild-" + mod.moduleNumber} data-rebuild-some checked={pick.some} onChange={() => setPick({ some: true })} /> Only the parts I pick; keep the rest as it is</label>
+                                          {pick.some && (
+                                            <div className="pl-6 flex flex-wrap gap-x-4 gap-y-1">
+                                              {options.map(([k, label]) => (
+                                                <label key={k} className="inline-flex items-center gap-1.5">
+                                                  <input type="checkbox" data-rebuild-part={k} checked={pick.parts.includes(k)} onChange={(e) => setPick({ parts: e.target.checked ? [...pick.parts, k] : pick.parts.filter((x) => x !== k) })} />
+                                                  {label}
+                                                </label>
+                                              ))}
+                                              <p className="w-full text-[11px] text-slate-500">A part you just added to the plan is built too. Supporting materials have their own redo buttons below.</p>
+                                            </div>
+                                          )}
+                                        </fieldset>
+                                      );
+                                    })()}
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
 <details className="relative" data-apply-all-menu>
                                         <summary className="cursor-pointer list-none px-3 py-1.5 rounded-lg border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50">Apply to all modules</summary>
@@ -10259,10 +10317,21 @@
                                       </details>
                                       <button
                                         type="button"
-                                        onClick={() => handleGenerateModuleAssessment(mod, modPlan)}
-                                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
+                                        data-build-module={mod.moduleNumber}
+                                        disabled={Boolean(modAssess && rebuildPick[mod.moduleNumber]?.some && !(rebuildPick[mod.moduleNumber].parts || []).length)}
+                                        onClick={() => {
+                                          const pick = modAssess && rebuildPick[mod.moduleNumber];
+                                          if (pick && pick.some) handleGenerateModuleAssessment(mod, modPlan, { rebuildParts: pick.parts });
+                                          else handleGenerateModuleAssessment(mod, modPlan);
+                                        }}
+                                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
                                       >
                                         {(() => {
+                                          const pick = modAssess && rebuildPick[mod.moduleNumber];
+                                          if (pick && pick.some) {
+                                            const n = (pick.parts || []).length;
+                                            return n ? "Rebuild " + n + " part" + (n === 1 ? "" : "s") + (studio.apiKey ? " with AI" : " from the book") : "Pick what to rebuild";
+                                          }
                                           const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
                                           return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
                                         })()}
