@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-06" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-07" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-06"></script>
+  <script defer src="assets/theme.js?v=2027-02-07"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-06"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-07"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-06"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-06"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-06"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-06"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-06"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-06"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-06"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-06"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-06"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-06"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-07"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-07"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-07"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-07"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-07"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-07"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-07"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-07"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-07"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-07"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -7235,7 +7235,7 @@
           let agree = 0, differ = 0, reviewed = 0;
           const redoIds = new Set(sources.map((x) => x.id));
           outs.forEach((node) => {
-            const base = next[node.id] && next[node.id].version === 2 ? next[node.id] : studio.nodeOerAuditMap[node.id];
+            const base = next[node.id] && next[node.id].version === 2 ? next[node.id] : null;
             // Keep earlier rows for resources not reviewed this time (a retry of failed ones).
             const kept = onlySourceIds && base?.aiReview?.perSource ? base.aiReview.perSource.filter((x) => !redoIds.has(x.sourceId)) : [];
             const perSource = [
@@ -10214,14 +10214,17 @@
                                             </span>
                                             <span className="text-slate-800">
                                               {n.description || n.label}
-                                              {nAudit?.matches?.[0] && (
-                                                <span className="block text-[10px] text-slate-500 mt-0.5">
-                                                  Found in {nAudit.matches[0].sourceTitle} ›{" "}
-                                                  {nAudit.matches[0].url
-                                                    ? <a href={nAudit.matches[0].url} target="_blank" rel="noreferrer" className="text-indigo-700 font-semibold hover:underline">{nAudit.matches[0].sectionLabel} ↗</a>
-                                                    : nAudit.matches[0].sectionLabel}
-                                                </span>
-                                              )}
+                                              {(() => {
+                                                const f = nAudit && (nAudit.foundIn || (nAudit.statusFrom ? null : nAudit.matches && nAudit.matches[0]));
+                                                return f ? (
+                                                  <span className="block text-[10px] text-slate-500 mt-0.5">
+                                                    Found in {f.sourceTitle} ›{" "}
+                                                    {f.url
+                                                      ? <a href={f.url} target="_blank" rel="noreferrer" className="text-indigo-700 font-semibold hover:underline">{f.sectionLabel} ↗</a>
+                                                      : f.sectionLabel}
+                                                  </span>
+                                                ) : null;
+                                              })()}
                                             </span>
                                           </div>
                                           <div className="flex flex-col items-end gap-1 shrink-0">
@@ -11783,7 +11786,8 @@
                             const audit = studio.nodeOerAuditMap[n.id] || { status: "unchecked", label: "Not checked yet", matches: [] };
                             const matches = audit.matches || [];
                             const r = audit.aiReview || null;
-                            const kw = audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "uncovered" ? "not_covered" : "";
+                            const kwSt = audit.keywordStatus || audit.status;
+                            const kw = kwSt === "full" ? "covered" : kwSt === "partial" ? "partial" : kwSt === "uncovered" ? "not_covered" : "";
                             const verdict = r ? r.verdict : kw;
                             const differs = Boolean(r && kw && kw !== r.verdict);
                             if (coverageFilter === "attention" && verdict === "covered" && !differs) return null;
