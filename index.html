@@ -11,19 +11,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="assets/curriculum-engine.js?v=2027-01-26"></script>
-  <script src="assets/ai-providers.js?v=2027-01-26"></script>
-  <script src="assets/studio-store.js?v=2027-01-26"></script>
-  <script src="assets/studio-shell.js?v=2027-01-26"></script>
-  <script src="assets/oer-remix-core.js?v=2027-01-26"></script>
-  <script src="assets/a11y-cleanup.js?v=2027-01-26"></script>
-  <script src="assets/oer-remix-publish.js?v=2027-01-26"></script>
-  <script src="assets/oer-coverage.js?v=2027-01-26"></script>
-  <script src="assets/openstax-content.js?v=2027-01-26"></script>
-  <script src="assets/oer-ingest.js?v=2027-01-26"></script>
-  <script src="assets/slide-design.js?v=2027-01-26"></script>
-  <script src="assets/course-extras.js?v=2027-01-26"></script>
-  <script src="assets/canvas-cartridge.js?v=2027-01-26"></script>
+  <script src="assets/curriculum-engine.js?v=2027-01-27"></script>
+  <script src="assets/ai-providers.js?v=2027-01-27"></script>
+  <script src="assets/studio-store.js?v=2027-01-27"></script>
+  <script src="assets/studio-shell.js?v=2027-01-27"></script>
+  <script src="assets/oer-remix-core.js?v=2027-01-27"></script>
+  <script src="assets/a11y-cleanup.js?v=2027-01-27"></script>
+  <script src="assets/oer-remix-publish.js?v=2027-01-27"></script>
+  <script src="assets/oer-coverage.js?v=2027-01-27"></script>
+  <script src="assets/openstax-content.js?v=2027-01-27"></script>
+  <script src="assets/oer-ingest.js?v=2027-01-27"></script>
+  <script src="assets/slide-design.js?v=2027-01-27"></script>
+  <script src="assets/course-extras.js?v=2027-01-27"></script>
+  <script src="assets/canvas-cartridge.js?v=2027-01-27"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -754,6 +754,26 @@
       if (/\b(apply|solve|calculate|compute|demonstrate|use|implement|model|graph)\b/.test(lower)) return "Apply";
       if (/\b(define|list|recall|identify|state|name|recognize)\b/.test(lower)) return "Remember";
       return "Understand";
+    }
+
+    // Measurable verbs by Bloom level, for writing an outcome.
+    const OUTCOME_VERBS = {
+      Remember: ["define", "list", "identify", "recall"],
+      Understand: ["explain", "summarize", "describe", "classify"],
+      Apply: ["solve", "calculate", "use", "demonstrate"],
+      Analyze: ["compare", "analyze", "distinguish", "interpret"],
+      Evaluate: ["evaluate", "justify", "critique", "recommend"],
+      Create: ["design", "create", "develop", "propose"]
+    };
+    const UNMEASURABLE_START = /^(understand|know|learn|be aware|become aware|appreciate|become familiar|be familiar|grasp|realize|comprehend|gain (an )?(understanding|knowledge|appreciation))\b/i;
+    // "Students will be able to calculate a confidence interval for a mean" → "Confidence interval for a mean"
+    function labelFromStatement(statement) {
+      let t = String(statement || "").trim()
+        .replace(/^(upon (successful )?completion[^,]*,\s*)?(the\s+)?(students?|learners?)\s+(will|should|can)(\s+be\s+able\s+to)?\s*[:,\-–]?\s*/i, "")
+        .replace(/^(be able to)\s*/i, "").replace(/[.;\s]+$/, "");
+      t = t.replace(/^[a-z]+\s+(and\s+[a-z]+\s+)?(the\s+|a\s+|an\s+)?/i, "") || t;
+      const words = t.split(/\s+/).slice(0, 7).join(" ");
+      return words.charAt(0).toUpperCase() + words.slice(1);
     }
 
     async function extractTextFromUploadedFile(file) {
@@ -1642,7 +1662,7 @@
         .join(", ");
     }
 
-    function ProjectsPanel({ projects, modules, outcomes, onChange, hasAi, onAiDraft, onAddOpenPedagogy, onNotify }) {
+    function ProjectsPanel({ projects, modules, outcomes, onChange, hasAi, onAiDraft, onAddOpenPedagogy, onNotify, courseText }) {
       const CE = window.CourseExtras;
       const [openId, setOpenId] = useState(null);
       const [busyId, setBusyId] = useState(null);
@@ -1681,7 +1701,7 @@
             const rangeIssues = milestoneRangeIssues(p);
             return (
               <div key={p.id} className="border border-slate-200 rounded-lg" data-project={p.id}>
-                <button type="button" onClick={() => setOpenId(isOpen ? null : p.id)} className="w-full text-left p-3 flex items-center justify-between gap-3">
+                <button type="button" data-project-toggle={p.id} aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : p.id)} className="w-full text-left p-3 flex items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="font-bold text-slate-900 text-sm">{p.openPedagogy ? <span className="mr-1" title="Open pedagogy project">🌱</span> : null}{p.title}{p.template ? <span className="ml-2 text-[10px] font-semibold text-amber-700">draft</span> : null}</div>
                     <div className="text-[11px] text-slate-500">Modules {p.startModule}–{p.dueModule} · {(p.milestones || []).length} milestones · about {formatHours(totalMin)} of student work · {points} points</div>
@@ -1771,6 +1791,36 @@
                         <button type="button" onClick={() => update(p.id, { milestones: [...(p.milestones || []), { id: CE.uid("ms"), title: "Milestone", module: p.dueModule, deliverable: "", minutes: 60 }] })} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Add milestone</button>
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1">Suggested student times are this app&rsquo;s assumptions; adjust them to your project. Each milestone becomes its own graded assignment in the Canvas export, worth the points shown (a blank final milestone uses the rubric total).</p>
+                    </div>
+                    <div className="rounded-md border border-slate-200 p-2.5 space-y-2" data-format-choice={p.id}>
+                      <label className="flex items-start gap-2 text-[12px] font-semibold text-slate-800">
+                        <input type="checkbox" className="mt-0.5" checked={Boolean(p.formatChoice && p.formatChoice.on)}
+                          onChange={(e) => onChange(projects.map((x) => (x.id === p.id ? { ...CE.withFormatChoice(x, e.target.checked, courseText), template: false } : x)))} />
+                        <span>Let students choose the format of their final product
+                          <span className="block text-[11px] font-normal text-slate-500">Same outcomes and rubric, several ways to show them (Universal Design for Learning). Adds a rubric criterion for communicating in the chosen format, so the others grade the thinking.</span></span>
+                      </label>
+                      {p.formatChoice && p.formatChoice.on && (
+                        <div className="space-y-1.5">
+                          {(p.formatChoice.formats || []).map((f, k) => {
+                            const setF = (patch) => update(p.id, { formatChoice: { ...p.formatChoice, formats: p.formatChoice.formats.map((x, j) => (j === k ? { ...x, ...patch } : x)) } });
+                            return (
+                              <div key={f.id + k} className="grid grid-cols-1 md:grid-cols-[1fr_1.4fr_1fr_auto] gap-1.5 items-center" data-format={f.id}>
+                                <input value={f.label} onChange={(e) => setF({ label: e.target.value })} aria-label={"Format " + (k + 1)} className="px-2 py-1 border border-slate-300 rounded text-[11px] font-semibold" />
+                                <input value={f.deliverable} onChange={(e) => setF({ deliverable: e.target.value })} aria-label={"What to submit for " + f.label} placeholder="What to submit" className="px-2 py-1 border border-slate-300 rounded text-[11px]" />
+                                <input value={f.access || ""} onChange={(e) => setF({ access: e.target.value })} aria-label={"Accessibility requirement for " + f.label} placeholder="Accessibility (captions, transcript, alt text)" className="px-2 py-1 border border-slate-300 rounded text-[11px]" />
+                                <button type="button" aria-label={"Remove " + f.label} onClick={() => update(p.id, { formatChoice: { ...p.formatChoice, formats: p.formatChoice.formats.filter((_, j) => j !== k) } })} className="text-rose-700 font-semibold text-[11px] px-1">✕</button>
+                              </div>
+                            );
+                          })}
+                          <select value="" aria-label="Add a format" onChange={(e) => { const f = e.target.value === "custom" ? { id: CE.uid("fmt"), label: "Another format", deliverable: "", access: "" } : CE.FORMAT_LIBRARY.find((x) => x.id === e.target.value); if (f) update(p.id, { formatChoice: { ...p.formatChoice, formats: [...(p.formatChoice.formats || []), { ...f }] } }); }}
+                            className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white">
+                            <option value="">+ Add a format…</option>
+                            {CE.FORMAT_LIBRARY.filter((f) => !(p.formatChoice.formats || []).some((x) => x.id === f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                            <option value="custom">Something else (edit it after adding)</option>
+                          </select>
+                          <p className="text-[10px] text-slate-500">Keep each format to about the same amount of work. Students submit to the final milestone, which accepts files, text, recordings and links.</p>
+                        </div>
+                      )}
                     </div>
                     <div>
                       <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Rubric ({points} points)</div>
@@ -2894,6 +2944,8 @@
       const [editDraft, setEditDraft] = useState(null);
       const [newFoundationId, setNewFoundationId] = useState("");
       const [showAddNodeModal, setShowAddNodeModal] = useState(false);
+      // "+ New outcome" dialog: { statement, label, bloom, bloomSet (chosen by hand), modules: [n], kind }
+      const [outcomeDraft, setOutcomeDraft] = useState(null);
       const [newNodeForm, setNewNodeForm] = useState({ label: "", origin: "subconcept", module: "Foundations", bloom: "Apply", description: "", foundationId: "" });
 
       // Syllabus / IAI Course Import Modal & Pre-Build Identity Confirmation State
@@ -3114,7 +3166,12 @@
         ];
         const gradedItems = [];
         if (graded) {
-          courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || ""].filter(Boolean) } })));
+          courseProjects.forEach((p) => (p.milestones || []).filter((ms) => Number(ms.module) === n).forEach((ms) => {
+            const isFinal = ms === (p.milestones || [])[(p.milestones || []).length - 1];
+            const fc = isFinal && p.formatChoice && p.formatChoice.on ? (p.formatChoice.formats || []) : [];
+            gradedItems.push({ icon: "📝", title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || "",
+              ...(fc.length ? ["Choose your format (same rubric for every format): " + fc.map((f) => f.label + " (" + f.deliverable + (f.access ? "; " + f.access.charAt(0).toLowerCase() + f.access.slice(1) : "") + ")").join("; ") + "."] : [])].filter(Boolean) } });
+          }));
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ icon: "📝", edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
           if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ icon: "📝", edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
           if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ icon: "🔧", edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
@@ -3589,6 +3646,9 @@
           waiting({ area: "Assessment", key: "variety", ok: kinds.size >= 2,
             text: !built.length ? "No assessments built yet." : kinds.size >= 2 ? "Graded work comes in " + kinds.size + " forms, so students show learning more than one way." : "Every graded item is the same kind; adding a case, written assignment or project lets students show learning another way.",
             fixText: "", fix: null }),
+          { area: "Assessment", key: "choice", ok: courseProjects.some((p) => p.formatChoice && p.formatChoice.on),
+            text: courseProjects.some((p) => p.formatChoice && p.formatChoice.on) ? "Students can choose how they show learning in " + courseProjects.filter((p) => p.formatChoice && p.formatChoice.on).map((p) => p.title).join(", ") + "." : courseProjects.length ? "No project lets students choose the format of their final product (paper, video, infographic, teaching guide…)." : "No multi-week project yet: a project with a choice of format lets students show learning their own way.",
+            fixText: "Open projects", fix: () => { setActiveTab("modules"); setTimeout(() => { const el = document.querySelector("[data-projects-panel]"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); } },
           { area: "Workload", key: "workload", ok: !heavy.length,
             text: heavy.length ? "Module" + (heavy.length === 1 ? " " : "s ") + list(heavy.map((m) => m.moduleNumber)) + " ask" + (heavy.length === 1 ? "s" : "") + " for more time than " + creditHours() + " credit hours expect (about " + formatHours(moduleTimeBudget()) + " a module)." : "Each module's work fits the time " + creditHours() + " credit hours expect.",
             fixText: heavy.length ? "Open Module " + heavy[0].moduleNumber : "", fix: () => heavy.length && goToModule(heavy[0].moduleNumber) },
@@ -5809,7 +5869,7 @@
           module: newNodeForm.module.trim() || "General",
           bloom: newNodeForm.bloom,
           skosUri: "iai:" + (studio.courseCode || "IAI").replace(/\s+/g, "-") + "/" + newId,
-          description: newNodeForm.description.trim() || "Understand and apply " + newNodeForm.label.trim() + ".",
+          description: newNodeForm.description.trim() || newNodeForm.label.trim() + ".",
           oerIdea: "Interactive activity for " + newNodeForm.label.trim() + "."
         };
         const nextNodes = [...studio.graph.nodes, added];
@@ -5912,6 +5972,51 @@
           : keep ? "Added " + (node?.label || "the outcome") + " to Module " + toNum + "; it's now in Modules " + elsewhere.join(", ") + "."
           : "Moved " + (node?.label || "outcome") + (fromNum ? " from Module " + fromNum : "") + " to Module " + toNum + ".");
       };
+
+      // A learning outcome the instructor writes (one the syllabus upload missed, say). It joins the outcome
+      // map, goes into the chosen modules, and is checked against the course's OER by the coverage check
+      // that runs for any outcome not checked yet. Marked as added by the instructor in reports.
+      const handleSaveNewOutcome = () => {
+        const d = outcomeDraft;
+        if (!d) return;
+        const statement = String(d.statement || "").trim().replace(/\s+/g, " ");
+        if (!statement) return;
+        const label = String(d.label || "").trim() || labelFromStatement(statement);
+        const isTopic = d.kind === "subconcept";
+        const newId = (isTopic ? "sub_" : "ins_") + Date.now().toString(36);
+        const added = {
+          id: newId, origin: isTopic ? "subconcept" : "instructor", addedBy: "instructor",
+          label, description: /[.!?]$/.test(statement) ? statement : statement + ".",
+          bloom: d.bloom || inferBloomFromText(statement),
+          module: (d.modules || []).length ? "Module " + d.modules[0] : "General",
+          skosUri: "iai:" + (studio.courseCode || "IAI").replace(/\s+/g, "-") + "/" + newId
+        };
+        const nextNodes = [...(studio.graph.nodes || []), added];
+        studio.setGraph(safeLayoutGraph(nextNodes, studio.graph.edges || [], canvasViewport));
+        const find = (id) => nextNodes.find((n) => n.id === id);
+        const chosen = new Set((d.modules || []).map(Number));
+        if (chosen.size && studio.generatedModulePlan) {
+          const nextModules = modules.map((m) => {
+            if (!chosen.has(Number(m.moduleNumber))) return m;
+            const ids = [...(m.conceptIds || []).filter((x) => x !== newId), newId];
+            const nodes = ids.map(find).filter(Boolean);
+            let retitle = {};
+            if (m.title === m.autoTitle) {
+              const t = titleForOutcomes(nodes) || "Module " + m.moduleNumber;
+              const full = m.partOf ? t + " (Part " + m.partOf.part + " of " + m.partOf.of + ")" : t;
+              retitle = { title: full, autoTitle: full };
+            }
+            const fresh = moduleActivityText(studio.courseModality, nodes, (m.oerReadings || [])[0]);
+            return { ...m, conceptIds: ids, ...retitle,
+              ...(m.activeLearning === m.autoActivity ? { activeLearning: fresh.activeLearning, autoActivity: fresh.autoActivity } : {}),
+              ...(m.formativeCheck === m.autoCheck ? { formativeCheck: fresh.formativeCheck, autoCheck: fresh.autoCheck } : {}) };
+          });
+          commitPlan({ ...studio.generatedModulePlan, modules: nextModules });
+        }
+        setOutcomeDraft(null);
+        studio.setStatusBanner("Added the outcome “" + label + "”" + (chosen.size ? " to Module" + (chosen.size === 1 ? " " : "s ") + [...chosen].sort((a, b) => a - b).join(", ") : " (not in a module yet)") + (safeOerSources.length ? ". Checking how well your OER covers it…" : ". Add OER to see how well it's covered."));
+      };
+      const openNewOutcome = (moduleNumber) => setOutcomeDraft({ statement: "", label: "", bloom: "", bloomSet: false, kind: "outcome", modules: moduleNumber ? [moduleNumber] : [] });
 
       // The sample course ships with a plan from an older builder (one outcome per module). Rebuild it
       // once with the current one, while nothing in it has been built yet, so a first visit has no warnings.
@@ -7126,6 +7231,7 @@
                 const mm = modByNum(ms.module);
                 return "<tr><td>Module " + ms.module + (mm?.pacing ? " (" + CE.esc(mm.pacing) + ")" : "") + "</td><td>" + CE.esc(ms.title) + "</td><td>" + CE.esc(ms.deliverable || "") + "</td><td>" + CE.milestonePoints(p, ms) + "</td></tr>";
               }).join("") + "</tbody></table>" +
+              CE.formatChoiceHtml(p) +
               CE.rubricHtml(p).replace("<h3>", "<h2>").replace("</h3>", "</h2>");
             projectPage[p.id] = pkg.page("page_proj_" + p.id, "Project: " + p.title, body);
             info.items.push({ id: "item_proj_" + p.id, type: "WikiPage", title: "Project: " + p.title, ref: projectPage[p.id].id });
@@ -7146,11 +7252,14 @@
                   "<p><strong>Part of the multi-week project <a href='" + (projectPage[p.id] ? projectPage[p.id].link : "#") + "'>" + CE.esc(p.title) + "</a>.</strong></p>" +
                   "<p>" + CE.esc(ms.deliverable || ms.title) + "</p>" +
                   (ms.minutes ? "<p><em>Estimated time: about " + Math.round(ms.minutes) + " minutes.</em></p>" : "") +
+                  (isFinal ? CE.formatChoiceHtml(p, "h3") : "") +
                   (isFinal ? CE.rubricHtml(p) : "") +
                   (p.openPedagogy && mi === 0 ? "<p><em>" + CE.esc(OPEN_PEDAGOGY_AGENCY_DEFAULT) + "</em></p>" : "");
                 // The project's rubric grades the final milestone (when its points are the rubric total).
                 const useRubric = isFinal && (p.rubric || []).length && CE.milestonePoints(p, ms) === CE.rubricTotal(p.rubric);
-                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule), rubric: useRubric ? p.rubric : null });
+                addGraded(mod.moduleNumber, { kind: "assignment", id, title: p.title + ": " + ms.title, html, points: CE.milestonePoints(p, ms), dueAt: CE.dueDateFor(mod, lmsSchedule), rubric: useRubric ? p.rubric : null,
+                  // With a choice of format, the final milestone takes files, text, recordings and links.
+                  ...(isFinal && p.formatChoice && p.formatChoice.on ? { submissionTypes: ["online_upload", "online_text_entry", "media_recording", "online_url"] } : {}) });
               });
             });
           }
@@ -7576,7 +7685,7 @@
         studio.graph.nodes.forEach((n) => {
           const audit = studio.nodeOerAuditMap[n.id];
           const modNums = modules.filter((m) => (m.conceptIds || []).includes(n.id)).map((m) => "Mod " + m.moduleNumber);
-          const kind = n.origin === "subconcept" ? "Lesson Topic" : "Course Outcome";
+          const kind = (n.origin === "subconcept" ? "Lesson Topic" : "Course Outcome") + (n.addedBy === "instructor" ? " (added by instructor)" : "");
           const evidence = audit?.matchedChapter ? audit.label + " (" + audit.matchedChapter + ")" : (audit?.label || "Aligned OER");
           lines.push("| " + n.label.replace(/\|/g, "/") + " | " + kind + " | " + n.bloom + " | " + evidence.replace(/\|/g, "/") + " | " + (modNums.join(", ") || "Integrated") + " |");
         });
@@ -9002,6 +9111,7 @@
                     onChange={setCourseProjects}
                     hasAi={Boolean(studio.apiKey)}
                     onAiDraft={handleAiDraftProject}
+                    courseText={studio.courseCode + " " + studio.courseTitle}
                   />
 
                   {unassignedOutcomes.length > 0 && (
@@ -9305,8 +9415,8 @@
                                 ) : (
                                   <span className="text-slate-500 italic">No outcomes in this module yet.</span>
                                 )}
-                                {(studio.graph.nodes || []).some((n) => !(mod.conceptIds || []).includes(n.id)) && (
-                                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                                <div className="mt-2 flex items-center gap-2 flex-wrap">
+                                  {(studio.graph.nodes || []).some((n) => !(mod.conceptIds || []).includes(n.id)) && (<>
                                     <select
                                       aria-label={"Add an outcome to Module " + mod.moduleNumber}
                                       data-add-outcome={mod.moduleNumber}
@@ -9321,8 +9431,10 @@
                                       })}
                                     </select>
                                     <span className="text-[10px] text-slate-500">Adding keeps it in its other modules too; use “Move to another module” to move it instead.</span>
-                                  </div>
-                                )}
+                                  </>)}
+                                  <button type="button" data-new-outcome={mod.moduleNumber} onClick={() => openNewOutcome(mod.moduleNumber)}
+                                    className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new outcome</button>
+                                </div>
                               </Fold>
 
                               <div>
@@ -10941,6 +11053,7 @@
                         <details className="border-t border-slate-100 pt-2" data-alignment-map>
                           <summary className="cursor-pointer text-sm font-bold text-slate-900">Outcome alignment map ({rows.filter((r) => r.status === "aligned").length} of {rows.length} aligned)</summary>
                           <p className="text-[11px] text-slate-500 mt-1">Each outcome, its modules, how well the readings cover it, the practice students get and the graded work that shows it. “Assessed below its level” means the graded work can&rsquo;t show the thinking the outcome asks for, such as an Analyze outcome tested only with recall questions.</p>
+                          <button type="button" data-new-outcome="map" onClick={() => openNewOutcome(null)} className="mt-1.5 text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new outcome the syllabus missed</button>
                           <div className="overflow-x-auto mt-2">
                             <table className="w-full text-left text-[12px] border-collapse">
                               <thead><tr className="text-slate-600"><th scope="col" className="p-1.5 border-b">Outcome</th><th scope="col" className="p-1.5 border-b">Modules</th><th scope="col" className="p-1.5 border-b">Readings</th><th scope="col" className="p-1.5 border-b">Practice</th><th scope="col" className="p-1.5 border-b">Graded work</th><th scope="col" className="p-1.5 border-b">Status</th></tr></thead>
@@ -11495,6 +11608,85 @@
             )}
 
             {/* Add Single Concept Modal */}
+            {outcomeDraft && (() => {
+              const d = outcomeDraft;
+              const set = (patch) => setOutcomeDraft((cur) => {
+                const next = { ...cur, ...patch };
+                if ("statement" in patch && !next.bloomSet) next.bloom = patch.statement.trim() ? inferBloomFromText(patch.statement) : "";
+                return next;
+              });
+              const verbText = d.statement.trim().replace(/^(upon (successful )?completion[^,]*,\s*)?(the\s+)?(students?|learners?)\s+(will|should|can)(\s+be\s+able\s+to)?\s*[:,\-–]?\s*/i, "").replace(/^(be able to)\s*/i, "");
+              const vague = UNMEASURABLE_START.test(verbText);
+              const level = d.bloom || "Apply";
+              const useVerb = (v) => {
+                const rest = verbText.replace(/^(gain (an )?(understanding|knowledge|appreciation)( of)?|(become|be) (familiar with|aware of)|[a-z]+)\s*/i, "");
+                set({ statement: v.charAt(0).toUpperCase() + v.slice(1) + " " + rest });
+              };
+              const ok = d.statement.trim().length > 3;
+              return (
+                <div className="fixed inset-0 z-[70] bg-slate-900/40 flex items-center justify-center p-4" onClick={() => setOutcomeDraft(null)}>
+                  <div role="dialog" aria-modal="true" aria-labelledby="new-outcome-title" data-new-outcome-dialog onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => { if (e.key === "Escape") setOutcomeDraft(null); }}
+                    className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-3">
+                    <h2 id="new-outcome-title" className="text-base font-bold text-slate-900">New learning outcome</h2>
+                    <p className="text-[12px] text-slate-600">For an outcome your syllabus upload missed, or one you want to add. Start with a verb students could be observed doing.</p>
+                    <label className="block text-[12px] font-semibold text-slate-800">Students will be able to…
+                      <textarea autoFocus rows={2} value={d.statement} data-new-outcome-statement onChange={(e) => set({ statement: e.target.value })}
+                        placeholder="e.g., Calculate and interpret a confidence interval for a population mean"
+                        className="mt-1 w-full p-2 text-[13px] font-normal border border-slate-300 rounded-md" />
+                    </label>
+                    {vague && (
+                      <p className="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded p-2" data-new-outcome-vague role="status">
+                        “{verbText.split(/\s+/)[0]}” is hard to observe or assess. Try a verb that names what students will do, like one below.
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="text-[12px] font-semibold text-slate-800">Level
+                        <select value={d.bloom} data-new-outcome-bloom onChange={(e) => set({ bloom: e.target.value, bloomSet: Boolean(e.target.value) })}
+                          className="ml-1.5 text-[12px] border border-slate-300 rounded px-1 py-0.5 bg-white font-normal">
+                          <option value="">(from the verb)</option>
+                          {Object.keys(OUTCOME_VERBS).map((b) => <option key={b} value={b}>{b}</option>)}
+                        </select>
+                      </label>
+                      <span className="text-[11px] text-slate-500">Verbs for {level}:</span>
+                      {OUTCOME_VERBS[level].map((v) => (
+                        <button key={v} type="button" data-verb={v} onClick={() => useVerb(v)}
+                          className="text-[11px] px-1.5 py-0.5 rounded border border-indigo-200 text-indigo-800 hover:bg-indigo-50">{v}</button>
+                      ))}
+                    </div>
+                    <label className="block text-[12px] font-semibold text-slate-800">Short name <span className="font-normal text-slate-500">(for the outcome map and module titles)</span>
+                      <input value={d.label} data-new-outcome-label onChange={(e) => set({ label: e.target.value })}
+                        placeholder={d.statement.trim() ? labelFromStatement(d.statement) : "e.g., Confidence intervals"}
+                        className="mt-1 w-full px-2 py-1 text-[13px] font-normal border border-slate-300 rounded-md" />
+                    </label>
+                    <label className="flex items-center gap-2 text-[12px] text-slate-700">
+                      <input type="checkbox" checked={d.kind === "subconcept"} onChange={(e) => set({ kind: e.target.checked ? "subconcept" : "outcome" })} />
+                      This is a lesson topic within an outcome, not a course outcome
+                    </label>
+                    {modules.length > 0 && (
+                      <fieldset>
+                        <legend className="text-[12px] font-semibold text-slate-800">Teach it in</legend>
+                        <div className="mt-1 grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-32 overflow-y-auto">
+                          {modules.map((m) => (
+                            <label key={m.moduleNumber} className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                              <input type="checkbox" data-new-outcome-module={m.moduleNumber} checked={(d.modules || []).includes(m.moduleNumber)}
+                                onChange={(e) => set({ modules: e.target.checked ? [...(d.modules || []), m.moduleNumber] : (d.modules || []).filter((x) => x !== m.moduleNumber) })} />
+                              <span className="truncate" title={m.title}>Module {m.moduleNumber}: {m.title}</span>
+                            </label>
+                          ))}
+                        </div>
+                        {!(d.modules || []).length && <p className="text-[11px] text-amber-800 mt-1">Pick at least one module so it's taught and assessed.</p>}
+                      </fieldset>
+                    )}
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button type="button" onClick={() => setOutcomeDraft(null)} className="px-3 py-1.5 text-[12px] font-semibold text-slate-700 rounded-md border border-slate-300">Cancel</button>
+                      <button type="button" data-new-outcome-save disabled={!ok} onClick={handleSaveNewOutcome}
+                        className="px-3 py-1.5 text-[12px] font-semibold text-white rounded-md bg-indigo-700 disabled:opacity-40">Add outcome</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             {showAddNodeModal && (
               <div
                 onClick={(e) => { if (e.target === e.currentTarget) setShowAddNodeModal(false); }}
