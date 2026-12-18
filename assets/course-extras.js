@@ -133,7 +133,7 @@
       "  <title>" + esc(title) + "</title>",
       '  <text texttype="text/html">' + cdata(html) + "</text>",
       '  <gradable points_possible="' + Number(points || 0) + '">true</gradable>',
-      "  <submission_formats>" + submissionTypes.map((t) => '<format type="' + (t === "online_upload" ? "file" : "text") + '"/>').join("") + "</submission_formats>",
+      "  <submission_formats>" + [...new Set(submissionTypes.map((t) => (t === "online_upload" || t === "media_recording" ? "file" : t === "online_url" ? "url" : "text")))].map((f) => '<format type="' + f + '"/>').join("") + "</submission_formats>",
       '  <extensions platform="canvas.instructure.com">',
       '    <assignment identifier="' + esc(id) + '">',
       "      <title>" + esc(title) + "</title>",
@@ -230,6 +230,54 @@
     });
     out.push("</rubrics>");
     return out.join("\n");
+  }
+
+  // ---- Choice of format (Universal Design for Learning) ----------------------------------------
+  // A project's final product can be shown in a format each student chooses. Each format takes about the same
+  // effort, works with a phone or computer and free tools, and carries its accessibility requirement.
+  const FORMAT_LIBRARY = [
+    { id: "paper", label: "Written report or paper", deliverable: "About 1,500–2,000 words, with sources cited", access: "" },
+    { id: "video", label: "Video or recorded presentation", deliverable: "8–10 minutes", access: "Add captions or a transcript" },
+    { id: "podcast", label: "Podcast or audio essay", deliverable: "10–12 minutes", access: "Include a transcript" },
+    { id: "visual", label: "Infographic, poster or slide deck", deliverable: "One poster, or 10–15 slides with speaker notes", access: "Describe every image (alt text)" },
+    { id: "teach", label: "Teaching guide or lesson", deliverable: "A lesson and materials a classmate could learn from, with an answer key", access: "" },
+    { id: "solutions", label: "Worked problem set", deliverable: "6–8 original problems with complete worked solutions", access: "" },
+    { id: "web", label: "Website, story map or interactive", deliverable: "A shared link, with a short written overview", access: "Make sure it works with a keyboard" },
+    { id: "propose", label: "Propose your own format", deliverable: "Describe your idea to the instructor by the first milestone; it needs approval before you start", access: "" }
+  ];
+  const COMMUNICATION_CRITERION = "Communication in the chosen format";
+  // Formats that suit the subject: a problem set for quantitative courses, a website or story map for the
+  // social sciences and humanities, a teaching guide for education and health.
+  function formatsFor(courseText) {
+    const t = String(courseText || "").toLowerCase();
+    const ids = ["paper", "video", "visual"];
+    if (/\b(math|mth|calculus|statistic|physics|chem|accounting|finance|economics|engineering)/.test(t)) ids.push("solutions");
+    else if (/\b(history|geograph|sociology|anthropolog|political|art|english|literature|humanities)/.test(t)) ids.push("web");
+    else if (/\b(education|nursing|health|biology|psychology|early childhood)/.test(t)) ids.push("teach");
+    else ids.push("podcast");
+    ids.push("propose");
+    return ids.map((id) => ({ ...FORMAT_LIBRARY.find((f) => f.id === id) }));
+  }
+  // Turns format choice on or off for a project. On: the subject's formats (unless it has its own) and a
+  // rubric criterion for communicating in the chosen format, so the other criteria grade the thinking.
+  function withFormatChoice(project, on, courseText) {
+    const rubric = (project.rubric || []).filter((r) => r.criterion !== COMMUNICATION_CRITERION);
+    if (!on) return { ...project, formatChoice: { ...(project.formatChoice || {}), on: false }, rubric };
+    const total = rubric.reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
+    const pts = Math.max(5, Math.round((total || 50) * 0.15 / 5) * 5);
+    return {
+      ...project,
+      formatChoice: { on: true, formats: (project.formatChoice && (project.formatChoice.formats || []).length) ? project.formatChoice.formats : formatsFor(courseText) },
+      rubric: [...rubric, { criterion: COMMUNICATION_CRITERION, description: "Clear, well organized and suited to its audience in the chosen format; meets that format's length and accessibility requirements.", points: pts }]
+    };
+  }
+  function formatChoiceHtml(project, heading = "h2") {
+    const fc = project && project.formatChoice;
+    if (!fc || !fc.on || !(fc.formats || []).length) return "";
+    return "<" + heading + ">Choose your format</" + heading + "><p>Show what you've learned in the format that suits you best. Every format is graded with the same rubric: it's what you show about the outcomes that counts, not the format. Each takes about the same amount of work, and you can make any of them with a phone or a computer and free tools.</p>" +
+      "<table border='1' cellpadding='6' style='border-collapse:collapse'><thead><tr><th scope='col'>Format</th><th scope='col'>What to submit</th><th scope='col'>Accessibility</th></tr></thead><tbody>" +
+      fc.formats.map((f) => "<tr><td>" + esc(f.label) + "</td><td>" + esc(f.deliverable) + "</td><td>" + esc(f.access || "") + "</td></tr>").join("") +
+      "</tbody></table>";
   }
 
   function rubricHtml(project) {
@@ -742,6 +790,7 @@
     uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
+    FORMAT_LIBRARY, COMMUNICATION_CRITERION, formatsFor, withFormatChoice, formatChoiceHtml,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
     parseFormula, formulaInstance, checkFormulaQuestion, seededRandom,
     readableHtml, loadKatex, hasMath, mathHtml, mathInHtml, latexToText, plainMath, answerVariants,
