@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-07" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-08" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-07"></script>
+  <script defer src="assets/theme.js?v=2027-02-08"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-07"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-08"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-07"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-07"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-07"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-07"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-07"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-07"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-07"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-07"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-07"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-07"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-07"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-07"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-07"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-08"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-08"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-08"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-08"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-08"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-08"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-08"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-08"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-08"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-08"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-08"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-08"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-08"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1017,6 +1017,41 @@
       { id: "skills", label: "Lab or skills activity (hands-on, with a check-off list)" },
       { id: "lab", label: "Simulation lab" }
     ];
+    // Discussion designs: each asks students for a position, decision, prediction or application, never
+    // "pick an idea from the reading and explain it". "Mix" gives each module a different one in turn.
+    const DISCUSSION_DESIGNS = [
+      { id: "position", label: "Take a side", ask: "Pose a debatable claim about this module's ideas that reasonable people could disagree on. Students take a side, support it with specific evidence from the reading, and name the strongest point against their side. Replies argue with a classmate who took the other side, or show where their evidence falls short." },
+      { id: "case", label: "Apply to a case", ask: "Give a short, concrete situation (3-5 sentences, with names and specifics) that the module's ideas help explain or resolve. Students diagnose what's going on and decide what should happen, using the module's ideas by name. Replies test a classmate's answer by changing one detail of the situation and saying what changes." },
+      { id: "predict", label: "Predict and explain", ask: "Describe a specific 'what would happen if...' situation the module's ideas can predict. Students commit to a prediction and explain the reasoning behind it. Replies compare predictions and identify which assumption leads classmates to different answers." },
+      { id: "flaw", label: "Find the flaw", ask: "Present a plausible but flawed claim, argument, solution or decision related to this module (state it in full, as a student or professional might). Students find what's wrong, explain why using the module's ideas, and fix it. Replies look for a flaw a classmate missed or a better fix." },
+      { id: "rank", label: "Rank or choose", ask: "Give 3-5 concrete options (approaches, priorities, explanations or responses) for a realistic situation tied to this module. Students rank them or choose one, explaining the trade-offs with the module's ideas. Replies challenge a classmate's top choice with a situation where it would be the wrong one." },
+      { id: "world", label: "Connect to the world", ask: "Ask students to find a real example (news, workplace, community, a product or their field) that shows one of this module's specific ideas in action, or complicates it, and explain exactly how it fits or where it breaks down. Replies add a second example that fits a classmate's case differently." },
+      { id: "perspectives", label: "Two perspectives", ask: "Name two specific stakeholders or viewpoints who would see an issue from this module differently. Students argue from one viewpoint, using the module's ideas, and say what that viewpoint gets right about the other. Replies speak back from the other viewpoint." }
+    ];
+    // Starting templates (no AI): the design's shape with [bracketed] parts for the instructor's specifics.
+    function discussionTemplate(id, reading) {
+      const r = reading || "this module's reading";
+      const post = " Write 150-250 words.";
+      const t = {
+        position: "Claim: [a debatable claim about this module's ideas that reasonable people could disagree on]. Do you agree? Take a side, support it with specific evidence from " + r + ", and name the strongest point against your side." + post + " Then reply to a classmate who took the other side: answer their best point.",
+        case: "Situation: [3-5 sentences describing a concrete case, with names and specifics, that this module's ideas help explain]. Using ideas from " + r + " by name, explain what is going on and decide what should happen next." + post + " Then reply to a classmate: change one detail of the situation and say how their answer changes.",
+        predict: "What would happen if [a specific change or situation this module's ideas can predict]? Make a prediction and explain the reasoning behind it, using " + r + "." + post + " Then reply to a classmate whose prediction differs from yours: find the assumption that leads you to different answers.",
+        flaw: "Someone says: \"[a plausible but flawed claim, argument or solution about this module's topic]\". What's wrong with it? Explain the problem using " + r + ", then fix it." + post + " Then reply to a classmate: point out a flaw they missed or a better fix.",
+        rank: "Situation: [a realistic situation]. Options: [3-5 concrete approaches or choices]. Rank the options (or pick one) and explain the trade-offs using " + r + "." + post + " Then reply to a classmate: describe a situation where their top choice would be the wrong one.",
+        world: "Find a real example (news, work, your community or your field) that shows [one specific idea from this module] in action, or complicates it. Explain exactly how it fits " + r + ", or where it breaks down." + post + " Then reply to a classmate with a second example that fits their idea differently.",
+        perspectives: "Issue: [an issue from this module]. [Stakeholder A] and [Stakeholder B] see it differently. Argue from one viewpoint, using " + r + ", and say what that viewpoint gets right about the other." + post + " Then reply to a classmate by speaking from the other viewpoint."
+      };
+      return t[id] || t.position;
+    }
+    function pickDiscussionDesign(plan, moduleNumber, prevDesign) {
+      const style = (plan && plan.discussionStyle) || "mix";
+      const fixed = DISCUSSION_DESIGNS.find((d) => d.id === style);
+      if (fixed) return fixed;
+      let i = (Math.max(1, Number(moduleNumber) || 1) - 1) % DISCUSSION_DESIGNS.length;
+      // Redoing a mixed-style discussion moves on to the next design.
+      if (prevDesign && DISCUSSION_DESIGNS[i].id === prevDesign) i = (i + 1) % DISCUSSION_DESIGNS.length;
+      return DISCUSSION_DESIGNS[i];
+    }
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
       // Question bank: extra questions per module outcome (0 = none), for Canvas question banks and random draws.
@@ -1029,6 +1064,8 @@
       activity: null,
       scenarioPages: 1,
       assignmentPages: 2,
+      // Discussion design: "mix" (a different one each module) or one of DISCUSSION_DESIGNS.
+      discussionStyle: "mix",
       notes: "",
       readingPurpose: "understand",
       readingPagesOverride: ""
@@ -1102,7 +1139,9 @@
       remove.forEach((k) => summary.push("remove the " + UPDATE_PART_NAMES[k]));
       newMaterials.forEach((k) => summary.push("build " + (MAT && MAT.typeInfo ? MAT.typeInfo(k).label.toLowerCase() : k)));
       const nothing = !add.length && !remove.length && !redoSet.length && !quizAdd && !bankTopUp && !newMaterials.length;
-      return { add, remove, redo: redoSet, quizAdd, bankTopUp, newMaterials, summary, nothing, has, want, lost: [...redoSet, ...remove] };
+      // Redoing a piece that is still the app's starting template loses nothing.
+      const lost = [...redoSet.filter((k) => !(e[k] && e[k].template)), ...remove];
+      return { add, remove, redo: redoSet, quizAdd, bankTopUp, newMaterials, summary, nothing, has, want, lost };
     }
 
     // Reading and writing rates from the Rice University / Wake Forest Course Workload
@@ -4074,7 +4113,8 @@
             } : null,
             discussion: plan.include.discussion ? {
               template: true,
-              prompt: "Pick one idea from " + sectionList + " and explain it in your own words with an example from your life, work or community. Then reply to two classmates: add an example or a question."
+              design: pickDiscussionDesign(plan, mod.moduleNumber).id,
+              prompt: discussionTemplate(pickDiscussionDesign(plan, mod.moduleNumber).id, sectionList)
             } : null,
             assignment: plan.include.assignment ? {
               template: true,
@@ -4249,11 +4289,13 @@
               context + qRules +
               ((prev.quiz || []).length && retryParts ? "Make them different from the quiz questions.\n" : "") +
               'Return JSON: { "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }] }.';
+            const discDesign = pickDiscussionDesign(plan, mod.moduleNumber, prev.discussion && prev.discussion.design);
             const writtenPrompt = wantsWritten
               ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
                 (noReading ? "Base everything on the module outcomes.\n" : "Base everything on that reading.\n") +
                 (wantW("scenario") ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise leave \"dataset\" out and don't refer to data students aren't given. Never include a table that states the answers the prompt asks students to work out.\n" : "") +
-                (wantW("discussion") ? "Include a discussion prompt.\n" : "") +
+                (wantW("discussion") ? "Include a discussion prompt designed as \"" + discDesign.label + "\": " + discDesign.ask +
+                  " Make it specific to this module: name its actual ideas and give the concrete claim, situation, options or viewpoints in the prompt itself. Don't ask students to pick a concept, idea or passage from the reading and explain, summarize or reflect on it; the prompt must need a judgment that restating the reading can't answer. Say how long the first post should be (150-250 words) and what replies should do.\n" : "") +
                 (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
@@ -4378,7 +4420,7 @@
               quiz,
               checkIn,
               scenario: plan.include.scenario ? (writtenOnly && !wantW("scenario") ? prev.scenario || templates.scenario : (wd && (wd.kept ? wd.scenario : normalizeScenario(wd.scenario))) || templates.scenario) : null,
-              discussion: plan.include.discussion ? (writtenOnly && !wantW("discussion") ? prev.discussion || templates.discussion : (wd && wd.discussion) || templates.discussion) : null,
+              discussion: plan.include.discussion ? (writtenOnly && !wantW("discussion") ? prev.discussion || templates.discussion : (wd && wd.discussion ? { ...wd.discussion, design: discDesign.id } : templates.discussion)) : null,
               assignment: plan.include.assignment ? (writtenOnly && !wantW("assignment") ? prev.assignment || templates.assignment : (wd && wd.assignment) || templates.assignment) : null,
               skills: plan.include.skills ? (writtenOnly && !wantW("skills") ? prev.skills || templates.skills : normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || templates.skills) : null,
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
@@ -4688,6 +4730,10 @@
       // The in-class activity step keeps the modules it opened with until each is confirmed, so writing or
       // suggesting an activity doesn't make the module vanish before it's been read.
       const [walkActivityMods, setWalkActivityMods] = useState(null);
+      // Template pieces the AI just wrote ("n:key"): they stay in the template step, showing what was written,
+      // until marked ready, instead of vanishing as soon as they stop being templates.
+      const [walkTemplateKeep, setWalkTemplateKeep] = useState([]);
+      useEffect(() => { if (!exportWalk) setWalkTemplateKeep([]); }, [exportWalk]);
       useEffect(() => {
         if (exportWalk !== "activity") { setWalkActivityMods(null); return; }
         if (walkActivityMods == null) {
@@ -8693,8 +8739,13 @@
             {exportWalk && (() => {
               const steps0 = readinessItems().filter((x) => !x.ok);
               // The activity step stays while modules from its list still wait to be confirmed.
-              const steps = exportWalk === "activity" && (walkActivityMods || []).length && !steps0.some((x) => x.key === "activity")
+              const keptMods = [...new Set(walkTemplateKeep.map((x) => Number(x.split(":")[0])))];
+              const steps1 = exportWalk === "activity" && (walkActivityMods || []).length && !steps0.some((x) => x.key === "activity")
                 ? [...steps0, { key: "activity", soft: true, nums: walkActivityMods, text: "" }] : steps0;
+              const steps = !keptMods.length ? steps1
+                : steps1.some((x) => x.key === "templates")
+                  ? steps1.map((x) => (x.key === "templates" ? { ...x, nums: [...new Set([...(x.nums || []), ...keptMods])].sort((p1, p2) => p1 - p2) } : x))
+                  : [...steps1, { key: "templates", nums: keptMods, text: "" }];
               const cur = steps.find((x) => x.key === exportWalk);
               const idx = cur ? steps.indexOf(cur) : -1;
               const next = steps.find((x, i) => i > idx && x.key !== exportWalk) || steps.find((x) => x.key !== exportWalk);
@@ -8724,20 +8775,22 @@
                               <textarea rows={rows} value={a[key][f] || ""} onChange={(e) => setPiece(n, key, { [f]: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
                             </label>
                           );
-                          const ready = (key) => <button type="button" data-walk-template-ready={key} onClick={() => setPiece(n, key, { template: false })} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>;
+                          const kept = (key) => walkTemplateKeep.includes(n + ":" + key);
+                          const show = (key) => Boolean(a[key] && (a[key].template || kept(key)));
+                          const ready = (key) => <button type="button" data-walk-template-ready={key} onClick={() => { setPiece(n, key, { template: false }); setWalkTemplateKeep((l) => l.filter((x) => x !== n + ":" + key)); }} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>;
                           // Has the AI write just this piece again; the rest of the module stays as it is.
                           const regen = (key) => studio.apiKey ? (
                             <button type="button" data-walk-template-regen={key} disabled={generatingModNum === n || Boolean(aiProgress)}
-                              onClick={() => { const m = modOf(n); if (m) handleGenerateModuleAssessment(m, m.assessmentPlan, { update: { redo: [key] } }); }}
-                              className="ml-2 px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 font-semibold disabled:opacity-50">Write it with AI</button>
+                              onClick={() => { const m = modOf(n); if (!m) return; setWalkTemplateKeep((l) => (l.includes(n + ":" + key) ? l : [...l, n + ":" + key])); handleGenerateModuleAssessment(m, m.assessmentPlan, { update: { redo: [key] } }); }}
+                              className="ml-2 px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 font-semibold disabled:opacity-50">{kept(key) && !a[key].template ? "Write it again" : "Write it with AI"}</button>
                           ) : null;
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-2" data-walk-template-module={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</strong>
-                              {a.scenario && a.scenario.template && <div className="space-y-1"><div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}{regen("scenario")}</div>}
-                              {a.discussion && a.discussion.template && <div className="space-y-1"><div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}{regen("discussion")}</div>}
-                              {a.assignment && a.assignment.template && <div className="space-y-1"><div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}{regen("assignment")}</div>}
-                              {a.skills && a.skills.template && <div className="space-y-1"><div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button>{regen("skills")}</div>}
+                              {show("scenario") && <div className="space-y-1" data-walk-piece={"scenario"}>{kept("scenario") && !a.scenario.template && <p className="text-[11px] text-emerald-800 font-semibold" data-walk-ai-written>Written by the AI. Read it, edit anything, then mark it ready.</p>}<div className="text-[11px] font-bold text-amber-800">Applied case</div>{field("scenario", "context", "Context", 2)}{field("scenario", "studentPrompt", "What students do")}{ready("scenario")}{regen("scenario")}</div>}
+                              {show("discussion") && <div className="space-y-1" data-walk-piece={"discussion"}>{kept("discussion") && !a.discussion.template && <p className="text-[11px] text-emerald-800 font-semibold" data-walk-ai-written>Written by the AI. Read it, edit anything, then mark it ready.</p>}<div className="text-[11px] font-bold text-sky-800">Discussion</div>{field("discussion", "prompt", "Prompt")}{ready("discussion")}{regen("discussion")}</div>}
+                              {show("assignment") && <div className="space-y-1" data-walk-piece={"assignment"}>{kept("assignment") && !a.assignment.template && <p className="text-[11px] text-emerald-800 font-semibold" data-walk-ai-written>Written by the AI. Read it, edit anything, then mark it ready.</p>}<div className="text-[11px] font-bold text-violet-800">Written assignment</div>{field("assignment", "title", "Title", 1)}{field("assignment", "prompt", "Prompt")}{ready("assignment")}{regen("assignment")}</div>}
+                              {show("skills") && <div className="space-y-1" data-walk-piece={"skills"}>{kept("skills") && !a.skills.template && <p className="text-[11px] text-emerald-800 font-semibold" data-walk-ai-written>Written by the AI. Read it, edit anything, then mark it ready.</p>}<div className="text-[11px] font-bold text-emerald-800">Lab / skills activity</div><p className="text-slate-600">It has several lists (equipment, steps, check-offs), so it&rsquo;s edited in the module.</p><button type="button" onClick={() => leave(() => { setOpenAssessModNum(n); setInlineAssessTab("writing"); gotoModuleCard(n); })} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Open it in Module {n}</button>{regen("skills")}</div>}
                             </div>
                           );
                         })}
@@ -10497,6 +10550,14 @@
                                             {c.id === "scenario" && modPlan.include.scenario && (
                                               <span className="text-[11px] text-slate-500 flex items-center gap-1">
                                                 · <input type="number" min="1" max="10" value={modPlan.scenarioPages} onChange={(e) => updatePlan({ scenarioPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> page response
+                                              </span>
+                                            )}
+                                            {c.id === "discussion" && modPlan.include.discussion && (
+                                              <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                                · <select data-discussion-style value={modPlan.discussionStyle || "mix"} onChange={(e) => updatePlan({ discussionStyle: e.target.value })} aria-label="Discussion style" className="border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-700">
+                                                  <option value="mix">Mix (a different design each module)</option>
+                                                  {DISCUSSION_DESIGNS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+                                                </select>
                                               </span>
                                             )}
                                             {c.id === "assignment" && modPlan.include.assignment && (
