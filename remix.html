@@ -4,19 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Remix &amp; Publish — OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-08" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-09" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-08"></script>
+  <script defer src="assets/theme.js?v=2027-02-09"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-08"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-09"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
   <script defer src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script defer src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-08"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-09"></script>
   <script defer src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-08"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-08"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-09"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-09"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-09"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -547,13 +548,15 @@
         if (!file) return;
         const isEpub = /\.epub$/i.test(file.name);
         const isDocx = /\.docx$/i.test(file.name);
-        if (!isEpub && !isDocx) { setBanner("Choose an .epub or .docx file."); return; }
+        const isPdf = /\.pdf$/i.test(file.name);
+        if (!isEpub && !isDocx && !isPdf) { setBanner("Choose a .pdf, .epub or .docx file."); return; }
         setImporting(true);
         try {
-          const parsed = isEpub ? await P.parseEpubFile(file) : await P.parseDocxFile(file);
+          const parsed = isPdf ? await window.OerIngest.parseFile(file) : isEpub ? await P.parseEpubFile(file) : await P.parseDocxFile(file);
+          parsed.images = parsed.images || {};
           if (!parsed.chapters.length) { setBanner("No readable chapters found in " + file.name + "."); return; }
           const id = newId("oer_");
-          await P.OerContentStore.put(id, { chapters: parsed.chapters, images: parsed.images, fileName: file.name, format: parsed.format });
+          await P.OerContentStore.put(id, { chapters: parsed.chapters, images: parsed.images, fileName: file.name, format: parsed.format, ...(isPdf ? { hasOutline: parsed.hasOutline !== false } : {}) });
           const imageCount = Object.keys(parsed.images).length;
           const src = {
             id,
@@ -607,6 +610,43 @@
           setBanner("Couldn't bring in the OpenStax text: " + (err?.message || "unknown error") + ". The readings stay as links.");
         } finally {
           setOpenStaxBusy(null);
+        }
+      };
+
+      // ---------- Adding an open textbook by its link (same check as the OER Library: OpenStax or Pressbooks) ----------
+      const [bookUrl, setBookUrl] = useState("");
+      const [bookCheck, setBookCheck] = useState(null); // { kind, ... } from OerIngest.analyzeLink, or { kind: "checking" }
+      const [bookBusy, setBookBusy] = useState("");
+      const sameUrl = (a, b) => String(a || "").replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase() === String(b || "").replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase();
+      const checkBookUrl = async () => {
+        if (!bookUrl.trim() || !window.OerIngest) return;
+        setBookCheck({ kind: "checking" });
+        try { setBookCheck(await window.OerIngest.analyzeLink(bookUrl)); }
+        catch (err) { setBookCheck({ kind: "unreadable", message: "Couldn't check that link: " + (err?.message || "unknown error") }); }
+      };
+      const addBookFromUrl = async () => {
+        const info = bookCheck;
+        if (!info || !["openstax", "pressbooks"].includes(info.kind)) return;
+        const have = allSources.find((x) => (info.slug && openStaxSlug(x) === info.slug) || sameUrl(x.url, info.url));
+        if (have) { setBanner("“" + have.title + "” is already a source" + (have.origin === "course" ? " (from the course's OER Library)" : "") + "."); setBookCheck(null); setBookUrl(""); return; }
+        try {
+          let src;
+          if (info.kind === "openstax") {
+            src = { id: newId("oer_"), title: info.title, author: "OpenStax", url: info.url, license: info.license, catalogSlug: info.slug, chapters: [] };
+          } else {
+            setBookBusy("Reading " + info.title + " from Pressbooks…");
+            const parsed = await window.OerIngest.importPressbooks(info, (step) => setBookBusy(step));
+            const saved = await window.OerIngest.saveAsSource(parsed, { url: info.url });
+            src = { ...saved, chapters: (parsed.chapters || []).map((c) => c.title) };
+          }
+          setRemix((r) => ({ ...r, sources: [...r.sources, src] }));
+          setBookCheck(null); setBookUrl("");
+          setBanner("Added “" + src.title + "” to this reader's sources" + (info.kind === "pressbooks" ? " with its chapters' text" : "") + ". Assign its " + (info.kind === "openstax" ? "sections" : "chapters") + " to modules below" + (info.kind === "openstax" ? ", then bring in their text" : "") + ". It's used only in the reader; add it in the Course Studio's OER Library too to check coverage with it.");
+        } catch (err) {
+          console.error(err);
+          setBanner("Couldn't add that book: " + (err?.message || "unknown error"));
+        } finally {
+          setBookBusy("");
         }
       };
 
@@ -789,19 +829,42 @@
             {/* ---------- 1. Sources ---------- */}
             <section id="sources" className="space-y-4 scroll-mt-20">
               {sectionHead(1, "Sources", "Your course's OER library, plus textbooks imported just for this reader. Imported files bring their full text and images.")}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2" data-add-book-url>
+                <h3 className="text-xs font-semibold text-slate-700">Add an Open Textbook by Link</h3>
+                <p className="text-[11px] text-slate-500">An <strong>OpenStax</strong> book (its sections&rsquo; text can be brought in) or a <strong>Pressbooks</strong> book (its chapters&rsquo; text comes in now), the same as in the OER Library.</p>
+                <div className="flex gap-1.5">
+                  <input type="url" value={bookUrl} data-book-url onChange={(e) => { setBookUrl(e.target.value); setBookCheck(null); }} onKeyDown={(e) => { if (e.key === "Enter") checkBookUrl(); }}
+                    placeholder="https://openstax.org/… or a Pressbooks book" aria-label="Link to an open textbook" className={inputCls + " flex-1 min-w-0"} />
+                  <button type="button" data-book-url-check onClick={checkBookUrl} disabled={!bookUrl.trim() || bookCheck?.kind === "checking" || Boolean(bookBusy)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold disabled:opacity-40">{bookCheck?.kind === "checking" ? "Checking…" : "Check"}</button>
+                </div>
+                {bookBusy && <p className="text-[11px] text-indigo-800 font-semibold" role="status">{bookBusy}</p>}
+                {bookCheck && bookCheck.kind !== "checking" && !bookBusy && (
+                  <div data-book-url-result={bookCheck.kind} className={"p-2.5 rounded-lg border text-[11px] leading-relaxed " + (["openstax", "pressbooks"].includes(bookCheck.kind) ? "bg-emerald-50 border-emerald-200 text-emerald-950" : "bg-amber-50 border-amber-200 text-amber-950")}>
+                    {bookCheck.kind === "openstax" && <><strong>✓ {bookCheck.title}</strong> (OpenStax, {bookCheck.sections} sections, {bookCheck.license}).</>}
+                    {bookCheck.kind === "pressbooks" && <><strong>✓ Pressbooks book: {bookCheck.title}</strong>, {bookCheck.chapterCount} chapters{bookCheck.license ? ", " + bookCheck.license : ", license not stated in its metadata"}.</>}
+                    {!["openstax", "pressbooks"].includes(bookCheck.kind) && <><strong>The app can&rsquo;t read this link.</strong> {bookCheck.message} You can still import its PDF, EPUB or Word file, or add it as a linked source, below.</>}
+                    {["openstax", "pressbooks"].includes(bookCheck.kind) && (
+                      <button type="button" data-book-url-add onClick={addBookFromUrl} className="mt-2 w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+                        {bookCheck.kind === "pressbooks" ? "Read chapters & add to the reader" : "Add to the reader"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2">
                   <h3 className="text-xs font-semibold text-slate-700">Import an Open Textbook File</h3>
                   <p className="text-[11px] text-slate-500">
-                    <strong>EPUB</strong> (many Pressbooks books have a “Download this book” EPUB link) or <strong>Word (.docx)</strong>, which is split into chapters at each Heading 1.
+                    <strong>PDF</strong> (e.g. a LibreTexts full PDF; split at its bookmarks, or by page when it has none), <strong>EPUB</strong> (many Pressbooks books have a “Download this book” EPUB link) or <strong>Word (.docx)</strong>, which is split into chapters at each Heading 1.
                     Chapters and images are stored in this browser.
                   </p>
                   <label className={labelCls}>Original web address (optional, used in attributions)
                     <input type="url" value={fileUrl} onChange={(e) => setFileUrl(e.target.value)} placeholder="https://…" className={inputCls} />
                   </label>
                   <label className={"block px-3 py-2 rounded-lg border-2 border-dashed text-center text-xs font-bold cursor-pointer " + (importing ? "border-slate-200 text-slate-400" : "border-indigo-300 text-indigo-700 hover:bg-indigo-50")}>
-                    {importing ? "Importing…" : "Choose .epub or .docx file"}
-                    <input type="file" accept=".epub,.docx" className="sr-only" disabled={importing}
+                    {importing ? "Importing…" : "Choose a .pdf, .epub or .docx file"}
+                    <input type="file" accept=".pdf,.epub,.docx" aria-label="Import a textbook file" className="sr-only" disabled={importing}
                       onChange={(e) => { importFile(e.target.files[0]); e.target.value = ""; }} />
                   </label>
                 </div>

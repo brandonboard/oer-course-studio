@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-08" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-09" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-08"></script>
+  <script defer src="assets/theme.js?v=2027-02-09"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-08"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-09"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-08"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-08"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-08"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-08"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-08"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-08"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-08"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-08"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-08"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-08"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-08"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-08"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-08"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-09"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-09"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-09"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-09"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-09"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-09"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-09"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-09"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-09"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-09"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-09"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-09"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-09"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1028,6 +1028,54 @@
       { id: "world", label: "Connect to the world", ask: "Ask students to find a real example (news, workplace, community, a product or their field) that shows one of this module's specific ideas in action, or complicates it, and explain exactly how it fits or where it breaks down. Replies add a second example that fits a classmate's case differently." },
       { id: "perspectives", label: "Two perspectives", ask: "Name two specific stakeholders or viewpoints who would see an issue from this module differently. Students argue from one viewpoint, using the module's ideas, and say what that viewpoint gets right about the other. Replies speak back from the other viewpoint." }
     ];
+    // Who the students are, for every AI request. Defaults from the course number (ENG 101 → intro).
+    const STUDENT_LEVELS = [
+      { id: "dev", label: "College-prep / developmental", audience: "community college students in a college-prep (developmental) course, building the skills for college-level work. Use plain, everyday language (about an 8th-10th grade reading level), short sentences, one step at a time, worked examples and familiar situations; define every term; test the core skills, not exceptions or fine distinctions." },
+      { id: "dual", label: "Dual credit (high school students)", audience: "high school juniors and seniors taking a college course for dual credit. Use clear language (about a 10th grade reading level), define terms, give concrete, school-appropriate situations and clear steps; expect college-level thinking about the main ideas, not specialist detail." },
+      { id: "intro", label: "Community college, intro (100-level)", audience: "community college students in an introductory (100-level) course: many are in their first year, working or returning adults, and some are learning English. Use plain language (about a 10th-12th grade reading level), define any term the reading doesn't, keep tasks concrete with clear steps and realistic situations, and test understanding and application of the main ideas, not obscure details or graduate-level nuance." },
+      { id: "second", label: "Community college, second-year (200-level)", audience: "community college students in a second-year (200-level) course who have the intro course behind them. Use clear college-level language, expect them to apply and connect ideas across the course and to multi-step problems, and keep situations realistic for their programs and jobs." },
+      { id: "upper", label: "Upper-division (300-400)", audience: "upper-division university students. Expect fluent academic reading, analysis and synthesis across sources, and more open-ended, multi-step tasks." }
+    ];
+    function inferStudentLevel(code) {
+      const n = parseInt((String(code || "").match(/(\d{2,4})/) || [])[1], 10);
+      if (!n) return "intro";
+      const lead = n >= 1000 ? Math.floor(n / 1000) : Math.floor(n / 100);
+      return lead === 0 ? "dev" : lead === 1 ? "intro" : lead === 2 ? "second" : "upper";
+    }
+    // "Too easy / too hard" ratings, per kind of work, steer the next things the AI writes of that kind.
+    const LEVEL_KINDS = { quiz: "quiz questions", scenario: "applied cases", discussion: "discussion prompts", assignment: "written assignments" };
+    function levelLean(feedback, kind) {
+      const recent = ((feedback || {})[kind] || []).slice(-6);
+      return recent.reduce((t, x) => t + (Number(x.r) || 0), 0);
+    }
+    function levelGuidance(feedback, kind) {
+      const net = levelLean(feedback, kind);
+      if (!net) return "";
+      const what = LEVEL_KINDS[kind] || kind;
+      return net > 0
+        ? "The instructor rated earlier " + what + " in this course too hard for these students: make these " + (net >= 2 ? "clearly" : "a bit") + " easier (plainer wording, more direct, fewer steps, more support), without dropping the core idea.\n"
+        : "The instructor rated earlier " + what + " in this course too easy for these students: make these " + (net <= -2 ? "clearly" : "a bit") + " more demanding (more application and reasoning, less recall), still in plain language.\n";
+    }
+    // One quiet line under a piece of AI-written work: rate its level, and rewrite this one if it's off.
+    function LevelFeedback({ kind, rating, onRate, onRewrite, busy }) {
+      const what = LEVEL_KINDS[kind] || kind;
+      const btn = (r, label) => (
+        <button type="button" data-level-rate={r} aria-pressed={rating === r} onClick={() => onRate(rating === r ? null : r)}
+          className={"px-1.5 py-0.5 rounded " + (rating === r ? "bg-slate-700 text-white" : "hover:bg-slate-100 text-slate-600")}>{label}</button>
+      );
+      return (
+        <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500" data-level-feedback={kind}>
+          <span>Level for your students:</span>
+          {btn(-1, "Too easy")}{btn(0, "About right")}{btn(1, "Too hard")}
+          {rating != null && rating !== 0 && (
+            <span className="text-slate-600" data-level-note>
+              · Noted: future {what} will be {rating > 0 ? "easier" : "harder"}.
+              {onRewrite && <button type="button" data-level-rewrite disabled={busy} onClick={onRewrite} className="ml-1 font-semibold text-indigo-700 underline disabled:opacity-50">Rewrite this one</button>}
+            </span>
+          )}
+        </div>
+      );
+    }
     // Starting templates (no AI): the design's shape with [bracketed] parts for the instructor's specifics.
     function discussionTemplate(id, reading) {
       const r = reading || "this module's reading";
@@ -1094,6 +1142,12 @@
     // parts picked, and remove parts the plan no longer includes. Quiz: a newly ticked question type adds that
     // type's share of the plan; a higher question count adds the difference. Bank: outcomes short of the
     // per-outcome count get the rest. Materials: kinds ticked with none built yet.
+    // What the app puts in place of a part the AI didn't write, in words (no "from the book" shorthand).
+    function fillInWords(part) {
+      return part === "written"
+        ? "starting templates with [bracketed] parts for you to fill in"
+        : "simpler questions made without AI from the reading's key terms and learning objectives";
+    }
     const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity" };
     function assessmentUpdate(plan, ex, { redo = [], materials = [], outcomeIds = [], hasAi = true } = {}) {
       const p = normalizePlan(plan);
@@ -2209,7 +2263,7 @@
                     {it.status === "pending" ? <span className="text-slate-500"> (waiting)</span> : null}
                     {it.status === "cancelled" ? <span className="text-slate-500"> (stopped)</span> : null}
                     {it.status === "running" && it.retry ? <span className="block text-slate-500">{describeRetry(it.retry, now)}</span> : null}
-                    {it.status === "done" && it.aiFailed ? <span className="block text-amber-800">{it.partial ? "Partly built: " : "Built from the book instead: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
+                    {it.status === "done" && it.aiFailed ? <span className="block text-amber-800">{it.partial ? "Partly built: " : "Basic version made without AI, from the reading's headings and key terms: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
                     {it.status === "failed" ? <span className="block text-rose-800">Not built{it.note ? ": " + it.note : ""}</span> : null}
                   </span>
                   {(shaky || it.status === "cancelled") && !active && <button type="button" onClick={() => onRetry(it.kind)} data-material-job-retry={it.kind} className="shrink-0 font-semibold text-indigo-700 hover:underline">Try again</button>}
@@ -2536,7 +2590,7 @@
                       </>
                     ) : (
                       <>
-                        <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500">(from the book)</span> : null}</p>
+                        <p className="text-[13px] font-semibold text-slate-900"><MathText text={q.question} />{q.fromBook ? <span className="ml-2 text-[10px] font-semibold text-slate-500" title="The app made this question itself, without AI, from the reading's key terms and learning objectives.">(made without AI)</span> : null}</p>
                         <QuestionAnswers q={q} />
                         <div className="flex gap-2">
                           <button type="button" data-review-ok={i} onClick={() => set(i, { needsReview: false })} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Looks good</button>
@@ -2926,7 +2980,7 @@
                   <div className="text-[12px] min-w-0">
                     <span className="text-xs font-semibold text-slate-500 mr-1.5">{CE.typeInfo(m.type).label}</span>
                     {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.title} ↗</a> : <span className="font-semibold text-slate-800">{m.title}</span>}
-                    {m.draft && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">draft{m.aiWritten ? " (AI)" : " (from the book)"}</span>}
+                    {m.draft && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">draft{m.aiWritten ? " (AI)" : " (made without AI)"}</span>}
                     {m.aiFailed && <span className="ml-1.5 text-[10px] font-semibold text-rose-700" data-material-ai-failed title={m.aiFailed}>{m.partial ? "AI didn't finish" : "AI failed; book version"}: Regenerate to try again</span>}
                     {m.instructorOnly && <span className="ml-1.5 text-[10px] font-semibold text-rose-700">instructor only</span>}
                   </div>
@@ -3113,6 +3167,10 @@
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       // Parts picked to redo from scratch when updating a built module (per module: [part, ...]).
       const [rebuildPick, setRebuildPick] = useState({});
+      // Student level (Course settings) and the instructor's "too easy / too hard" ratings, both kept on the plan.
+      const studentLevelId = studio.generatedModulePlan?.studentLevel || inferStudentLevel(studio.courseCode);
+      const levelFeedback = studio.generatedModulePlan?.levelFeedback || {};
+      const levelRatingFor = (kind, n) => { const hit = (levelFeedback[kind] || []).find((x) => x.mod === n); return hit ? hit.r : null; };
       const [inlineAssessTab, setInlineAssessTab] = useState("quiz");
       const [planOpenModNum, setPlanOpenModNum] = useState(null);
       const [generatingModNum, setGeneratingModNum] = useState(null);
@@ -4062,7 +4120,7 @@
             return batch.report(running.length ? running.map((t) => t.label).join(", ") : "", { done: doneCount, running: running.length, total: steps.length, since: now, expect: running[0] ? running[0].expect : 2 });
           }
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling,
-            slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it later." }));
+            slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes is filled in by the app without AI (simpler questions, or a template to finish), marked so you can try again for it later." }));
         };
         // Redoing or removing a part loses its edits; adding never does. (Restore the previous version undoes either.)
         if (!batch && upd && upd.lost.length) {
@@ -4179,6 +4237,7 @@
               "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
               "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
               "Module outcomes: " + outcomeText.join(" | ") + "\n" +
+              "Students: " + (STUDENT_LEVELS.find((x) => x.id === studentLevelId) || STUDENT_LEVELS[2]).audience + "\n" +
               (thinReading ? "Assigned reading: " + sectionList + " (this page has almost no text; it is probably a video or image page). Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "") +
               (thinReading ? "" : noReading ? "Assigned reading: none attached yet. Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "Assigned reading: " + sectionList + "\n") +
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
@@ -4187,7 +4246,8 @@
             const total = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
-              "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n";
+              "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
+              levelGuidance(levelFeedback, "quiz");
             const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching|numeric|multiple_answers|fill_in_blanks|essay", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
               '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question' +
               '; for numeric use options [], give the number in "answer" (a plain number, no units; put units in the question) and the allowed rounding in "tolerance" (0 for exact)' +
@@ -4299,6 +4359,7 @@
                 (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
+                ["scenario", "discussion", "assignment"].filter((k) => wantW(k)).map((k) => levelGuidance(levelFeedback, k)).join("") +
                 "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
                 "Return JSON: {" +
                 [wantW("scenario") ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
@@ -4439,10 +4500,10 @@
               if (m.part === "quiz") {
                 const still = m.missing - m.fromBookCount;
                 parts.push("The AI didn't write " + m.what + " (" + m.why + ")" +
-                  (m.fromBookCount ? ", so " + m.fromBookCount + (m.fromBookCount === 1 ? " comes" : " come") + " from the book" : "") +
+                  (m.fromBookCount ? ", so the app filled in " + m.fromBookCount + " simpler question" + (m.fromBookCount === 1 ? "" : "s") + " itself, from the reading's key terms and objectives" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
-              } else if (m.part === "checkin") parts.push("The check-in comes from the book because the AI didn't answer (" + m.why + ").");
-              else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ").");
+              } else if (m.part === "checkin") parts.push("The AI didn't answer for the check-in (" + m.why + "), so the app made simpler check-in questions itself, from the reading's key terms and objectives.");
+              else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ")" + (m.fromBookCount ? ", so the app filled in simpler questions itself, from the reading's key terms and objectives" : "") + ".");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
             });
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
@@ -4635,8 +4696,8 @@
           if (!parts.length && !mats.length) return null;
           const lbl = (k) => window.CourseExtras.typeInfo(k).label.toLowerCase();
           const items = [
-            ...parts.map((x) => ({ type: "part", key: x, label: PART_WORDS[x] || x, why: "the AI didn't write it, so it came from the book" })),
-            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "built from the book because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
+            ...parts.map((x) => ({ type: "part", key: x, label: PART_WORDS[x] || x, why: x === "written" ? "the AI didn't write it, so it's a template to fill in" : "the AI didn't write it, so the app filled in simpler questions without AI" })),
+            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "a basic version made without AI, because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
             ...missingMats.filter((k) => !failedMats.includes(k)).map((k) => ({ type: "missing", key: k, label: lbl(k), why: "not built" }))
           ];
           return { mod: m, parts, mats, items, words: [...parts.map((x) => PART_WORDS[x] || x), ...mats.map(lbl)] };
@@ -4792,6 +4853,12 @@
       const commitPlan = (plan) => {
         studio.setGeneratedModulePlan(plan);
         return plan;
+      };
+      // One rating per module and kind (a new click replaces it; clicking the same one clears it).
+      const rateLevel = (kind, n, r) => {
+        const fb = studio.generatedModulePlan?.levelFeedback || {};
+        const list = (fb[kind] || []).filter((x) => x.mod !== n);
+        commitPlan({ ...(studio.generatedModulePlan || {}), levelFeedback: { ...fb, [kind]: r == null ? list : [...list, { mod: n, r, at: Date.now() }] } });
       };
 
       // A title counts as the teacher's own only if the app recorded the one it generated and it differs.
@@ -6027,7 +6094,7 @@
               }
               const label = CE.typeInfo(kind).label.toLowerCase();
               if (!items.length) { notBuilt.push({ label, why: note || "" }); if (studio.apiKey) redo.push(kind); }
-              else if (aiFailed) { partly.push({ label, why: partial ? "only partly built" : "built from the book because the AI didn't answer" }); redo.push(kind); }
+              else if (aiFailed) { partly.push({ label, why: partial ? "only partly built" : "a basic version made without AI, because the AI didn't answer" }); redo.push(kind); }
               else made.push(label);
               setJobItem(n, kind, { status: items.length ? "done" : "failed", retry: null, step: "", note: items.length ? "" : (note || ""), aiFailed: aiFailed || "", partial: Boolean(partial) });
             } catch (err) {
@@ -6807,7 +6874,7 @@
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
         const render = () => setAiProgress((p) => ({ title, tasks: tasks.map((t) => ({ ...t })), cancelling: p && p.cancelling,
           step: studio.apiKey ? "Two modules are built at a time; each usually takes a minute or two. This window stays open at the end with what happened to each module." : "Building from the book's section data.",
-          slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes comes from the book instead, marked so you can try again for it." }));
+          slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes is filled in by the app without AI (simpler questions, or a template to finish), marked so you can try again for it." }));
         const setTask = (id, patch) => { const k = tasks.findIndex((t) => t.id === id); if (k >= 0) tasks[k] = { ...tasks[k], ...patch }; render(); };
         render();
         const results = [];
@@ -6819,7 +6886,7 @@
             const r = await handleGenerateModuleAssessment(mod, plan, retryParts && retryParts.length ? { retryParts, batch } : update ? { update, batch } : { batch });
             const partly = r && r.aiMissed && r.aiMissed.length;
             setTask(id, partly
-              ? { status: "failed", failLine: "Partly built: the AI didn't write " + r.aiMissed.map((m) => m.what).join(" or ") + " (" + r.aiMissed.map((m) => m.why).filter(Boolean)[0] + "), so " + (r.aiMissed.length === 1 ? "that comes" : "those come") + " from the book for now. Everything else is saved." }
+              ? { status: "failed", failLine: "Partly built: the AI didn't write " + r.aiMissed.map((m) => m.what).join(" or ") + " (" + r.aiMissed.map((m) => m.why).filter(Boolean)[0] + "). For now the app filled in " + [...new Set(r.aiMissed.map((m) => fillInWords(m.part)))].join(", and ") + "; Try again to have the AI write " + (r.aiMissed.length === 1 && !/s$/.test(r.aiMissed[0].what) ? "it" : "them") + ". Everything else is saved." }
               : { status: "done", note: r && r.materialKinds && r.materialKinds.length ? "Materials next, in the background" : "" });
             results.push({ mod, plan, ok: true, r, missedParts: partly ? r.aiMissed.map((m) => m.part).filter(Boolean) : [] });
           } catch (err) {
@@ -8462,7 +8529,7 @@
                     <ul className="list-disc pl-4 space-y-1 text-slate-700">
                       <li>Each module keeps its own readings and outcomes; the plan (question count and types, what to include{mats ? ", " + mats + " material" + (mats === 1 ? "" : "s") : ""}) is the same. Your notes stay with Module {d.fromMod}.</li>
                       {pb.build.length > 0 && <li data-build-all-new><strong>{pb.build.length} module{pb.build.length === 1 ? " has" : "s have"} no assessments yet</strong> and {pb.build.length === 1 ? "is" : "are"} built in full.</li>}
-                      {n > 0 && <li>{studio.apiKey ? "The AI writes each module separately, two requests at a time. That's up to about " + requests + " AI requests; expect about " + lowMin + "–" + highMin + " minutes. Free AI tiers allow only a few requests a minute, so busy times can take longer." : "Questions come from the book's section data; written work is a template to fill in."}</li>}
+                      {n > 0 && <li>{studio.apiKey ? "The AI writes each module separately, two requests at a time. That's up to about " + requests + " AI requests; expect about " + lowMin + "–" + highMin + " minutes. Free AI tiers allow only a few requests a minute, so busy times can take longer." : "Without an AI key, the app makes questions itself from the reading's key terms and learning objectives; written work is a template to fill in."}</li>}
                       {skipped > 0 && <li>{skipped} module{skipped === 1 ? " uses" : "s use"} your own assessments or none, and {skipped === 1 ? "is" : "are"} left alone.</li>}
                     </ul>
                     {builtCount > 0 && (
@@ -9345,7 +9412,7 @@
                                     <span className={it.status === "pending" ? "text-slate-400" : it.status === "failed" ? "text-rose-700" : "text-slate-800"}>
                                       {it.label}
                                       {it.status === "running" && it.step ? <span className="text-slate-500"> · {it.step}</span> : null}
-                                      {it.status === "done" && it.aiFailed ? <span className="block text-[11px] text-amber-800">{it.partial ? "Partly built: " : "Built from the book instead: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
+                                      {it.status === "done" && it.aiFailed ? <span className="block text-[11px] text-amber-800">{it.partial ? "Partly built: " : "Basic version made without AI, from the reading's headings and key terms: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
                                       {it.status === "failed" && it.note ? <span className="block text-[11px]">{it.note}</span> : null}
                                     </span>
                                   </li>
@@ -9497,6 +9564,7 @@
                       { k: "course", ok: true, label: "Course", value: studio.courseCode + ": " + studio.courseTitle },
                       { k: "length", ok: true, label: "Modality and length", value: (studio.courseModality || "In-Person") + ", " + modules.length + " modules over " + weeks + " weeks" },
                       { k: "credits", ok: plan.creditHours != null && plan.creditHours !== "", label: "Credit hours", value: plan.creditHours != null && plan.creditHours !== "" ? String(plan.creditHours) : "3 (the default): change it if yours differs", why: "Sets lecture length and the weekly time outside class.", go: "credit-hours" },
+                      { k: "students", ok: true, label: "Students", value: (STUDENT_LEVELS.find((x) => x.id === studentLevelId) || STUDENT_LEVELS[2]).label, why: "Sets the wording and difficulty of everything the AI writes.", go: "student-level" },
                       { k: "firstDay", ok: Boolean(lmsSchedule.firstDay), label: "First day of class", value: lmsSchedule.firstDay ? (() => { const d = new Date(lmsSchedule.firstDay + "T12:00:00"); return isNaN(d) ? lmsSchedule.firstDay : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }); })() : "Not set", why: "Gives Canvas assignments their due dates.", go: "first-day" },
                       { k: "due", ok: true, label: "Work due", value: dayNames[lmsSchedule.dueWeekday ?? 0] + "s at " + (() => { const [h, m] = String(lmsSchedule.dueTime || "23:59").split(":").map(Number); return ((h % 12) || 12) + ":" + String(m || 0).padStart(2, "0") + (h < 12 ? " AM" : " PM"); })(), go: "due-day" },
                       ...(designKeys.length ? [{ k: "design", ok: true, label: "Learning design", value: designCount + " of " + designKeys.length + " on", why: "Decides what every module includes.", go: "[data-design-settings]" }] : [])
@@ -9662,6 +9730,22 @@
                           onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), creditHours: e.target.value })}
                           title="Sets the expected weekly workload: about 2 hours outside class per credit hour (3 hours of student work per credit hour online asynchronous)."
                           className="w-20 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                      </div>
+
+                      <div data-student-level-setting>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="student-level">Students</label>
+                        <select id="student-level" data-student-level value={studentLevelId}
+                          onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), studentLevel: e.target.value })}
+                          title="Who the AI writes for: wording, reading level and how demanding questions and tasks are."
+                          className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800 text-xs">
+                          {STUDENT_LEVELS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                        </select>
+                        {Object.keys(LEVEL_KINDS).some((k) => levelLean(levelFeedback, k)) && (
+                          <p className="text-[11px] text-slate-600 mt-1" data-level-learned>
+                            From your ratings: {Object.keys(LEVEL_KINDS).filter((k) => levelLean(levelFeedback, k)).map((k) => LEVEL_KINDS[k] + " " + (levelLean(levelFeedback, k) > 0 ? "easier" : "harder")).join(", ")}.{" "}
+                            <button type="button" data-level-reset onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), levelFeedback: {} })} className="font-semibold text-indigo-700 underline">Reset</button>
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -10104,6 +10188,12 @@
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
                       // A built module's plan form updates it (keep, add, redo picked, remove dropped) instead of replacing it.
                       const isModBuilt = Boolean(modAssess && (modAssess.generatedAt || (modAssess.quiz || []).length));
+                      // "Too easy / About right / Too hard" under AI-written work (only with an AI key: it steers the AI).
+                      const levelLine = (kind) => studio.apiKey ? (
+                        <LevelFeedback kind={kind} rating={levelRatingFor(kind, mod.moduleNumber)} busy={Boolean(aiProgress) || generatingModNum === mod.moduleNumber}
+                          onRate={(r) => rateLevel(kind, mod.moduleNumber, r)}
+                          onRewrite={() => handleGenerateModuleAssessment(mod, modPlan, { update: { redo: [kind] } })} />
+                      ) : null;
                       const modUpdate = isModBuilt && isPlanOpen
                         ? assessmentUpdate(modPlan, modAssess, { redo: rebuildPick[mod.moduleNumber] || [], materials: mod.materials || [], outcomeIds: mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
                         : null;
@@ -10745,9 +10835,9 @@
                                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
                                       >
                                         {(() => {
-                                          if (isModBuilt) return modUpdate.nothing ? "Nothing to update" : "Update Module " + mod.moduleNumber + (studio.apiKey ? " with AI" : " from the book");
+                                          if (isModBuilt) return modUpdate.nothing ? "Nothing to update" : "Update Module " + mod.moduleNumber + (studio.apiKey ? " with AI" : " without AI");
                                           const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
-                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " from the book");
+                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " without AI");
                                         })()}
                                       </button>
                                     </div>
@@ -10828,6 +10918,7 @@
                                             </div>
                                           );
                                         })()}
+                                        {(activeAssessData.quiz || []).some((q) => !q.fromBook && String(q.source || "").startsWith("AI")) && levelLine("quiz")}
                                         <QuestionBankPanel
                                           bank={activeAssessData.bank || []}
                                           hasAi={Boolean(studio.apiKey)}
@@ -11003,6 +11094,7 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
+                                          {activeAssessData.scenario && !activeAssessData.scenario.template && levelLine("scenario")}
                                           <RubricEditor kind="scenario" rows={activeAssessData.scenario?.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, scenario: { ...activeAssessData.scenario, rubric } })} />
                                           <CaseDatasetEditor
                                             dataset={activeAssessData.scenario?.dataset || null}
@@ -11034,6 +11126,7 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            {!activeAssessData.discussion.template && levelLine("discussion")}
                                             <RubricEditor kind="discussion" rows={activeAssessData.discussion.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, rubric } })} />
                                           </div>
                                         )}
@@ -11051,6 +11144,7 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
+                                            {!activeAssessData.assignment.template && levelLine("assignment")}
                                             <RubricEditor kind="assignment" rows={activeAssessData.assignment.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, rubric } })} />
                                           </div>
                                         )}
