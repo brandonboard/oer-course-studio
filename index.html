@@ -10759,7 +10759,7 @@
                                       <span className="text-[10px] text-slate-500" data-plan-nothing-yet>Nothing is built until you click Build.</span>
                                     </div>
                                     {(() => {
-                                      // One page, in order: graded work, practice, supporting materials, class and notes,
+                                      // One page, in order: assessments (the bank sits with the quiz), supporting materials, class and notes,
                                       // then the review and one Build button. A choice's own options show when it's ticked.
                                       const H = ({ n, children }) => <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 pt-1"><span className="text-indigo-700 mr-1">{n}</span>{children}</div>;
                                       const tick = (c) => (
@@ -10773,7 +10773,7 @@
                                       const showSlideOpts = ["slides", "notes"].some((k) => modPlan.materials[k] && !builtKinds.has(k));
                                       return (
                                         <div className="space-y-2.5" data-plan-include>
-                                          <H n="1">Graded work</H>
+                                          <H n="1">Assessments</H>
                                           <div className="space-y-1.5 pl-1">
                                             {comp("quiz") && (
                                               <div className="space-y-1">
@@ -10808,6 +10808,15 @@
                                                 )}
                                               </div>
                                             )}
+                                            <label className={"flex flex-wrap items-center gap-2 text-[12px] " + (modPlan.include.quiz ? "pl-6 text-slate-700" : "text-slate-800")} data-plan-bank={mod.moduleNumber}
+                                              title="Extra questions, tagged by outcome, for Canvas question banks: random draws, alternate versions and retakes. Not shown to students in the course.">
+                                              Question bank for random draws
+                                              <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                <option value="0">None</option>
+                                                <option value="5">5 per outcome</option>
+                                                <option value="10">10 per outcome</option>
+                                              </select>
+                                            </label>
                                             <div className="flex flex-wrap items-center gap-2">
                                               {tick(comp("scenario"))}
                                               {modPlan.include.scenario && (
@@ -10837,24 +10846,11 @@
                                               {comp("skills") && tick(comp("skills"))}
                                               {comp("lab") && tick(comp("lab"))}
                                             </div>
+                                            {comp("checkin") && tick({ ...comp("checkin"), label: "Check-in (ungraded, 3 questions)" })}
                                             {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
                                           </div>
 
-                                          <H n="2">Practice</H>
-                                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-1">
-                                            {comp("checkin") && tick(comp("checkin"))}
-                                            <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}
-                                              title="Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.">
-                                              Question bank
-                                              <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
-                                                <option value="0">None</option>
-                                                <option value="5">5 per outcome</option>
-                                                <option value="10">10 per outcome</option>
-                                              </select>
-                                            </label>
-                                          </div>
-
-                                          <H n="3">Supporting materials</H>
+                                          <H n="2">Supporting materials</H>
                                           <div className="pl-1 space-y-1.5" data-plan-materials={mod.moduleNumber}>
                                             <div className="flex flex-wrap gap-x-4 gap-y-1">
                                               {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => {
@@ -10880,7 +10876,7 @@
                                             )}
                                           </div>
 
-                                          <H n="4">Class and notes</H>
+                                          <H n="3">Class and notes</H>
                                           <div className="pl-1 space-y-1.5">
                                             <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
                                               title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : "A short activity for class time (or an online one)"}>
@@ -10904,7 +10900,7 @@
                                             </p>
                                           </div>
 
-                                          <H n="5">Review and build</H>
+                                          <H n="4">Review and build</H>
                                           {!isModBuilt && (() => {
                                             // What Build will make, in one list.
                                             const c = questionCountsForPlan(modPlan);
@@ -10913,7 +10909,7 @@
                                             if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", "));
                                             ["scenario", "discussion", "assignment", "skills", "lab"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
                                             if (modPlan.include.checkin !== false) lines.push("A 3-question ungraded check-in");
-                                            if (Number(modPlan.bankPerOutcome) > 0) lines.push("A question bank, " + modPlan.bankPerOutcome + " per outcome");
+                                            if (Number(modPlan.bankPerOutcome) > 0) lines.push("A question bank for random draws, " + modPlan.bankPerOutcome + " per outcome");
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
                                             if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
                                             if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push("An in-class activity");
