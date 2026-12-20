@@ -178,7 +178,25 @@
       "</item>";
   }
 
-  function qtiXml(id, title, questions, forCc, { attempts = -1 } = {}) {
+  // groups: [{ id, title, bankId, pick, points }]: question groups that draw `pick` questions at random from
+  // the bank `bankId` (a bank() in the same package), each worth `points`. Canvas imports them as question
+  // groups linked to that bank (Classic Quizzes).
+  function groupSection(g) {
+    return [
+      '      <section ident="' + x(g.id) + '" title="' + x(g.title || "Question group") + '">',
+      "        <selection_ordering>",
+      "          <selection>",
+      "            <sourcebank_ref>" + x(g.bankId) + "</sourcebank_ref>",
+      "            <selection_number>" + g.pick + "</selection_number>",
+      "            <selection_extension>",
+      "              <points_per_item>" + (g.points != null ? g.points : 1) + "</points_per_item>",
+      "            </selection_extension>",
+      "          </selection>",
+      "        </selection_ordering>",
+      "      </section>"
+    ].join(NL);
+  }
+  function qtiXml(id, title, questions, forCc, { attempts = -1, groups = [] } = {}) {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<questestinterop xmlns="http://www.imsglobal.org/xsd/ims_qtiasiv1p2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.imsglobal.org/xsd/ims_qtiasiv1p2 ' +
@@ -188,15 +206,17 @@
         meta("cc_maxattempts", attempts === -1 ? "unlimited" : attempts) + "</qtimetadata>",
       '    <section ident="root_section">',
       questions.map((q, i) => "      " + questionItem(q, id + "_q" + (i + 1), forCc)).join(NL),
+      ...groups.map(groupSection),
       "    </section>",
       "  </assessment>",
       "</questestinterop>"
     ].join(NL);
   }
 
-  // quiz: { id, title, description (html), practice (bool), questions, dueAt, published }
+  // quiz: { id, title, description (html), practice (bool), questions, groups (see qtiXml), dueAt, published }
   function quizFiles(quiz) {
-    const points = quiz.questions.reduce((t, q) => t + (q.points != null ? q.points : 1), 0);
+    const groups = quiz.groups || [];
+    const points = quiz.questions.reduce((t, q) => t + (q.points != null ? q.points : 1), 0) + groups.reduce((t, g) => t + g.pick * (g.points != null ? g.points : 1), 0);
     const practice = Boolean(quiz.practice);
     const attempts = practice ? -1 : (quiz.attempts || 1);
     const assignmentBlock = practice ? "" : [
@@ -233,8 +253,8 @@
       "</quiz>"
     ].filter(Boolean).join(NL);
     const files = {};
-    files[quiz.id + "/assessment_qti.xml"] = qtiXml(quiz.id, quiz.title, quiz.questions, true, { attempts });
-    files["non_cc_assessments/" + quiz.id + ".xml.qti"] = qtiXml(quiz.id, quiz.title, quiz.questions, false, { attempts });
+    files[quiz.id + "/assessment_qti.xml"] = qtiXml(quiz.id, quiz.title, quiz.questions, true, { attempts, groups });
+    files["non_cc_assessments/" + quiz.id + ".xml.qti"] = qtiXml(quiz.id, quiz.title, quiz.questions, false, { attempts, groups });
     files[quiz.id + "/assessment_meta.xml"] = metaXml;
     const resources = [
       '    <resource identifier="' + x(quiz.id) + '" type="imsqti_xmlv1p2/imscc_xmlv1p1/assessment"><file href="' + quiz.id + '/assessment_qti.xml"/><dependency identifierref="' + x(quiz.id) + '_meta"/></resource>',
