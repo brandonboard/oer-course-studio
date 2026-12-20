@@ -1139,7 +1139,9 @@
     }
     const DEFAULT_ASSESSMENT_PLAN = {
       quizCount: 5,
-      // Question bank: extra questions per module outcome (0 = none), for Canvas question banks and random draws.
+      // Question bank for Canvas random draws, sized against the quiz: 0 = none, 2 or 3 = that many times the
+      // quiz (see bankPerOutcomeFor). bankPerOutcome is the older fixed per-outcome size, still read for old plans.
+      bankSize: null,
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
       include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
@@ -1164,6 +1166,63 @@
         include: { ...DEFAULT_ASSESSMENT_PLAN.include, ...(p.include || {}) },
         materials: { ...DEFAULT_ASSESSMENT_PLAN.materials, ...(p.materials || {}) }
       };
+    }
+    // Bank questions per outcome. Sized against the quiz so a random draw has room to vary: 2x or 3x the
+    // quiz (or 10 questions if there's no quiz), split across the module's outcomes, at least 3 each.
+    const BANK_MAX_PER_OUTCOME = 30;
+    function bankPerOutcomeFor(plan, nOutcomes) {
+      const p = plan || {};
+      const n = Math.max(1, nOutcomes || 1);
+      if (p.bankSize != null && p.bankSize !== "") {
+        const mult = Number(p.bankSize) || 0;
+        if (mult <= 0) return 0;
+        const q = p.include && p.include.quiz === false ? 0 : Math.max(0, Math.min(40, parseInt(p.quizCount, 10) || 0));
+        return Math.min(BANK_MAX_PER_OUTCOME, Math.max(3, Math.ceil((mult * (q || 10)) / n)));
+      }
+      return Math.max(0, Math.min(15, parseInt(p.bankPerOutcome, 10) || 0));
+    }
+    const bankWanted = (plan) => bankPerOutcomeFor(plan, 1) > 0;
+    // Two questions too close to keep both in a quiz and its bank: most of the words that set them apart are
+    // the same, or many are and the right answer is the same. Checked in the browser, after the AI writes.
+    const SIMILAR_STOP = new Set("the a an of to in on for and or is are was were be by with as at from that this which what who whom whose when where why how does do did can could would should will their its it they them than then into about between most best following each one two not all any".split(" "));
+    function questionWords(q) {
+      const t = String((q && q.question) || "").toLowerCase().replace(/<[^>]+>/g, " ").replace(/[^a-z0-9\s]/g, " ");
+      return new Set(t.split(/\s+/).filter((w) => w.length > 2 && !SIMILAR_STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
+    }
+    function questionAnswer(q) {
+      if (!q) return "";
+      const a = Array.isArray(q.options) && typeof q.correctIndex === "number" ? q.options[q.correctIndex] : (q.answer || (Array.isArray(q.answers) ? q.answers[0] : "") || "");
+      return String(a || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    }
+    // Words that most questions share (the framing: "explain how", "cell", "in this module") count for
+    // little; the words that set a question apart count most. Weights come from the questions being compared.
+    function similarityWithin(pool) {
+      const sets = pool.map(questionWords);
+      const df = new Map();
+      sets.forEach((ws) => ws.forEach((w) => df.set(w, (df.get(w) || 0) + 1)));
+      const N = Math.max(1, sets.length);
+      const wt = (w) => Math.log((N + 1) / (df.get(w) || 1));
+      const cache = new Map(pool.map((q, k) => [q, sets[k]]));
+      return (a, b) => {
+        const A = cache.get(a) || questionWords(a), B = cache.get(b) || questionWords(b);
+        if (!A.size || !B.size) return String((a && a.question) || "").trim().toLowerCase() === String((b && b.question) || "").trim().toLowerCase();
+        let shared = 0, sa = 0, sb = 0;
+        A.forEach((w) => { sa += wt(w); if (B.has(w)) shared += wt(w); });
+        B.forEach((w) => { sb += wt(w); });
+        const overlap = shared / Math.max(1e-9, Math.min(sa, sb));
+        const ans = questionAnswer(a);
+        const sameAnswer = ans && ans.length > 1 && ans !== "true" && ans !== "false" && ans === questionAnswer(b);
+        return overlap >= 0.75 || (sameAnswer && overlap >= 0.4);
+      };
+    }
+    // Keeps the questions in order, dropping any too close to one in `others` or to one kept before it.
+    function dropSimilar(list, others = []) {
+      const kept = [], dropped = [];
+      const similar = similarityWithin([...(list || []), ...others]);
+      (list || []).forEach((q) => {
+        if ([...others, ...kept].some((o) => similar(q, o))) dropped.push(q); else kept.push(q);
+      });
+      return { kept, dropped };
     }
     // Splits the question count across the chosen types (e.g. 5 over MC + T/F -> 3 + 2).
     function questionCountsForPlan(plan) {
@@ -1190,7 +1249,7 @@
       const p = normalizePlan(plan);
       const counts = questionCountsForPlan(p);
       const sum = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
-      const per = Math.max(0, Math.min(15, parseInt(p.bankPerOutcome, 10) || 0));
+      const per = bankPerOutcomeFor(plan, outcomeIds.length);
       const e = ex || {};
       const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).length > 0,
         scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills) };
@@ -1224,7 +1283,7 @@
       const n = (x, w) => x + " " + w + (x === 1 ? "" : (/s$/.test(w) ? "" : "s"));
       const summary = [];
       if (quizAdd) summary.push("add " + QUESTION_TYPES.filter((t) => quizAdd[t.id]).map((t) => n(quizAdd[t.id], typeWord(t.id) + " question")).join(" and ") + " to the quiz");
-      add.forEach((k) => summary.push("add " + (k === "quiz" ? "a quiz (" + sum(counts) + " questions)" : k === "bank" ? "a question bank (" + per + " per outcome)" : (/^[aeiou]/.test(UPDATE_PART_NAMES[k]) ? "an " : "a ") + UPDATE_PART_NAMES[k])));
+      add.forEach((k) => summary.push("add " + (k === "quiz" ? "a quiz (" + sum(counts) + " questions)" : k === "bank" ? "a question bank (" + per * Math.max(1, outcomeIds.length) + " questions)" : (/^[aeiou]/.test(UPDATE_PART_NAMES[k]) ? "an " : "a ") + UPDATE_PART_NAMES[k])));
       if (bankTopUp) summary.push("add " + n(bankTopUp, "question") + " to the question bank");
       redoSet.forEach((k) => summary.push("redo the " + UPDATE_PART_NAMES[k]));
       remove.forEach((k) => summary.push("remove the " + UPDATE_PART_NAMES[k]));
@@ -4141,7 +4200,7 @@
         if (rebuildSet) {
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
           if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
-          if (Number(plan.bankPerOutcome) > 0 && !(existing.bank || []).length) rebuildSet.add("bank");
+          if (bankWanted(plan) && !(existing.bank || []).length) rebuildSet.add("bank");
           WRITTEN_KEYS.forEach((k) => { if (plan.include?.[k] && !existing[k]) rebuildSet.add(k); });
         }
         const writtenOnly = rebuildSet ? new Set(WRITTEN_KEYS.filter((k) => rebuildSet.has(k))) : null;
@@ -4165,7 +4224,7 @@
           wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
           wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
           wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
-          Number(plan.bankPerOutcome) > 0 ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : "Question bank (" + plan.bankPerOutcome + " per outcome)" } : null
+          bankWanted(plan) ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : (() => { const nO = Math.max(1, getModuleOerCoverageStatus(mod).mappedNodes.length); return "Question bank (" + bankPerOutcomeFor(plan, nO) * nO + " questions)"; })() } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
@@ -4272,14 +4331,12 @@
           };
           // Without AI, the bank comes from the book's glossary and objectives (not tagged by outcome).
           const bookBank = () => {
-            const per = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            const nOut = Math.max(1, mappedNodes.length);
+            const per = bankPerOutcomeFor(plan, nOut);
             if (!per) return (existing && existing.bank) || [];
             if (!window.OerCoverage) return [];
-            const nOut = Math.max(1, mappedNodes.length);
             const c = questionCountsForPlan({ ...plan, quizCount: per * nOut + nQuiz, include: { ...plan.include, quiz: true } });
-            const quizTexts = new Set(bookQuestions().items.map((q) => String(q.question || "").trim().toLowerCase()));
-            return OerCoverage.buildQuestions(sections, c, outcomeText).items
-              .filter((q) => !quizTexts.has(String(q.question || "").trim().toLowerCase()))
+            return dropSimilar(OerCoverage.buildQuestions(sections, c, outcomeText).items, bookQuestions().items).kept
               .slice(0, per * nOut)
               .map((q) => ({ ...q, fromBook: true, outcomeId: "", outcomeLabel: "From the book" }));
           };
@@ -4354,7 +4411,7 @@
             const doCheck = plan.include.checkin !== false && (!retryParts || retryParts.includes("checkin"));
             const doW = !retryParts || retryParts.includes("written");
             // Question bank: one request per outcome, each tagged with its outcome.
-            const perOutcome = Math.max(0, Math.min(15, parseInt(plan.bankPerOutcome, 10) || 0));
+            const perOutcome = bankPerOutcomeFor(plan, mappedNodes.length);
             const doBank = perOutcome > 0 && (!retryParts || retryParts.includes("bank"));
             const allBankOutcomes = mappedNodes.length ? mappedNodes : [{ id: "", label: OerRemixCore.stripModulePrefix(mod.title), description: outcomeText[0] || OerRemixCore.stripModulePrefix(mod.title) }];
             // Try again asks only for the outcomes that have no bank questions yet.
@@ -4437,10 +4494,13 @@
                 " }."
               : "";
             const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
+            // The quiz the bank must not repeat: the one written in this build (the bank waits for it), else the
+            // module's current quiz.
+            let quizForBank = (prev.quiz || []).slice();
             const bankPrompt = (o, avoidQs) => (b) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
               "Focus only on this outcome: " + (o.description || o.label) + "\n" +
               "Vary the difficulty: a few recall questions, most applying the idea.\n" +
-              "Don't repeat or closely paraphrase these questions: " + [...(prev.quiz || []).slice(0, 20), ...avoidQs].map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
+              "Don't repeat or closely paraphrase these questions, and don't ask the same thing with different wording: " + [...quizForBank.slice(0, 40), ...avoidQs].map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
               "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
             // Each outcome's bank is written in parts of up to 5 questions, one after another so later parts
             // can avoid earlier ones. A part that's cut off is tried again as two smaller parts; the outcome
@@ -4461,7 +4521,6 @@
               if (!qs.length && fails.length) throw fails[0].err;
               return { qs, want: list.length, had: had.length, err: fails[0] && fails[0].err };
             };
-            const bankPromise = doBank ? Promise.allSettled(bankOutcomes.map(bankAsk)) : Promise.resolve(null);
             const [quizRes, checkRes, wRes] = await Promise.allSettled([
               doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
               doCheck ? aiCall(checkPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null),
@@ -4469,11 +4528,15 @@
             ]);
             const cancelled = [quizRes, checkRes, wRes].find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
             if (cancelled) throw cancelled.reason;
+            // The bank is written after the quiz, so it can be told what the quiz already asks.
+            if (doQuiz && quizRes.status === "fulfilled") quizForBank = [...keptQuiz, ...quizRes.value.flatMap((x) => x.qs).filter((q) => q && q.question)];
+            const bankPromise = doBank ? Promise.allSettled(bankOutcomes.map(bankAsk)) : Promise.resolve(null);
             let bookCache = null;
             const fromBook = () => bookCache || (bookCache = bookQuestions());
             // The bank: AI questions per outcome. A full build starts it afresh; Try again keeps the outcomes
             // that came back last time and replaces only the ones that come back now.
             let bank = prev.bank || [];
+            let bankSimilar = null;
             if (doBank) {
               const bankRes = await bankPromise;
               const stopB = bankRes.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
@@ -4515,6 +4578,31 @@
                 aiMissed.push({ part: "quiz", missing, fromBookCount: fill.length, what: missing + " of the " + (quizTopUp ? total(quizTopUp) + " new" : wanted) + " quiz questions", why: friendlyWhy(fails[0] && fails[0].err), rows: ["assess:quiz"] });
               }
             }
+            // The bank against the quiz and itself: near-duplicates are dropped and asked for again once; any
+            // still too close are left out, and the build note says how many.
+            if (doBank && bank.length) {
+              const isNew = (q) => !(prev.bank || []).includes(q);
+              const fresh = bank.filter(isNew);
+              const { kept, dropped } = dropSimilar(fresh, [...quiz, ...bank.filter((q) => !isNew(q))]);
+              let replaced = [];
+              if (dropped.length) {
+                const byOutcome = new Map();
+                dropped.forEach((q) => { const k = q.outcomeId || ""; byOutcome.set(k, [...(byOutcome.get(k) || []), q]); });
+                const retries = await Promise.allSettled([...byOutcome.entries()].map(async ([oid, qs]) => {
+                  const o = allBankOutcomes.find((x) => (x.id || "") === oid) || allBankOutcomes[0];
+                  const r = await askBatch({ counts: fromFlat(qs.map((q) => q.type || "multiple_choice")) }, 0,
+                    bankPrompt(o, [...bank, ...dropped].filter((q) => (q.outcomeId || "") === oid)));
+                  return r.qs.map(normQ).filter(Boolean).map((q) => ({ ...q, outcomeId: o.id, outcomeLabel: o.label }));
+                }));
+                const stopR = retries.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+                if (stopR) throw stopR.reason;
+                const got = retries.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+                replaced = dropSimilar(got, [...quiz, ...bank.filter((q) => !isNew(q)), ...kept]).kept.slice(0, dropped.length);
+              }
+              bank = [...bank.filter((q) => !isNew(q)), ...kept, ...replaced];
+              const leftOut = dropped.length - replaced.length;
+              bankSimilar = { dropped: dropped.length, replaced: replaced.length };
+            }
             // Check-in: its own small request.
             let checkIn = prev.checkIn || [];
             if (doCheck) {
@@ -4554,7 +4642,8 @@
               renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
               freshQuestionKeys: [...freshKeys],
-              bank
+              bank,
+              bankCheck: doBank ? { at: Date.now(), ...(bankSimilar || { dropped: 0, replaced: 0 }) } : prev.bankCheck || null
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
             const parts = [];
@@ -4573,6 +4662,12 @@
               else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ")" + (m.fromBookCount ? ", so the app filled in simpler questions itself, from the reading's key terms and objectives" : "") + ".");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
             });
+            if (bankSimilar && bankSimilar.dropped) {
+              const left = bankSimilar.dropped - bankSimilar.replaced;
+              parts.push(bankSimilar.dropped + " question bank question" + (bankSimilar.dropped === 1 ? " was" : "s were") + " too close to a quiz question or another bank question" +
+                (bankSimilar.replaced ? "; the AI rewrote " + (left ? bankSimilar.replaced : bankSimilar.dropped === 1 ? "it" : "them") : "") +
+                (left ? (bankSimilar.replaced ? ", and " : "; ") + left + (left === 1 ? " was" : " were") + " left out, so the bank is " + left + " short" : "") + ".");
+            }
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
@@ -8602,7 +8697,7 @@
               const bp = normalizePlan(d.plan);
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
-              const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (Number(bp.bankPerOutcome) > 0 ? 2 : 0)) +
+              const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (bankWanted(bp) ? 2 : 0)) +
                 pb.update.reduce((t, it) => t + Math.max(1, (it.u.quizAdd ? 1 : 0) + it.u.add.length + it.u.redo.length + (it.u.bankTopUp ? 1 : 0) + it.u.newMaterials.length), 0);
               // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
               const free = window.AiProviders && window.AiProviders.isFreeTier();
@@ -8611,7 +8706,7 @@
               const skipped = modules.length - targets.length;
               const redoOptions = Object.keys(UPDATE_PART_NAMES).filter((k) => {
                 const c = questionCountsForPlan(bp);
-                return k === "quiz" ? QUESTION_TYPES.some((t) => c[t.id]) : k === "checkin" ? bp.include.checkin !== false : k === "bank" ? Number(bp.bankPerOutcome) > 0 : Boolean(bp.include[k]);
+                return k === "quiz" ? QUESTION_TYPES.some((t) => c[t.id]) : k === "checkin" ? bp.include.checkin !== false : k === "bank" ? bankWanted(bp) : Boolean(bp.include[k]);
               });
               const redo = d.redo || [];
               const setD = (patch) => setBuildAllDialog({ ...d, ...patch });
@@ -10811,11 +10906,32 @@
                                             <label className={"flex flex-wrap items-center gap-2 text-[12px] " + (modPlan.include.quiz ? "pl-6 text-slate-700" : "text-slate-800")} data-plan-bank={mod.moduleNumber}
                                               title="Extra questions, tagged by outcome, for Canvas question banks: random draws, alternate versions and retakes. Not shown to students in the course.">
                                               Question bank for random draws
-                                              <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
-                                                <option value="0">None</option>
-                                                <option value="5">5 per outcome</option>
-                                                <option value="10">10 per outcome</option>
-                                              </select>
+                                              {(() => {
+                                                // Old plans have a fixed size per outcome; show it until they pick a new size.
+                                                const legacy = modPlan.bankSize == null && Number(modPlan.bankPerOutcome) > 0;
+                                                const nOut = Math.max(1, mappedNodes.length);
+                                                const per = bankPerOutcomeFor(modPlan, nOut);
+                                                const total = per * nOut;
+                                                const quizN = modPlan.include.quiz ? Math.max(0, parseInt(modPlan.quizCount, 10) || 0) : 0;
+                                                return (
+                                                  <>
+                                                    <select aria-label="Question bank size" value={legacy ? "legacy" : String(modPlan.bankSize || 0)}
+                                                      onChange={(e) => updatePlan({ bankSize: parseInt(e.target.value, 10) || 0, bankPerOutcome: 0 })}
+                                                      className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                      <option value="0">None</option>
+                                                      <option value="2">2&times; the quiz</option>
+                                                      <option value="3">3&times; the quiz</option>
+                                                      {legacy && <option value="legacy">{modPlan.bankPerOutcome} per outcome</option>}
+                                                    </select>
+                                                    {total > 0 && (
+                                                      <span className="text-[11px] text-slate-500" data-bank-total>
+                                                        {total} questions{nOut > 1 ? " (" + per + " for each of " + nOut + " outcomes)" : ""}
+                                                        {quizN ? (total < quizN * 2 ? ": fewer than twice the quiz, so draws will overlap a lot" : "") : ""}
+                                                      </span>
+                                                    )}
+                                                  </>
+                                                );
+                                              })()}
                                             </label>
                                             <div className="flex flex-wrap items-center gap-2">
                                               {tick(comp("scenario"))}
@@ -10909,7 +11025,7 @@
                                             if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", "));
                                             ["scenario", "discussion", "assignment", "skills", "lab"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
                                             if (modPlan.include.checkin !== false) lines.push("A 3-question ungraded check-in");
-                                            if (Number(modPlan.bankPerOutcome) > 0) lines.push("A question bank for random draws, " + modPlan.bankPerOutcome + " per outcome");
+                                            if (bankWanted(modPlan)) { const nO = Math.max(1, mappedNodes.length); lines.push("A question bank for random draws: " + bankPerOutcomeFor(modPlan, nO) * nO + " questions, checked against the quiz and each other"); }
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
                                             if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
                                             if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push("An in-class activity");
