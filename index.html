@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-12" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-13" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-12"></script>
+  <script defer src="assets/theme.js?v=2027-02-13"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-12"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-13"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-12"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-12"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-12"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-12"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-12"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-12"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-12"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-12"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-12"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-12"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-12"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-12"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-12"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-13"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-13"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-13"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-13"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-13"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-13"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-13"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-13"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-13"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-13"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-13"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-13"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-13"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2713,7 +2713,7 @@
           </summary>
           <div className="mt-2 space-y-3 text-[12px]">
             {!bank.length && (
-              <p className="text-slate-600">No bank yet. Choose a size under <button type="button" className="underline font-semibold text-indigo-700" onClick={onBuild}>Change what&rsquo;s included</button> (Question bank) and build{hasAi ? "; the AI writes the questions outcome by outcome" : "; without AI, they come from the book's glossary and objectives"}.</p>
+              <p className="text-slate-600">No bank yet. Choose a size under <button type="button" className="underline font-semibold text-indigo-700" onClick={onBuild}>Change this module&rsquo;s plan</button> (Question bank) and build{hasAi ? "; the AI writes the questions outcome by outcome" : "; without AI, they come from the book's glossary and objectives"}.</p>
             )}
             {groups.map((g) => (
               <div key={g.key} data-bank-group={g.key || "module"}>
@@ -3083,10 +3083,16 @@
             </div>
           )}
 
-          {/* Which materials this module has (the module plan's materials): tick the kinds not built yet, then
-              Build now, or leave them ticked to build with the assessments. A built one is rewritten with its Redo. */}
-          <div className="space-y-1.5 pt-1" data-quick-draft data-plan-materials={mod.moduleNumber}>
-            {(() => {
+          {/* New kinds are chosen in the module's plan (one Build button); modules with their own or no
+              assessments have no plan, so they keep an Add row here. A built one is rewritten with its Redo. */}
+          <div className="space-y-1.5 pt-1" data-quick-draft={onOpenPlan ? undefined : true} data-plan-materials={onOpenPlan ? undefined : mod.moduleNumber}>
+            {onOpenPlan ? (
+              <p className="text-[11px] text-slate-600" data-materials-plan-link>
+                To add another kind, choose it in{" "}
+                <button type="button" onClick={onOpenPlan} className="font-semibold text-indigo-700 underline">this module&rsquo;s plan</button>.
+              </p>
+            ) : (
+            (() => {
               const unbuilt = CE.MATERIAL_TYPES.filter((t) => t.generate && !materials.some((m) => m.source === "generated" && m.type === t.id));
               if (!unbuilt.length) return <p className="text-[11px] text-slate-500">Every kind is built; use Redo on one to rewrite it.</p>;
               const ticked = unbuilt.filter((t) => wanted[t.id] && !(t.needsAi && !hasAi)).map((t) => t.id);
@@ -3104,25 +3110,25 @@
                     className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold disabled:opacity-40">
                     {ticked.some((k) => busy.includes(k)) ? "Building…" : ticked.length ? "Build " + ticked.length + " now" : "Build now"}
                   </button>
-                  {ticked.length > 0 && <span className="text-[11px] text-slate-500">or with the assessments</span>}
                 </div>
               );
-            })()}
-            <div className="flex items-center gap-3 flex-wrap text-[11px]">
+            })()
+            )}
+            {(!onOpenPlan || materials.some((m) => m.source === "generated" && m.type === "slides")) && <div className="flex items-center gap-3 flex-wrap text-[11px]">
               {onEditStyle && (
                 <button type="button" onClick={onEditStyle} data-edit-slide-style className="font-semibold text-indigo-700 hover:underline">
                   Slide style: {window.SlideDesign.PRESETS[slideStyle?.preset]?.label || "Custom"}
                 </button>
               )}
               {lectureField}
-            </div>
+            </div>}
             {notice && <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" role="status" data-material-notice>{notice}</p>}
-            <p className="text-[10px] text-slate-500">
+            {!onOpenPlan && <p className="text-[10px] text-slate-500">
               {hasAi
                 ? "The AI writes from each reading's outline (section titles, plus objectives, headings and key terms when the book has them) and your outcomes."
                 : "Without an AI key, drafts come from the book's section titles, objectives, headings and glossary; practice problems need a key."}{" "}
               Drafts carry the book&rsquo;s license and attribution.
-            </p>
+            </p>}
           </div>
 
           <details className="space-y-1.5 border border-slate-200 rounded-md px-2 py-1.5" data-add-link>
@@ -3223,7 +3229,6 @@
       moduleAssessmentsRef.current = moduleAssessments;
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       const [alignFilter, setAlignFilter] = useState(null);
-      const [planMoreOpen, setPlanMoreOpen] = useState(false); // the plan form's "More options" (kept open once opened) // Course overview: show only outcomes with this alignment status
       // Student level (Course settings) and the instructor's "too easy / too hard" ratings, both kept on the plan.
       const studentLevelId = studio.generatedModulePlan?.studentLevel || inferStudentLevel(studio.courseCode);
       const levelFeedback = studio.generatedModulePlan?.levelFeedback || {};
@@ -10692,7 +10697,7 @@
                                       {generatingModNum === mod.moduleNumber && (
                                         <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
                                       )}
-                                      {isPlanOpen ? "Close choices" : modAssess?.generatedAt ? "Change what's included & rebuild…" : "Choose assessments…"}
+                                      {isPlanOpen ? "Close the plan" : modAssess?.generatedAt ? "Change this module's plan…" : "Plan this module…"}
                                     </button>
                                     <button
                                       type="button"
@@ -10750,86 +10755,94 @@
                                 {isPlanOpen && (
                                   <div className="p-4 border-t border-indigo-100 bg-white space-y-3" data-plan-form={mod.moduleNumber}>
                                     <div className="flex flex-wrap items-baseline gap-x-2">
-                                      <div className="text-[11px] font-bold text-slate-800">What should Module {mod.moduleNumber}&rsquo;s assessments include?</div>
+                                      <div className="text-[12px] font-bold text-slate-900">Plan Module {mod.moduleNumber}</div>
                                       <span className="text-[10px] text-slate-500" data-plan-nothing-yet>Nothing is built until you click Build.</span>
                                     </div>
-                                    {/* The standard choices; everything finer is under More options (its heading lists what's changed). */}
-                                    <div className="flex flex-wrap gap-x-4 gap-y-1.5" data-plan-include>
-                                      {ASSESSMENT_COMPONENTS.map((c) => (
-                                        <label key={c.id} title={c.hint || ""} className="flex items-center gap-1.5 text-[12px] text-slate-800">
+                                    {(() => {
+                                      // One page, in order: graded work, practice, supporting materials, class and notes,
+                                      // then the review and one Build button. A choice's own options show when it's ticked.
+                                      const H = ({ n, children }) => <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 pt-1"><span className="text-indigo-700 mr-1">{n}</span>{children}</div>;
+                                      const tick = (c) => (
+                                        <label title={c.hint || ""} className="flex items-center gap-1.5 text-[12px] text-slate-800">
                                           <input type="checkbox" checked={Boolean(modPlan.include[c.id])} onChange={(e) => updatePlan({ include: { ...modPlan.include, [c.id]: e.target.checked } })} />
                                           {c.label}
-                                          {c.id === "quiz" && modPlan.include.quiz && (
-                                            <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                                              · <input type="number" min="0" max="40" aria-label="Number of quiz questions" value={modPlan.quizCount}
-                                                onChange={(e) => updatePlan({ quizCount: Math.max(0, Math.min(40, parseInt(e.target.value, 10) || 0)) })}
-                                                className="w-12 border border-slate-300 rounded px-1" /> questions
-                                            </span>
-                                          )}
                                         </label>
-                                      ))}
-                                      <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
-                                        title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : "A short activity for class time (or an online one)"}>
-                                        <input type="checkbox" disabled={Boolean(baseActivity(mod))}
-                                          checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
-                                          onChange={(e) => updatePlan({ activity: e.target.checked })} />
-                                        In-class activity{baseActivity(mod) ? " (has one)" : ""}
-                                      </label>
-                                    </div>
-                                    {(() => {
-                                      const ticked = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !(t.needsAi && !studio.apiKey) && !(mod.materials || []).some((m) => m.source === "generated" && m.type === t.id)).map((t) => t.label.toLowerCase());
-                                      return (
-                                        <p className="text-[11px] text-slate-500" data-plan-materials-note={mod.moduleNumber}>
-                                          {ticked.length ? "Also builds the " + ticked.join(", ") + " ticked in Supporting materials." : "Supporting materials (slides, study guides…) are chosen in the module\u2019s Supporting materials panel."}
-                                        </p>
                                       );
-                                    })()}
-                                    {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
-                                    <textarea
-                                      rows={1}
-                                      aria-label="Anything else you want? (optional)"
-                                      value={modPlan.notes}
-                                      onChange={(e) => updatePlan({ notes: e.target.value })}
-                                      placeholder="Anything else? (optional) e.g., Use nursing examples. Emphasize interpreting results. No proofs."
-                                      className="w-full p-2 border border-slate-300 rounded-md text-[12px]"
-                                    />
-                                    {(() => {
-                                      // What's been changed from the defaults, so nothing that affects the build hides behind the fold.
-                                      const d = DEFAULT_ASSESSMENT_PLAN;
-                                      const changed = [];
-                                      const extraTypes = QUESTION_TYPES.filter((t) => Boolean(modPlan.types[t.id]) !== Boolean(d.types[t.id]) && modPlan.types[t.id]).map((t) => t.label.toLowerCase());
-                                      if (modPlan.include.quiz && extraTypes.length) changed.push(extraTypes.join(", ") + " questions");
-                                      if (modPlan.include.quiz && !modPlan.types.multiple_choice) changed.push("no multiple choice");
-                                      if (Number(modPlan.bankPerOutcome) > 0) changed.push("bank of " + modPlan.bankPerOutcome + " per outcome");
-                                      if (modPlan.include.discussion && (modPlan.discussionStyle || "mix") !== "mix") changed.push("\u201c" + (DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label + "\u201d discussions");
-                                      if (modPlan.include.scenario && String(modPlan.scenarioPages) !== String(d.scenarioPages)) changed.push(modPlan.scenarioPages + "-page case");
-                                      if (modPlan.include.assignment && String(modPlan.assignmentPages) !== String(d.assignmentPages)) changed.push(modPlan.assignmentPages + "-page assignment");
+                                      const comp = (id) => ASSESSMENT_COMPONENTS.find((c) => c.id === id);
+                                      const builtKinds = new Set((mod.materials || []).filter((m) => m.source === "generated").map((m) => m.type));
+                                      const showSlideOpts = ["slides", "notes"].some((k) => modPlan.materials[k] && !builtKinds.has(k));
                                       return (
-                                        <details className="rounded-lg border border-slate-200" data-plan-more open={planMoreOpen || undefined} onToggle={(e) => setPlanMoreOpen(e.currentTarget.open)}>
-                                          <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold text-slate-700">
-                                            More options{changed.length ? <span className="font-normal text-slate-500" data-plan-more-changed>: {changed.join(", ")}</span> : null}
-                                          </summary>
-                                          <div className="px-2.5 pb-2.5 space-y-2.5">
-                                            {modPlan.include.quiz && (
+                                        <div className="space-y-2.5" data-plan-include>
+                                          <H n="1">Graded work</H>
+                                          <div className="space-y-1.5 pl-1">
+                                            {comp("quiz") && (
                                               <div className="space-y-1">
-                                                <div className="text-xs font-semibold text-slate-500">Question types</div>
-                                                <div className="flex flex-wrap gap-3">
-                                                  {QUESTION_TYPES.map((t) => {
-                                                    const suggested = suggestedQuestionTypes(studio.courseCode + " " + studio.courseTitle).includes(t.id);
-                                                    return (
-                                                      <label key={t.id} title={t.hint || ""} data-qtype={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-800">
-                                                        <input type="checkbox" checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
-                                                        {t.label}
-                                                        {suggested && !modPlan.types[t.id] && <span className="text-[10px] font-semibold text-emerald-700" data-qtype-suggested>(suits this subject)</span>}
-                                                      </label>
-                                                    );
-                                                  })}
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                  {tick(comp("quiz"))}
+                                                  {modPlan.include.quiz && (
+                                                    <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                                      <input type="number" min="0" max="40" aria-label="Number of quiz questions" value={modPlan.quizCount}
+                                                        onChange={(e) => updatePlan({ quizCount: Math.max(0, Math.min(40, parseInt(e.target.value, 10) || 0)) })}
+                                                        className="w-12 border border-slate-300 rounded px-1" /> questions
+                                                    </span>
+                                                  )}
                                                 </div>
-                                                {QUESTION_TYPES.some((t) => modPlan.types[t.id] && t.hint) && (
-                                                  <p className="text-[10px] text-slate-500">{QUESTION_TYPES.filter((t) => modPlan.types[t.id] && t.hint).map((t) => t.label + ": " + t.hint.charAt(0).toLowerCase() + t.hint.slice(1)).join(" · ")}</p>
+                                                {modPlan.include.quiz && (
+                                                  <div className="pl-6 space-y-0.5" data-plan-qtypes>
+                                                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                                      {QUESTION_TYPES.map((t) => {
+                                                        const suggested = suggestedQuestionTypes(studio.courseCode + " " + studio.courseTitle).includes(t.id);
+                                                        return (
+                                                          <label key={t.id} title={t.hint || ""} data-qtype={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-700">
+                                                            <input type="checkbox" checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
+                                                            {t.label}
+                                                            {suggested && !modPlan.types[t.id] && <span className="text-[10px] font-semibold text-emerald-700" data-qtype-suggested>(suits this subject)</span>}
+                                                          </label>
+                                                        );
+                                                      })}
+                                                    </div>
+                                                    {QUESTION_TYPES.some((t) => modPlan.types[t.id] && t.hint) && (
+                                                      <p className="text-[10px] text-slate-500">{QUESTION_TYPES.filter((t) => modPlan.types[t.id] && t.hint).map((t) => t.label + ": " + t.hint.charAt(0).toLowerCase() + t.hint.slice(1)).join(" · ")}</p>
+                                                    )}
+                                                  </div>
                                                 )}
                                               </div>
                                             )}
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              {tick(comp("scenario"))}
+                                              {modPlan.include.scenario && (
+                                                <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                                  <input type="number" min="1" max="10" aria-label="Applied case response length in pages" value={modPlan.scenarioPages} onChange={(e) => updatePlan({ scenarioPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> page response
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              {tick(comp("discussion"))}
+                                              {modPlan.include.discussion && (
+                                                <select data-discussion-style value={modPlan.discussionStyle || "mix"} onChange={(e) => updatePlan({ discussionStyle: e.target.value })} aria-label="Discussion style" className="border border-slate-300 rounded px-1 py-0.5 bg-white text-[11px] text-slate-700">
+                                                  <option value="mix">Mix of designs (a different one each module)</option>
+                                                  {DISCUSSION_DESIGNS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                                                </select>
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              {tick(comp("assignment"))}
+                                              {modPlan.include.assignment && (
+                                                <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                                  <input type="number" min="1" max="20" aria-label="Written assignment length in pages" value={modPlan.assignmentPages} onChange={(e) => updatePlan({ assignmentPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> pages
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                              {comp("skills") && tick(comp("skills"))}
+                                              {comp("lab") && tick(comp("lab"))}
+                                            </div>
+                                            {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
+                                          </div>
+
+                                          <H n="2">Practice</H>
+                                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-1">
+                                            {comp("checkin") && tick(comp("checkin"))}
                                             <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}
                                               title="Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.">
                                               Question bank
@@ -10838,33 +10851,79 @@
                                                 <option value="5">5 per outcome</option>
                                                 <option value="10">10 per outcome</option>
                                               </select>
-                                              <span className="text-[11px] text-slate-500">for Canvas random draws</span>
                                             </label>
-                                            {modPlan.include.scenario && (
-                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Applied case:
-                                                <input type="number" min="1" max="10" aria-label="Applied case response length in pages" value={modPlan.scenarioPages} onChange={(e) => updatePlan({ scenarioPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> page response
-                                              </label>
+                                          </div>
+
+                                          <H n="3">Supporting materials</H>
+                                          <div className="pl-1 space-y-1.5" data-plan-materials={mod.moduleNumber}>
+                                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                              {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => {
+                                                const built = builtKinds.has(t.id);
+                                                const noKey = t.needsAi && !studio.apiKey;
+                                                return (
+                                                  <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (noKey ? "text-slate-400" : "text-slate-800")}
+                                                    title={built ? "Already built: rewrite it with its Redo button in Supporting materials." : noKey ? "Needs an AI key" : ""}>
+                                                    <input type="checkbox" disabled={built || noKey} checked={built || (Boolean(modPlan.materials[t.id]) && !noKey)}
+                                                      onChange={(e) => updatePlan({ materials: { ...modPlan.materials, [t.id]: e.target.checked } })} />
+                                                    {t.label}{built ? <span className="text-[10px] text-emerald-700 font-semibold"> (built)</span> : noKey ? " (needs AI key)" : ""}
+                                                  </label>
+                                                );
+                                              })}
+                                            </div>
+                                            {showSlideOpts && (
+                                              <div className="flex flex-wrap items-center gap-3 pl-6">
+                                                <LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />
+                                                <button type="button" onClick={() => setShowSlideStyle(true)} data-edit-slide-style className="text-[11px] font-semibold text-indigo-700 hover:underline">
+                                                  Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
+                                                </button>
+                                              </div>
                                             )}
-                                            {modPlan.include.discussion && (
-                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Discussion style:
-                                                <select data-discussion-style value={modPlan.discussionStyle || "mix"} onChange={(e) => updatePlan({ discussionStyle: e.target.value })} aria-label="Discussion style" className="border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-700">
-                                                  <option value="mix">Mix (a different design each module)</option>
-                                                  {DISCUSSION_DESIGNS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                                                </select>
-                                              </label>
-                                            )}
-                                            {modPlan.include.assignment && (
-                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Written assignment:
-                                                <input type="number" min="1" max="20" aria-label="Written assignment length in pages" value={modPlan.assignmentPages} onChange={(e) => updatePlan({ assignmentPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> pages
-                                              </label>
-                                            )}
-                                            <p className="text-[11px] text-slate-500">
+                                          </div>
+
+                                          <H n="4">Class and notes</H>
+                                          <div className="pl-1 space-y-1.5">
+                                            <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
+                                              title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : "A short activity for class time (or an online one)"}>
+                                              <input type="checkbox" disabled={Boolean(baseActivity(mod))}
+                                                checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
+                                                onChange={(e) => updatePlan({ activity: e.target.checked })} />
+                                              In-class activity{baseActivity(mod) ? " (has one)" : ""}
+                                            </label>
+                                            <textarea
+                                              rows={1}
+                                              aria-label="Anything else you want? (optional)"
+                                              value={modPlan.notes}
+                                              onChange={(e) => updatePlan({ notes: e.target.value })}
+                                              placeholder="Anything else? (optional) e.g., Use nursing examples. Emphasize interpreting results. No proofs."
+                                              className="w-full p-2 border border-slate-300 rounded-md text-[12px]"
+                                            />
+                                            <p className="text-[10px] text-slate-500">
                                               {studio.apiKey
-                                                ? (safeOerSources.length ? "The AI writes from the module's readings and your notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
-                                                : "Without an AI key, questions come from the reading's key terms and learning objectives, and written work is a template."}
+                                                ? (safeOerSources.length ? "The AI writes from each reading's outline (section titles, plus objectives, headings and key terms when the book has them), your outcomes and these notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
+                                                : "Without an AI key, questions come from the reading's key terms and learning objectives, written work is a template, and materials come from the book's titles, objectives, headings and glossary."}
                                             </p>
                                           </div>
-                                        </details>
+
+                                          <H n="5">Review and build</H>
+                                          {!isModBuilt && (() => {
+                                            // What Build will make, in one list.
+                                            const c = questionCountsForPlan(modPlan);
+                                            const nQ = QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
+                                            const lines = [];
+                                            if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", "));
+                                            ["scenario", "discussion", "assignment", "skills", "lab"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
+                                            if (modPlan.include.checkin !== false) lines.push("A 3-question ungraded check-in");
+                                            if (Number(modPlan.bankPerOutcome) > 0) lines.push("A question bank, " + modPlan.bankPerOutcome + " per outcome");
+                                            const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
+                                            if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
+                                            if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push("An in-class activity");
+                                            return (
+                                              <div className="pl-1 text-[12px] text-slate-800" data-plan-review={mod.moduleNumber}>
+                                                {lines.length ? <ul className="list-disc pl-5 space-y-0.5">{lines.map((l) => <li key={l}>{l}</li>)}</ul> : <p className="text-slate-500">Nothing ticked yet.</p>}
+                                              </div>
+                                            );
+                                          })()}
+                                        </div>
                                       );
                                     })()}
                                     {(() => {
@@ -10940,8 +10999,7 @@
                                       >
                                         {(() => {
                                           if (isModBuilt) return modUpdate.nothing ? "Nothing to update" : "Update Module " + mod.moduleNumber + (studio.apiKey ? " with AI" : " without AI");
-                                          const n = Object.entries(modPlan.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).length;
-                                          return "Build Module " + mod.moduleNumber + " Assessments" + (n ? " & " + n + " Material" + (n === 1 ? "" : "s") : "") + (studio.apiKey ? " with AI" : " without AI");
+                                          return "Build Module " + mod.moduleNumber + (studio.apiKey ? " with AI" : " without AI");
                                         })()}
                                       </button>
                                     </div>
@@ -10966,7 +11024,7 @@
                                     )}
                                     {!activeAssessData.generatedAt && (
                                       <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700">
-                                        Nothing built yet. Use <strong>Choose assessments…</strong> to pick what to include, then Build; or add questions yourself below.
+                                        Nothing built yet. Use <strong>Plan this module…</strong> to pick what to include, then Build; or add questions yourself below.
                                       </div>
                                     )}
                                     <div data-assess-tabs className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2.5">
@@ -11367,6 +11425,7 @@
                                 }}
                                 onGenerate={(kind, o) => handleGenerateMaterial(mod, kind, o)}
                                 onGenerateMany={(kinds) => handleGenerateMaterials(mod, kinds)}
+                                onOpenPlan={mod.assessmentMode === "own" || mod.assessmentMode === "none" ? null : () => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); setTimeout(() => { const el = document.querySelector('[data-plan-form="' + mod.moduleNumber + '"]'); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); }}
                                 wanted={normalizePlan(mod.assessmentPlan).materials}
                                 onWant={(kind, on) => { const pl = normalizePlan(mod.assessmentPlan); handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...pl, materials: { ...pl.materials, [kind]: on } } }); }}
                                 openRequest={materialOpenReq && materialOpenReq.modNum === mod.moduleNumber ? materialOpenReq : null}
