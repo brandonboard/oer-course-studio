@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-10" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-11" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-10"></script>
+  <script defer src="assets/theme.js?v=2027-02-11"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-10"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-11"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-10"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-10"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-10"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-10"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-10"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-10"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-10"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-10"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-10"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-10"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-10"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-10"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-10"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-11"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-11"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-11"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-11"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-11"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-11"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-11"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-11"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-11"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-11"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-11"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-11"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-11"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1056,24 +1056,61 @@
         ? "The instructor rated earlier " + what + " in this course too hard for these students: make these " + (net >= 2 ? "clearly" : "a bit") + " easier (plainer wording, more direct, fewer steps, more support), without dropping the core idea.\n"
         : "The instructor rated earlier " + what + " in this course too easy for these students: make these " + (net <= -2 ? "clearly" : "a bit") + " more demanding (more application and reasoning, less recall), still in plain language.\n";
     }
-    // One quiet line under a piece of AI-written work: rate its level, and rewrite this one if it's off.
-    function LevelFeedback({ kind, rating, onRate, onRewrite, busy }) {
-      const what = LEVEL_KINDS[kind] || kind;
-      const btn = (r, label) => (
-        <button type="button" data-level-rate={r} aria-pressed={rating === r} onClick={() => onRate(rating === r ? null : r)}
-          className={"px-1.5 py-0.5 rounded " + (rating === r ? "bg-slate-700 text-white" : "hover:bg-slate-100 text-slate-600")}>{label}</button>
-      );
+    // One Redo button per piece of built work (quiz, check-in, bank, case, discussion, assignment, lab,
+    // each material). Its menu: Rewrite; Rewrite easier / harder (also rates the level, which steers later
+    // AI writing of that kind) or "It's about right"; Rewrite with a note (a one-off instruction); and
+    // Undo last rewrite (back to the version before the last rewrite of this piece).
+    function RedoMenu({ id, what, hasAi, busy, levelKind, rating, flag, onRewrite, onLevel, onUndo }) {
+      const [open, setOpen] = useState(false);
+      const [noting, setNoting] = useState(false);
+      const [note, setNote] = useState("");
+      const box = useRef(null);
+      useEffect(() => {
+        if (!open) return undefined;
+        const away = (e) => { if (box.current && !box.current.contains(e.target)) { setOpen(false); setNoting(false); } };
+        const esc = (e) => { if (e.key === "Escape") { setOpen(false); setNoting(false); } };
+        document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+        return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+      }, [open]);
+      const go = (fn) => { setOpen(false); setNoting(false); fn(); };
+      const item = "block w-full text-left px-3 py-1.5 hover:bg-slate-100 disabled:opacity-40";
+      const rated = rating === 1 ? "rated too hard" : rating === -1 ? "rated too easy" : rating === 0 ? "rated about right" : "";
       return (
-        <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500" data-level-feedback={kind}>
-          <span>Level for your students:</span>
-          {btn(-1, "Too easy")}{btn(0, "About right")}{btn(1, "Too hard")}
-          {rating != null && rating !== 0 && (
-            <span className="text-slate-600" data-level-note>
-              · Noted: future {what} will be {rating > 0 ? "easier" : "harder"}.
-              {onRewrite && <button type="button" data-level-rewrite disabled={busy} onClick={onRewrite} className="ml-1 font-semibold text-indigo-700 underline disabled:opacity-50">Rewrite this one</button>}
-            </span>
+        <span className="relative inline-flex items-center gap-2" ref={box} data-redo-menu={id}>
+          {flag && flag.trim() && <span className="text-[11px] font-semibold text-amber-800" data-redo-flag>{flag}</span>}
+          <button type="button" aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)} data-redo-open
+            className={"px-2 py-0.5 rounded border text-[11px] font-semibold disabled:opacity-50 " + (flag ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>
+            {busy ? "Working…" : "Redo ▾"}
+          </button>
+          {open && (
+            <div role="menu" aria-label={"Redo the " + what} className="absolute right-0 top-full mt-1 z-30 w-64 rounded-lg border border-slate-200 bg-white shadow-lg py-1 text-[12px] text-slate-800">
+              <button type="button" role="menuitem" data-redo-rewrite className={item} onClick={() => go(() => onRewrite({}))}>{hasAi ? "Rewrite" : "Rebuild without AI"}</button>
+              {hasAi && levelKind && onLevel && (
+                <>
+                  <button type="button" role="menuitem" data-redo-easier className={item} onClick={() => go(() => onLevel(1, true))}>Rewrite easier</button>
+                  <button type="button" role="menuitem" data-redo-harder className={item} onClick={() => go(() => onLevel(-1, true))}>Rewrite harder</button>
+                </>
+              )}
+              {hasAi && (!noting ? (
+                <button type="button" role="menuitem" data-redo-note className={item} onClick={() => setNoting(true)}>Rewrite with a note…</button>
+              ) : (
+                <div className="px-3 py-1.5 space-y-1.5">
+                  <textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} data-redo-note-text aria-label={"What to change in the " + what}
+                    placeholder="e.g., Use nursing examples. Fewer computation steps." className="w-full p-1.5 border border-slate-300 rounded text-[12px]" />
+                  <button type="button" data-redo-note-go disabled={!note.trim()} onClick={() => go(() => { onRewrite({ note: note.trim() }); setNote(""); })}
+                    className="px-2.5 py-1 rounded bg-indigo-600 text-white font-bold disabled:opacity-40">Rewrite</button>
+                </div>
+              ))}
+              {hasAi && levelKind && onLevel && (
+                <button type="button" role="menuitem" data-redo-about-right className={item + " text-slate-600"} onClick={() => go(() => onLevel(rating === 0 ? null : 0, false))}>
+                  {rating === 0 ? "✓ " : ""}It&rsquo;s about right (no rewrite)
+                </button>
+              )}
+              {onUndo && <button type="button" role="menuitem" data-redo-undo className={item + " border-t border-slate-100"} onClick={() => go(onUndo)}>Undo last rewrite</button>}
+              {rated && <div className="px-3 pt-1 text-[10px] text-slate-500" data-redo-rated>Level {rated}; later ones adjust to it.</div>}
+            </div>
           )}
-        </div>
+        </span>
       );
     }
     // Starting templates (no AI): the design's shape with [bracketed] parts for the instructor's specifics.
@@ -2654,7 +2691,7 @@
       );
     }
     // A module's question bank: extra questions grouped by outcome, for Canvas question banks.
-    function QuestionBankPanel({ bank, hasAi, onChange, onAddToQuiz, onDownload, onBuild }) {
+    function QuestionBankPanel({ bank, hasAi, onChange, onAddToQuiz, onDownload, onBuild, redo }) {
       const groups = [];
       bank.forEach((q) => {
         const key = q.outcomeId || "";
@@ -2666,10 +2703,11 @@
       const [editing, setEditing] = useState(null);
       const save = () => { onChange(bank.map((x) => (x === editing.orig ? editing.q : x))); setEditing(null); };
       return (
-        <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
+        <div className="flex items-start gap-2">
+        <details className="flex-1 min-w-0 p-2.5 rounded-lg border border-slate-200 bg-white" data-bank>
           <summary className="cursor-pointer font-bold text-slate-800">
             Question bank: {bank.length ? bank.length + " question" + (bank.length === 1 ? "" : "s") + " in " + groups.length + " group" + (groups.length === 1 ? "" : "s") : "none yet"}
-            <span className="ml-2 font-normal text-[11px] text-slate-500">extra questions by outcome, for Canvas question banks and random draws; not shown to students</span>
+            <span className="ml-2 font-normal text-[11px] text-slate-500">for Canvas random draws; not shown to students</span>
           </summary>
           <div className="mt-2 space-y-3 text-[12px]">
             {!bank.length && (
@@ -2708,6 +2746,8 @@
             {bank.length > 0 && <button type="button" data-bank-download onClick={onDownload} className="font-semibold underline text-slate-600">Download this bank (.xml) for another LMS</button>}
           </div>
         </details>
+        {bank.length > 0 && redo}
+        </div>
       );
     }
 
@@ -2981,7 +3021,7 @@
                     <span className="text-xs font-semibold text-slate-500 mr-1.5">{CE.typeInfo(m.type).label}</span>
                     {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.title} ↗</a> : <span className="font-semibold text-slate-800">{m.title}</span>}
                     {m.draft && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">draft{m.aiWritten ? " (AI)" : " (made without AI)"}</span>}
-                    {m.aiFailed && <span className="ml-1.5 text-[10px] font-semibold text-rose-700" data-material-ai-failed title={m.aiFailed}>{m.partial ? "AI didn't finish" : "AI failed; book version"}: Regenerate to try again</span>}
+                    {m.aiFailed && <span className="ml-1.5 text-[10px] font-semibold text-rose-700" data-material-ai-failed title={m.aiFailed}>{m.partial ? "AI didn't finish" : "made without AI after the AI failed"}</span>}
                     {m.instructorOnly && <span className="ml-1.5 text-[10px] font-semibold text-rose-700">instructor only</span>}
                   </div>
                   <div className="flex items-center gap-2 text-[11px]">
@@ -2995,7 +3035,15 @@
                     </label>
                     {m.source === "generated" && <button type="button" onClick={() => setViewId(viewId === m.id ? null : m.id)} className="font-semibold text-indigo-700 hover:underline">{viewId === m.id ? "Close" : "View"}</button>}
                     {m.source === "generated" && <button type="button" onClick={() => download(m)} className="font-semibold text-indigo-700 hover:underline">Download{m.slides ? " .pptx" : m.cards ? " .csv" : ""}</button>}
-                    {m.source === "generated" && CE.typeInfo(m.type).generate && <button type="button" disabled={busy.includes(m.type)} onClick={() => onGenerate(m.type)} className="font-semibold text-indigo-700 hover:underline disabled:opacity-40" data-regenerate={m.type}>{busy.includes(m.type) ? "Regenerating…" : "Regenerate"}</button>}
+                    {m.source === "generated" && CE.typeInfo(m.type).generate && (
+                      <RedoMenu id={"material-" + m.type} what={CE.typeInfo(m.type).label.toLowerCase()} hasAi={hasAi && !(m.type === "practice" && !hasAi)} busy={busy.includes(m.type)}
+                        flag={m.aiFailed && hasAi ? " " : ""}
+                        onRewrite={(o) => onGenerate(m.type, o)}
+                        onUndo={m.previous ? () => {
+                          if (!window.confirm("Put back the " + CE.typeInfo(m.type).label.toLowerCase() + " from before its last rewrite? Changes made since then are lost.")) return;
+                          onChange(materials.map((x) => (x.id === m.id ? m.previous : x)));
+                        } : null} />
+                    )}
                     {confirmRemove === m.id
                       ? <span className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200" data-confirm-remove={m.type}>
                           <span className="text-rose-900 font-semibold">Delete this {CE.typeInfo(m.type).label.toLowerCase()}? This can't be undone.</span>
@@ -3165,8 +3213,6 @@
       const moduleAssessmentsRef = useRef(moduleAssessments);
       moduleAssessmentsRef.current = moduleAssessments;
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
-      // Parts picked to redo from scratch when updating a built module (per module: [part, ...]).
-      const [rebuildPick, setRebuildPick] = useState({});
       const [alignFilter, setAlignFilter] = useState(null);
       const [planMoreOpen, setPlanMoreOpen] = useState(false); // the plan form's "More options" (kept open once opened) // Course overview: show only outcomes with this alignment status
       // Student level (Course settings) and the instructor's "too easy / too hard" ratings, both kept on the plan.
@@ -4071,10 +4117,12 @@
           ? assessmentUpdate(plan, existing, { redo: updateOpts.redo || [], materials: mod.materials || [], outcomeIds: getModuleOerCoverageStatus(mod).mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
           : null;
         if (upd && upd.nothing) {
-          if (!batch) studio.setStatusBanner("Module " + mod.moduleNumber + " already has everything in this plan. Tick Redo next to a part to rewrite it.");
+          if (!batch) studio.setStatusBanner("Module " + mod.moduleNumber + " already has everything in this plan. To rewrite a piece, use its Redo button.");
           return batch ? { built: existing, aiMissed: [], materialKinds: [], unchanged: true } : null;
         }
         const quizTopUp = upd ? upd.quizAdd : null;
+        // A one-off instruction for this rewrite only (Redo → Rewrite with a note); it isn't saved with the plan.
+        const oneOffLine = String(opts.oneOffNote || "").trim() ? "For this version, the instructor asks (follow this): " + String(opts.oneOffNote).trim().slice(0, 600) + "\n" : "";
         const rebuildSet = upd ? new Set([...upd.redo, ...upd.add]) : null;
         if (rebuildSet) {
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
@@ -4127,7 +4175,7 @@
             slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes is filled in by the app without AI (simpler questions, or a template to finish), marked so you can try again for it later." }));
         };
         // Redoing or removing a part loses its edits; adding never does. (Restore the previous version undoes either.)
-        if (!batch && upd && upd.lost.length) {
+        if (!batch && upd && upd.lost.length && !opts.fromRedoMenu) {
           const lost = upd.lost.map((k) => UPDATE_PART_NAMES[k]);
           if (!window.confirm("Update Module " + mod.moduleNumber + ": " + upd.summary.join("; ") + ". Your edits to the " + lost.join(" and ") + " will be lost; everything else stays as it is. (Restore the previous version undoes this.)")) return null;
         }
@@ -4251,7 +4299,8 @@
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
             const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
-              levelGuidance(levelFeedback, "quiz");
+              levelGuidance(opts.levelFeedback || levelFeedback, "quiz") +
+              oneOffLine;
             const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching|numeric|multiple_answers|fill_in_blanks|essay", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
               '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question' +
               '; for numeric use options [], give the number in "answer" (a plain number, no units; put units in the question) and the allowed rounding in "tolerance" (0 for exact)' +
@@ -4363,7 +4412,7 @@
                 (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
-                ["scenario", "discussion", "assignment"].filter((k) => wantW(k)).map((k) => levelGuidance(levelFeedback, k)).join("") +
+                ["scenario", "discussion", "assignment"].filter((k) => wantW(k)).map((k) => levelGuidance(opts.levelFeedback || levelFeedback, k)).join("") + oneOffLine +
                 "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
                 "Return JSON: {" +
                 [wantW("scenario") ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
@@ -4859,11 +4908,16 @@
         return plan;
       };
       // One rating per module and kind (a new click replaces it; clicking the same one clears it).
+      // Returns the new ratings, so a rewrite started in the same click can use them before the plan re-renders.
       const rateLevel = (kind, n, r) => {
         const fb = studio.generatedModulePlan?.levelFeedback || {};
         const list = (fb[kind] || []).filter((x) => x.mod !== n);
-        commitPlan({ ...(studio.generatedModulePlan || {}), levelFeedback: { ...fb, [kind]: r == null ? list : [...list, { mod: n, r, at: Date.now() }] } });
+        const next = { ...fb, [kind]: r == null ? list : [...list, { mod: n, r, at: Date.now() }] };
+        commitPlan({ ...(studio.generatedModulePlan || {}), levelFeedback: next });
+        return next;
       };
+      // Where each redoable part lives in a module's built assessments.
+      const PART_FIELD = { quiz: "quiz", checkin: "checkIn", bank: "bank", scenario: "scenario", discussion: "discussion", assignment: "assignment", skills: "skills" };
 
       // A title counts as the teacher's own only if the app recorded the one it generated and it differs.
       const titleWasEdited = (m) => Boolean(m.title) && m.autoTitle !== undefined && m.title !== m.autoTitle;
@@ -6023,10 +6077,19 @@
       };
 
       // Replaces earlier generated drafts of the same kinds; keeps links and anything added by hand.
+      // A new draft replaces the earlier draft of its kind, keeping it as `previous` for Redo → Undo last rewrite.
       const mergeMaterials = (existing, newItems) => {
         const kinds = new Set(newItems.map((i) => i.type));
-        return [...(existing || []).filter((m) => !(m.source === "generated" && kinds.has(m.type))), ...newItems];
+        const replaced = (existing || []).filter((m) => m.source === "generated" && kinds.has(m.type));
+        const withPrev = newItems.map((it) => {
+          const old = replaced.find((m) => m.type === it.type);
+          if (!old) return it;
+          const { previous, ...oldPlain } = old;
+          return { ...it, previous: oldPlain };
+        });
+        return [...(existing || []).filter((m) => !(m.source === "generated" && kinds.has(m.type))), ...withPrev];
       };
+      const materialNotes = useRef({}); // "module:kind" -> one-off note for that material's next rewrite
 
       // ---- Supporting materials, built in the background, one at a time per module ----
       // The module's assessments are usable right away; each material appears as soon as it's ready,
@@ -6084,7 +6147,9 @@
             const kind = materialQueue.current[n].shift();
             if (ctl.signal.aborted) { setJobItem(n, kind, { status: "cancelled" }); continue; }
             setJobItem(n, kind, { status: "running", since: Date.now(), step: "", retry: null, note: "", aiFailed: "", partial: false });
-            const call = (prompt) => studio.callAiJson(prompt, null, {
+            const oneOff = materialNotes.current[n + ":" + kind];
+            delete materialNotes.current[n + ":" + kind];
+            const call = (prompt) => studio.callAiJson(prompt + (oneOff ? "\nFor this version, the instructor asks (follow this): " + oneOff : ""), null, {
               signal: ctl.signal, timeoutMs,
               onRetry: (info) => setJobItem(n, kind, { retry: info && info.reason !== "sent" ? { ...info, at: Date.now() } : null })
             });
@@ -6386,9 +6451,11 @@
       const aiWait = (title, step, from, to, expectSec) =>
         setAiProgress({ title, step, percent: from, wait: { since: Date.now(), from, to, expect: expectSec, who: studio.aiProviderLabel || "the AI" } });
       // One material from the module's Supporting materials panel: built in the background like the rest.
-      const handleGenerateMaterial = async (mod, kind) => {
+      const handleGenerateMaterial = async (mod, kind, o = {}) => {
         if (!(await okToStartAi(window.CourseExtras.typeInfo(kind).label + " for Module " + mod.moduleNumber))) return;
         setMaterialNotice(null);
+        // A one-off note (Redo → Rewrite with a note) waits here until the job reaches this material.
+        if (o && o.note) materialNotes.current[mod.moduleNumber + ":" + kind] = String(o.note).slice(0, 600);
         runMaterialJob(mod, [kind]);
       };
 
@@ -9465,7 +9532,6 @@
                       <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
                         <span className="text-[11px] text-slate-500">
                           <span data-keep-open>This runs in your browser, so keep this tab open: closing it or leaving the page stops the build.</span>{" "}
-                          You can switch to another tab; this tab&rsquo;s title shows progress.{" "}
                           {"Notification" in window && !notifyWhenDone && Notification.permission !== "denied" && (
                             <button type="button" onClick={askToNotify} className="text-indigo-700 underline font-semibold" data-notify-me>Notify me when it&rsquo;s done</button>
                           )}
@@ -10192,14 +10258,32 @@
                       const updatePlan = (patch) => handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...modPlan, ...patch } });
                       // A built module's plan form updates it (keep, add, redo picked, remove dropped) instead of replacing it.
                       const isModBuilt = Boolean(modAssess && (modAssess.generatedAt || (modAssess.quiz || []).length));
-                      // "Too easy / About right / Too hard" under AI-written work (only with an AI key: it steers the AI).
-                      const levelLine = (kind) => studio.apiKey ? (
-                        <LevelFeedback kind={kind} rating={levelRatingFor(kind, mod.moduleNumber)} busy={Boolean(aiProgress) || generatingModNum === mod.moduleNumber}
-                          onRate={(r) => rateLevel(kind, mod.moduleNumber, r)}
-                          onRewrite={() => handleGenerateModuleAssessment(mod, modPlan, { update: { redo: [kind] } })} />
-                      ) : null;
+                      // One Redo menu per built piece: rewrite it (easier, harder or with a one-off note), rate its
+                      // level, or undo its last rewrite (from the version kept before the last build).
+                      const redoMenu = (part, what) => {
+                        if (!modAssess) return null;
+                        const field = PART_FIELD[part];
+                        const cur = modAssess[field];
+                        const prevV = modAssess.previous ? modAssess.previous[field] : undefined;
+                        const canUndo = modAssess.previous && prevV !== undefined && JSON.stringify(prevV || null) !== JSON.stringify(cur || null);
+                        const levelKind = LEVEL_KINDS[part] ? part : null;
+                        const missed = (modAssess.aiMissedParts || []).some((p) => p === part || (p === "questions" && (part === "quiz" || part === "checkin")) || (p === "written" && ["scenario", "discussion", "assignment", "skills"].includes(part)));
+                        const flag = studio.apiKey && (missed || (cur && cur.template)) ? (cur && cur.template ? "The AI didn't write this; it's a template." : "The AI didn't finish this.") : "";
+                        // No "edits will be lost" question here: the menu's Undo last rewrite brings the piece back.
+                        const rewrite = (o = {}) => handleGenerateModuleAssessment(mod, modPlan, { update: { redo: [part] }, oneOffNote: o.note || "", levelFeedback: o.levelFeedback, fromRedoMenu: true });
+                        return (
+                          <RedoMenu id={part} what={what} hasAi={Boolean(studio.apiKey)} busy={Boolean(aiProgress) || generatingModNum === mod.moduleNumber}
+                            levelKind={levelKind} rating={levelKind ? levelRatingFor(levelKind, mod.moduleNumber) : null} flag={flag}
+                            onRewrite={rewrite}
+                            onLevel={levelKind ? (r, andRewrite) => { const fb = rateLevel(levelKind, mod.moduleNumber, r); if (andRewrite) rewrite({ levelFeedback: fb }); } : null}
+                            onUndo={canUndo ? () => {
+                              if (!window.confirm("Put the " + what + " back the way it was before its last rewrite? Changes made since then are lost.")) return;
+                              updateInlineModuleAssessment(mod.moduleNumber, { ...modAssess, [field]: prevV });
+                            } : null} />
+                        );
+                      };
                       const modUpdate = isModBuilt && isPlanOpen
-                        ? assessmentUpdate(modPlan, modAssess, { redo: rebuildPick[mod.moduleNumber] || [], materials: mod.materials || [], outcomeIds: mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
+                        ? assessmentUpdate(modPlan, modAssess, { redo: [], materials: mod.materials || [], outcomeIds: mappedNodes.map((x) => x.id), hasAi: Boolean(studio.apiKey) })
                         : null;
 
                       return (
@@ -10779,37 +10863,15 @@
                                       );
                                     })()}
                                     {isModBuilt && (() => {
-                                      const redo = rebuildPick[mod.moduleNumber] || [];
-                                      const setRedo = (next) => setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: next }));
+                                      // Updating a built module adds what's new and removes what's unticked; rewriting a
+                                      // piece is its own Redo button (on the quiz, case, discussion…), not done here.
                                       const u = modUpdate;
-                                      const options = Object.keys(UPDATE_PART_NAMES).filter((k) => u.has[k] && u.want[k]);
                                       return (
-                                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 text-[12px] text-slate-700 space-y-2" data-update-panel={mod.moduleNumber}>
-                                          <div>
-                                            <div className="font-semibold text-slate-900">Module {mod.moduleNumber} is built: updating keeps what&rsquo;s there</div>
-                                            <p className="text-[11px] text-slate-600">Adds what&rsquo;s new, removes what you untick, keeps the rest.</p>
-                                          </div>
-                                          <p className={"text-[12px] " + (u.nothing ? "text-slate-500" : "text-indigo-900 font-medium")} data-update-summary>
-                                            {u.nothing ? "Nothing new yet: tick something above, or pick a part to redo." : "This update will " + u.summary.join("; ") + "."}
+                                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 text-[12px] text-slate-700 space-y-1" data-update-panel={mod.moduleNumber}>
+                                          <p className={"text-[12px] " + (u.nothing ? "text-slate-600" : "text-indigo-900 font-medium")} data-update-summary>
+                                            {u.nothing ? "Module " + mod.moduleNumber + " already has everything here. To rewrite a piece, use its Redo button." : "Updating Module " + mod.moduleNumber + " will " + u.summary.join("; ") + ". Everything else stays as it is."}
                                           </p>
-                                          {options.length > 0 && (
-                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                              <span className="text-[11px] font-semibold text-slate-600">Redo from scratch:</span>
-                                              {options.map((k) => (
-                                                <label key={k} className="inline-flex items-center gap-1.5">
-                                                  <input type="checkbox" data-redo-part={k} checked={redo.includes(k)} onChange={(e) => setRedo(e.target.checked ? [...redo, k] : redo.filter((x) => x !== k))} />
-                                                  {UPDATE_PART_NAMES[k].charAt(0).toUpperCase() + UPDATE_PART_NAMES[k].slice(1)}
-                                                </label>
-                                              ))}
-                                              {options.length > 1 && (
-                                                <button type="button" data-redo-all onClick={() => setRedo(redo.length === options.length ? [] : options)} className="text-[11px] font-semibold text-indigo-700 underline">
-                                                  {redo.length === options.length ? "Redo none" : "Redo all"}
-                                                </button>
-                                              )}
-                                            </div>
-                                          )}
-                                          {u.lost.length > 0 && <p className="text-[11px] text-amber-800">{u.redo.length ? "Redone: " + u.redo.map((k) => UPDATE_PART_NAMES[k]).join(", ") + "; your edits to " + (u.redo.length === 1 ? "it" : "them") + " are replaced. " : ""}{u.remove.length ? "Removed: " + u.remove.map((k) => UPDATE_PART_NAMES[k]).join(", ") + ". " : ""}Restore the previous version undoes the update.</p>}
-                                          
+                                          {u.remove.length > 0 && <p className="text-[11px] text-amber-800">Removed parts can be brought back with Restore the previous version.</p>}
                                         </div>
                                       );
                                     })()}
@@ -10851,8 +10913,7 @@
                                         disabled={Boolean(isModBuilt && modUpdate.nothing)}
                                         onClick={() => {
                                           if (isModBuilt) {
-                                            handleGenerateModuleAssessment(mod, modPlan, { update: { redo: rebuildPick[mod.moduleNumber] || [] } });
-                                            setRebuildPick((cur) => ({ ...cur, [mod.moduleNumber]: [] }));
+                                            handleGenerateModuleAssessment(mod, modPlan, { update: { redo: [] } });
                                           } else handleGenerateModuleAssessment(mod, modPlan);
                                         }}
                                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
@@ -10936,12 +10997,12 @@
                                               <span className="flex items-center gap-3">
                                                 {pending > 0 && <button type="button" data-open-review className="font-semibold underline" onClick={() => openQuizReview(mod.moduleNumber)}>Review them one by one</button>}
                                                 {pending > 0 && <button type="button" data-review-all className="font-semibold underline" onClick={() => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: activeAssessData.quiz.map((q) => ({ ...q, needsReview: false })) })}>Mark all reviewed</button>}
+                                                {(activeAssessData.quiz || []).length > 0 && redoMenu("quiz", "quiz questions")}
                                                 <button type="button" className="font-semibold underline text-slate-600" onClick={() => handleDownloadModuleQti(mod)} data-module-qti>Download this quiz (.xml) for another LMS</button>
                                               </span>
                                             </div>
                                           );
                                         })()}
-                                        {(activeAssessData.quiz || []).some((q) => !q.fromBook && String(q.source || "").startsWith("AI")) && levelLine("quiz")}
                                         <QuestionBankPanel
                                           bank={activeAssessData.bank || []}
                                           hasAi={Boolean(studio.apiKey)}
@@ -10949,12 +11010,16 @@
                                           onAddToQuiz={(q) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: [...(activeAssessData.quiz || []), (({ outcomeId, outcomeLabel, ...rest }) => ({ ...rest, needsReview: true }))(q)], bank: (activeAssessData.bank || []).filter((x) => x !== q) })}
                                           onDownload={() => handleDownloadBankQti(mod)}
                                           onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
+                                          redo={redoMenu("bank", "question bank")}
                                         />
                                         {(activeAssessData.checkIn || []).length > 0 ? (
-                                          <details className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
+                                          <div className="flex items-start gap-2">
+                                          <details className="flex-1 min-w-0 p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
                                             <summary className="cursor-pointer font-bold text-emerald-900">Check-in: {activeAssessData.checkIn.length} ungraded questions (Canvas: Module {mod.moduleNumber} Check-in)</summary>
                                             <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-slate-700">{activeAssessData.checkIn.map((q, i) => <li key={i}><MathText text={q.question} /> <span className="text-emerald-800">(<MathText text={(q.options || [])[q.correctIndex || 0]} />)</span></li>)}</ol>
                                           </details>
+                                          {redoMenu("checkin", "check-in")}
+                                          </div>
                                         ) : (
                                           <p className="text-[11px] text-slate-500">{activeAssessData.include && activeAssessData.include.checkin === false ? "No check-in: it's turned off in this module's choices." : "No check-in questions yet; rebuild this module to add them. The Canvas export makes a check-in from the book's key terms meanwhile."}</p>
                                         )}
@@ -11117,7 +11182,7 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
-                                          {activeAssessData.scenario && !activeAssessData.scenario.template && levelLine("scenario")}
+                                          {activeAssessData.scenario && <div className="flex justify-end">{redoMenu("scenario", "applied case")}</div>}
                                           <RubricEditor kind="scenario" rows={activeAssessData.scenario?.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, scenario: { ...activeAssessData.scenario, rubric } })} />
                                           <CaseDatasetEditor
                                             dataset={activeAssessData.scenario?.dataset || null}
@@ -11149,7 +11214,7 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
-                                            {!activeAssessData.discussion.template && levelLine("discussion")}
+                                            <div className="flex justify-end">{redoMenu("discussion", "discussion prompt")}</div>
                                             <RubricEditor kind="discussion" rows={activeAssessData.discussion.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, rubric } })} />
                                           </div>
                                         )}
@@ -11167,10 +11232,11 @@
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, prompt: e.target.value, template: false } })}
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
-                                            {!activeAssessData.assignment.template && levelLine("assignment")}
+                                            <div className="flex justify-end">{redoMenu("assignment", "written assignment")}</div>
                                             <RubricEditor kind="assignment" rows={activeAssessData.assignment.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, rubric } })} />
                                           </div>
                                         )}
+                                        {activeAssessData.skills && <div className="flex justify-end md:col-span-2">{redoMenu("skills", "lab or skills activity")}</div>}
                                         {activeAssessData.skills && (
                                           <SkillsEditor sk={activeAssessData.skills} onChange={(skills) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, skills })} />
                                         )}
@@ -11272,7 +11338,7 @@
                                 mod={mod}
                                 materials={mod.materials || []}
                                 onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
-                                onGenerate={(kind) => handleGenerateMaterial(mod, kind)}
+                                onGenerate={(kind, o) => handleGenerateMaterial(mod, kind, o)}
                                 openRequest={materialOpenReq && materialOpenReq.modNum === mod.moduleNumber ? materialOpenReq : null}
                                 lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
                                 job={materialJobs[mod.moduleNumber] || null}
