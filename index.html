@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-09" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-10" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-09"></script>
+  <script defer src="assets/theme.js?v=2027-02-10"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-09"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-10"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-09"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-09"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-09"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-09"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-09"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-09"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-09"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-09"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-09"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-09"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-09"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-09"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-09"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-10"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-10"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-10"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-10"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-10"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-10"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-10"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-10"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-10"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-10"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-10"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-10"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-10"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1010,12 +1010,12 @@
     const OBJECTIVE_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks"]);
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
-      { id: "checkin", label: "Check-in (3 ungraded self-check questions as the module's last item)" },
+      { id: "checkin", label: "Check-in", hint: "3 ungraded self-check questions as the module's last item" },
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
-      { id: "skills", label: "Lab or skills activity (hands-on, with a check-off list)" },
-      { id: "lab", label: "Simulation lab" }
+      { id: "skills", label: "Lab or skills activity", hint: "Hands-on, with a check-off list" },
+      { id: "lab", label: "Simulation lab", hint: "You'll pick a real simulation" }
     ];
     // Discussion designs: each asks students for a position, decision, prediction or application, never
     // "pick an idea from the reading and explain it". "Mix" gives each module a different one in turn.
@@ -1887,7 +1887,7 @@
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 className="text-xs font-semibold text-slate-700">Multi-week projects</h3>
-              <p className="text-[11px] text-slate-500">Bigger assignments that run across modules, with milestones that show up in each week&rsquo;s plan and time estimate.</p>
+              <p className="text-[11px] text-slate-500">Assignments that run across modules, with a milestone in each.</p>
             </div>
             <div className="flex gap-2 flex-wrap">
               <button type="button" onClick={add} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">+ Add a project</button>
@@ -3167,6 +3167,8 @@
       const [openAssessModNum, setOpenAssessModNum] = useState(null);
       // Parts picked to redo from scratch when updating a built module (per module: [part, ...]).
       const [rebuildPick, setRebuildPick] = useState({});
+      const [alignFilter, setAlignFilter] = useState(null);
+      const [planMoreOpen, setPlanMoreOpen] = useState(false); // the plan form's "More options" (kept open once opened) // Course overview: show only outcomes with this alignment status
       // Student level (Course settings) and the instructor's "too easy / too hard" ratings, both kept on the plan.
       const studentLevelId = studio.generatedModulePlan?.studentLevel || inferStudentLevel(studio.courseCode);
       const levelFeedback = studio.generatedModulePlan?.levelFeedback || {};
@@ -3915,30 +3917,32 @@
         const audit = studio.nodeOerAuditMap[node.id];
         const reading = !audit ? "unchecked" : audit.status === "full" ? "covered" : audit.status === "partial" ? "partial" : audit.status === "unchecked" ? "unchecked" : "missing";
         const practice = [], graded = [];
+        const cells = {}; // per module: { kinds: ["Q","C",...], practice: bool } for the alignment grid
         let reach = 0; // highest thinking level the graded work can show
         mods.forEach((m) => {
           const n = m.moduleNumber;
+          const cell = (cells[n] = { kinds: [], practice: false });
           const a = (m.assessmentMode === "own" || m.assessmentMode === "none") ? null : moduleAssessments[n];
           const inc = (a && a.include) || {};
-          if (a && (a.checkIn || []).length && inc.checkin !== false) practice.push("Check-in (M" + n + ")");
-          (m.materials || []).filter((x) => ["practice", "flashcards", "study_guide", "answer_key"].includes(x.type)).forEach((x) => practice.push(window.CourseExtras.typeInfo(x.type).label + " (M" + n + ")"));
-          if (m.assessmentMode === "own" && m.ownAssessment?.description) { graded.push("Your own assessment (M" + n + ")"); reach = Math.max(reach, 6); }
+          if (a && (a.checkIn || []).length && inc.checkin !== false) { practice.push("Check-in (M" + n + ")"); cell.practice = true; }
+          (m.materials || []).filter((x) => ["practice", "flashcards", "study_guide", "answer_key"].includes(x.type)).forEach((x) => { practice.push(window.CourseExtras.typeInfo(x.type).label + " (M" + n + ")"); cell.practice = true; });
+          if (m.assessmentMode === "own" && m.ownAssessment?.description) { graded.push("Your own assessment (M" + n + ")"); cell.kinds.push("O"); reach = Math.max(reach, 6); }
           if (!a) return;
           const types = new Set((inc.quiz !== false ? a.quiz || [] : []).map((q) => q.type || "multiple_choice"));
           if (types.size) {
-            graded.push("Quiz (M" + n + ")");
+            graded.push("Quiz (M" + n + ")"); cell.kinds.push("Q");
             const qReach = types.has("essay") ? 4 : (types.has("formula") || types.has("numeric") || types.has("short_answer")) ? 3 : 2;
             reach = Math.max(reach, qReach);
           }
-          if (a.scenario && inc.scenario !== false) { graded.push("Applied case (M" + n + ")"); reach = Math.max(reach, 5); }
-          if (a.assignment && inc.writing !== false) { graded.push((a.assignment.title || "Assignment") + " (M" + n + ")"); reach = Math.max(reach, 5); }
-          if (a.discussion && inc.discussion !== false) { graded.push("Discussion (M" + n + ")"); reach = Math.max(reach, 4); }
-          if (a.skills && inc.skills !== false) { graded.push("Lab or skills activity (M" + n + ")"); reach = Math.max(reach, 3); }
+          if (a.scenario && inc.scenario !== false) { graded.push("Applied case (M" + n + ")"); cell.kinds.push("C"); reach = Math.max(reach, 5); }
+          if (a.assignment && inc.writing !== false) { graded.push((a.assignment.title || "Assignment") + " (M" + n + ")"); cell.kinds.push("A"); reach = Math.max(reach, 5); }
+          if (a.discussion && inc.discussion !== false) { graded.push("Discussion (M" + n + ")"); cell.kinds.push("D"); reach = Math.max(reach, 4); }
+          if (a.skills && inc.skills !== false) { graded.push("Lab or skills activity (M" + n + ")"); cell.kinds.push("L"); reach = Math.max(reach, 3); }
         });
         courseProjects.filter((p) => (p.outcomeIds || []).includes(node.id)).forEach((p) => { graded.push("Project: " + p.title); reach = Math.max(reach, 6); });
         const level = BLOOM_RANK[node.bloom] || 3;
         const status = !mods.length ? "unplaced" : !graded.length ? "unassessed" : reach < Math.min(level, 4) ? "below" : reading === "missing" ? "noreading" : "aligned";
-        return { node, mods, reading, practice, graded, status };
+        return { node, mods, reading, practice, graded, status, cells };
       });
       const ALIGN_LABEL = {
         unplaced: "Not in any module", unassessed: "Not assessed", below: "Assessed below its level",
@@ -7018,7 +7022,7 @@
       const showUnreviewedBanner = (ids, sources) => {
         const names = ids.map((id) => (sources.find((x) => x.id === id) || {}).title).filter(Boolean);
         studio.setStatusBanner((ids.length === 1 ? "Added “" + names[0] + "” and checked every outcome by keyword." : ids.length + " books added since the last AI coverage check; each was checked by keyword.") +
-          " The AI check (more accurate) hasn't reviewed " + (ids.length === 1 ? "it" : "them") + " yet. Reading changes are only suggestions until you apply them on the OER Library tab.",
+          " The AI check hasn't reviewed " + (ids.length === 1 ? "it" : "them") + " yet.",
           { label: ids.length === 1 ? "Check it with AI" : "Check these " + ids.length + " with AI", run: () => { unreviewedRef.current = []; handleAiCoverageReview(ids); } });
       };
       useEffect(() => {
@@ -8078,11 +8082,11 @@
           downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Canvas_Course.imscc", blob, "application/vnd.ims.imsccv1p1");
           if (!studio.generatedModulePlan?.exportedOnce) studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, exportedOnce: true } : prev));
           setCanvasDialog(null);
-          studio.setStatusBanner("Exported the Canvas cartridge: modules with Canvas pages, readings linking to " + destLabel + ", materials, check-ins, assignments and quizzes. In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
-            (dest.mode === "later" ? " When your Pressbooks book or reader website is published, choose it under Export & LMS and download a readings update." : "") +
+          studio.setStatusBanner("Exported the Canvas file (readings link to " + destLabel + "). In Canvas: Settings → Import Course Content → Canvas Course Export Package." +
+            (dest.mode === "later" ? " Once your reader is published, download a readings update here." : "") +
             (notes.length ? " " + notes.join(" ") : "") +
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
-            (banksExported ? " " + banksExported + " question bank" + (banksExported === 1 ? "" : "s") + " (by module and outcome) are under Quizzes → Manage question banks in Canvas." : "") +
+            (banksExported ? " Question banks are under Quizzes → Manage question banks." : "") +
             (designOn("startHere") ? " The Start Here module is unpublished: fill in its yellow boxes, then publish it." : "") +
             (reviewsExported ? " " + reviewsExported + " spaced review quiz" + (reviewsExported === 1 ? "" : "zes") + " (ungraded) are in the modules' Practice sections." : ""));
         } catch (err) {
@@ -10367,7 +10371,7 @@
                                   );
                                 })()}
                               >
-                                <p className="text-[11px] text-slate-500">Coverage comes from the check on the OER Library tab: <em>covered</em> means a section of your book clearly teaches the outcome; <em>partly</em> means only some of it. You can move an outcome to the module where it&rsquo;s taught.</p>
+                                <p className="text-[11px] text-slate-500">From the OER Library&rsquo;s coverage check.</p>
                                 {mappedNodes.length > 0 ? (
                                   <ul className="space-y-1">
                                     {mappedNodes.map((n) => {
@@ -10512,7 +10516,7 @@
                                             </ul>
                                           </div>
                                         ))}
-                                        {!groups.some(([l]) => l !== "Learn") && <p className="text-[11px] text-slate-600 sm:col-span-3">Nothing for students to do yet beyond the reading: choose assessments or supporting materials below.</p>}
+                                        {!groups.some(([l]) => l !== "Learn") && <p className="text-[11px] text-slate-600 sm:col-span-3">Only the reading so far.</p>}
                                       </div>
                                     </div>
                                   );
@@ -10555,7 +10559,7 @@
                                         ...ASSESSMENT_COMPONENTS.filter((c) => c.id !== "quiz" && modPlan.include[c.id]).map((c) => c.label.toLowerCase())
                                       ].filter(Boolean).join(" · ") || "nothing selected"}
                                       {modPlan.notes ? " · your notes" : ""}
-                                      {!modAssess?.generatedAt && modPlan.include.checkin !== false && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Building also writes a 3-question ungraded check-in. Come back here after building to review it.</span>}
+                                      {!modAssess?.generatedAt && modPlan.include.checkin !== false && <span className="block mt-0.5 text-emerald-800" data-checkin-later={mod.moduleNumber}>Includes a 3-question ungraded check-in.</span>}
                                     </div>
                                     )}
                                   </div>
@@ -10628,88 +10632,29 @@
 
                                 {isPlanOpen && (
                                   <div className="p-4 border-t border-indigo-100 bg-white space-y-3" data-plan-form={mod.moduleNumber}>
-                                    <div className="text-[11px] font-bold text-slate-800">What should Module {mod.moduleNumber}&rsquo;s assessments include?</div>
-                                    <p className="text-[10px] text-slate-600 -mt-1" data-plan-nothing-yet>Nothing is built until you click Build below.</p>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                      <div className="space-y-2">
-                                        <div className="text-xs font-semibold text-slate-500">Include</div>
-                                        {ASSESSMENT_COMPONENTS.map((c) => (
-                                          <label key={c.id} className="flex items-center gap-2 text-[12px] text-slate-800">
-                                            <input type="checkbox" checked={Boolean(modPlan.include[c.id])} onChange={(e) => updatePlan({ include: { ...modPlan.include, [c.id]: e.target.checked } })} />
-                                            {c.label}
-                                            {c.id === "scenario" && modPlan.include.scenario && (
-                                              <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                                                · <input type="number" min="1" max="10" value={modPlan.scenarioPages} onChange={(e) => updatePlan({ scenarioPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> page response
-                                              </span>
-                                            )}
-                                            {c.id === "discussion" && modPlan.include.discussion && (
-                                              <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                                                · <select data-discussion-style value={modPlan.discussionStyle || "mix"} onChange={(e) => updatePlan({ discussionStyle: e.target.value })} aria-label="Discussion style" className="border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-700">
-                                                  <option value="mix">Mix (a different design each module)</option>
-                                                  {DISCUSSION_DESIGNS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-                                                </select>
-                                              </span>
-                                            )}
-                                            {c.id === "assignment" && modPlan.include.assignment && (
-                                              <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                                                · <input type="number" min="1" max="20" value={modPlan.assignmentPages} onChange={(e) => updatePlan({ assignmentPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> pages
-                                              </span>
-                                            )}
-                                            {c.id === "lab" && <span className="text-[11px] text-slate-500">(you&rsquo;ll pick a real simulation)</span>}
-                                          </label>
-                                        ))}
-                                        {openPedagogyMode && <div className="text-[11px] text-teal-800">Open pedagogy assignment is included because Co-Creation is on.</div>}
-                                      </div>
-                                      <div className="space-y-2">
-                                        <div className="text-xs font-semibold text-slate-500">Quiz</div>
-                                        <label className="flex items-center gap-2 text-[12px] text-slate-800">
-                                          How many questions?
-                                          <input
-                                            type="number" min="0" max="40" aria-label="Number of quiz questions"
-                                            value={modPlan.quizCount}
-                                            disabled={!modPlan.include.quiz}
-                                            onChange={(e) => updatePlan({ quizCount: Math.max(0, Math.min(40, parseInt(e.target.value, 10) || 0)) })}
-                                            className="w-16 border border-slate-300 rounded px-1.5 py-0.5"
-                                          />
-                                        </label>
-                                        <div className="flex flex-wrap gap-3">
-                                          {QUESTION_TYPES.map((t) => {
-                                            const suggested = suggestedQuestionTypes(studio.courseCode + " " + studio.courseTitle).includes(t.id);
-                                            return (
-                                              <label key={t.id} title={t.hint || ""} data-qtype={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-800">
-                                                <input type="checkbox" disabled={!modPlan.include.quiz} checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
-                                                {t.label}
-                                                {suggested && !modPlan.types[t.id] && <span className="text-[10px] font-semibold text-emerald-700" data-qtype-suggested>(suits this subject)</span>}
-                                              </label>
-                                            );
-                                          })}
-                                        </div>
-                                        {modPlan.include.quiz && QUESTION_TYPES.some((t) => modPlan.types[t.id] && t.hint) && (
-                                          <p className="text-[10px] text-slate-500">{QUESTION_TYPES.filter((t) => modPlan.types[t.id] && t.hint).map((t) => t.label + ": " + t.hint.charAt(0).toLowerCase() + t.hint.slice(1)).join(" · ")}</p>
-                                        )}
-                                        <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}>
-                                          Question bank
-                                          <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
-                                            <option value="0">None</option>
-                                            <option value="5">5 questions per outcome</option>
-                                            <option value="10">10 questions per outcome</option>
-                                          </select>
-                                          <span className="text-[11px] text-slate-500">Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.</span>
-                                        </label>
-                                        <p className="text-[11px] text-slate-500">
-                                          {studio.apiKey
-                                            ? (safeOerSources.length ? "AI writes the questions from the module's book sections and your notes." : "No book is attached yet, so the AI writes from the module's outcomes and your notes. Add a book on the OER Library tab to tie questions to a reading.")
-                                            : "Without an AI key, questions come only from the book: glossary definitions (multiple choice, true/false) and section learning objectives (short answer). If there aren't enough, you'll be told how many were built."}
-                                        </p>
-                                      </div>
+                                    <div className="flex flex-wrap items-baseline gap-x-2">
+                                      <div className="text-[11px] font-bold text-slate-800">What should Module {mod.moduleNumber}&rsquo;s assessments include?</div>
+                                      <span className="text-[10px] text-slate-500" data-plan-nothing-yet>Nothing is built until you click Build.</span>
                                     </div>
+                                    {/* The standard choices; everything finer is under More options (its heading lists what's changed). */}
+                                    <div className="flex flex-wrap gap-x-4 gap-y-1.5" data-plan-include>
+                                      {ASSESSMENT_COMPONENTS.map((c) => (
+                                        <label key={c.id} title={c.hint || ""} className="flex items-center gap-1.5 text-[12px] text-slate-800">
+                                          <input type="checkbox" checked={Boolean(modPlan.include[c.id])} onChange={(e) => updatePlan({ include: { ...modPlan.include, [c.id]: e.target.checked } })} />
+                                          {c.label}
+                                          {c.id === "quiz" && modPlan.include.quiz && (
+                                            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                              · <input type="number" min="0" max="40" aria-label="Number of quiz questions" value={modPlan.quizCount}
+                                                onChange={(e) => updatePlan({ quizCount: Math.max(0, Math.min(40, parseInt(e.target.value, 10) || 0)) })}
+                                                className="w-12 border border-slate-300 rounded px-1" /> questions
+                                            </span>
+                                          )}
+                                        </label>
+                                      ))}
+                                    </div>
+                                    {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
                                     <div data-plan-materials={mod.moduleNumber}>
-                                      <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-                                        <div className="text-xs font-semibold text-slate-500">Supporting materials to build with these assessments</div>
-                                        <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
-                                          Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
-                                        </button>
-                                      </div>
+                                      <div className="text-xs font-semibold text-slate-500 mb-1">Also build</div>
                                       <div className="flex flex-wrap gap-x-4 gap-y-1">
                                         {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
                                           <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (t.needsAi && !studio.apiKey ? "text-slate-400" : "text-slate-800")}>
@@ -10718,28 +10663,106 @@
                                             {t.label}{t.needsAi && !studio.apiKey ? " (needs AI key)" : ""}
                                           </label>
                                         ))}
+                                        <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
+                                          title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : ""}>
+                                          <input type="checkbox" disabled={Boolean(baseActivity(mod))}
+                                            checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
+                                            onChange={(e) => updatePlan({ activity: e.target.checked })} />
+                                          In-class activity{baseActivity(mod) ? " (has one)" : ""}
+                                        </label>
                                       </div>
-                                      {(modPlan.materials.slides || modPlan.materials.notes) && (
-                                        <div className="mt-1.5"><LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} /></div>
-                                      )}
-                                      <label className="flex items-center gap-1.5 text-[12px] mt-1.5 text-slate-800" data-plan-activity={mod.moduleNumber}>
-                                        <input type="checkbox" disabled={Boolean(baseActivity(mod))}
-                                          checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
-                                          onChange={(e) => updatePlan({ activity: e.target.checked })} />
-                                        In-class activity{baseActivity(mod) ? " (this module already has one; Suggest one beside it writes another)" : ""}
-                                      </label>
-                                      <p className="text-[10px] text-slate-500 mt-1">Built when you click Build, after the assessments. New drafts replace earlier drafts of the same kind; links and files you added stay. A written in-class activity is never replaced.</p>
                                     </div>
-                                    <div>
-                                      <label className="block text-xs font-semibold text-slate-500 mb-1">Anything else you want? (optional)</label>
-                                      <textarea
-                                        rows={2}
-                                        value={modPlan.notes}
-                                        onChange={(e) => updatePlan({ notes: e.target.value })}
-                                        placeholder="e.g., Use nursing examples. Emphasize interpreting results over computation. One question on ethics. No proofs."
-                                        className="w-full p-2 border border-slate-300 rounded-md"
-                                      />
-                                    </div>
+                                    <textarea
+                                      rows={1}
+                                      aria-label="Anything else you want? (optional)"
+                                      value={modPlan.notes}
+                                      onChange={(e) => updatePlan({ notes: e.target.value })}
+                                      placeholder="Anything else? (optional) e.g., Use nursing examples. Emphasize interpreting results. No proofs."
+                                      className="w-full p-2 border border-slate-300 rounded-md text-[12px]"
+                                    />
+                                    {(() => {
+                                      // What's been changed from the defaults, so nothing that affects the build hides behind the fold.
+                                      const d = DEFAULT_ASSESSMENT_PLAN;
+                                      const changed = [];
+                                      const extraTypes = QUESTION_TYPES.filter((t) => Boolean(modPlan.types[t.id]) !== Boolean(d.types[t.id]) && modPlan.types[t.id]).map((t) => t.label.toLowerCase());
+                                      if (modPlan.include.quiz && extraTypes.length) changed.push(extraTypes.join(", ") + " questions");
+                                      if (modPlan.include.quiz && !modPlan.types.multiple_choice) changed.push("no multiple choice");
+                                      if (Number(modPlan.bankPerOutcome) > 0) changed.push("bank of " + modPlan.bankPerOutcome + " per outcome");
+                                      if (modPlan.include.discussion && (modPlan.discussionStyle || "mix") !== "mix") changed.push("\u201c" + (DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label + "\u201d discussions");
+                                      if (modPlan.include.scenario && String(modPlan.scenarioPages) !== String(d.scenarioPages)) changed.push(modPlan.scenarioPages + "-page case");
+                                      if (modPlan.include.assignment && String(modPlan.assignmentPages) !== String(d.assignmentPages)) changed.push(modPlan.assignmentPages + "-page assignment");
+                                      return (
+                                        <details className="rounded-lg border border-slate-200" data-plan-more open={planMoreOpen || undefined} onToggle={(e) => setPlanMoreOpen(e.currentTarget.open)}>
+                                          <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold text-slate-700">
+                                            More options{changed.length ? <span className="font-normal text-slate-500" data-plan-more-changed>: {changed.join(", ")}</span> : null}
+                                          </summary>
+                                          <div className="px-2.5 pb-2.5 space-y-2.5">
+                                            {modPlan.include.quiz && (
+                                              <div className="space-y-1">
+                                                <div className="text-xs font-semibold text-slate-500">Question types</div>
+                                                <div className="flex flex-wrap gap-3">
+                                                  {QUESTION_TYPES.map((t) => {
+                                                    const suggested = suggestedQuestionTypes(studio.courseCode + " " + studio.courseTitle).includes(t.id);
+                                                    return (
+                                                      <label key={t.id} title={t.hint || ""} data-qtype={t.id} className="flex items-center gap-1.5 text-[12px] text-slate-800">
+                                                        <input type="checkbox" checked={Boolean(modPlan.types[t.id])} onChange={(e) => updatePlan({ types: { ...modPlan.types, [t.id]: e.target.checked } })} />
+                                                        {t.label}
+                                                        {suggested && !modPlan.types[t.id] && <span className="text-[10px] font-semibold text-emerald-700" data-qtype-suggested>(suits this subject)</span>}
+                                                      </label>
+                                                    );
+                                                  })}
+                                                </div>
+                                                {QUESTION_TYPES.some((t) => modPlan.types[t.id] && t.hint) && (
+                                                  <p className="text-[10px] text-slate-500">{QUESTION_TYPES.filter((t) => modPlan.types[t.id] && t.hint).map((t) => t.label + ": " + t.hint.charAt(0).toLowerCase() + t.hint.slice(1)).join(" · ")}</p>
+                                                )}
+                                              </div>
+                                            )}
+                                            <label className="flex items-center gap-2 text-[12px] text-slate-800" data-plan-bank={mod.moduleNumber}
+                                              title="Extra questions, tagged by outcome, for Canvas question banks and random draws. Not shown to students.">
+                                              Question bank
+                                              <select aria-label="Question bank size" value={String(modPlan.bankPerOutcome || 0)} onChange={(e) => updatePlan({ bankPerOutcome: parseInt(e.target.value, 10) || 0 })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                <option value="0">None</option>
+                                                <option value="5">5 per outcome</option>
+                                                <option value="10">10 per outcome</option>
+                                              </select>
+                                              <span className="text-[11px] text-slate-500">for Canvas random draws</span>
+                                            </label>
+                                            {modPlan.include.scenario && (
+                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Applied case:
+                                                <input type="number" min="1" max="10" aria-label="Applied case response length in pages" value={modPlan.scenarioPages} onChange={(e) => updatePlan({ scenarioPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> page response
+                                              </label>
+                                            )}
+                                            {modPlan.include.discussion && (
+                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Discussion style:
+                                                <select data-discussion-style value={modPlan.discussionStyle || "mix"} onChange={(e) => updatePlan({ discussionStyle: e.target.value })} aria-label="Discussion style" className="border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-700">
+                                                  <option value="mix">Mix (a different design each module)</option>
+                                                  {DISCUSSION_DESIGNS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                                                </select>
+                                              </label>
+                                            )}
+                                            {modPlan.include.assignment && (
+                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800">Written assignment:
+                                                <input type="number" min="1" max="20" aria-label="Written assignment length in pages" value={modPlan.assignmentPages} onChange={(e) => updatePlan({ assignmentPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> pages
+                                              </label>
+                                            )}
+                                            {(modPlan.materials.slides || modPlan.materials.notes) && (
+                                              <div className="flex flex-wrap items-center gap-3">
+                                                <LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />
+                                                <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
+                                                  Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
+                                                </button>
+                                              </div>
+                                            )}
+                                            <p className="text-[11px] text-slate-500">
+                                              {studio.apiKey
+                                                ? (safeOerSources.length ? "The AI writes from the module's readings and your notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
+                                                : "Without an AI key, questions come from the reading's key terms and learning objectives, and written work is a template."}
+                                              {" "}Rebuilding materials replaces earlier drafts of the same kind; links, files and a written in-class activity stay.
+                                            </p>
+                                          </div>
+                                        </details>
+                                      );
+                                    })()}
                                     {(() => {
                                       // Student time with these choices (before building), beside the choices that change it.
                                       const est = estimateModuleTime({ plan: modPlan, assess: null, readingWords: readingWordsForModule(mod), mode: "build", extraItems: extraTimeItems(mod) });
@@ -10764,10 +10787,10 @@
                                         <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 text-[12px] text-slate-700 space-y-2" data-update-panel={mod.moduleNumber}>
                                           <div>
                                             <div className="font-semibold text-slate-900">Module {mod.moduleNumber} is built: updating keeps what&rsquo;s there</div>
-                                            <p className="text-[11px] text-slate-600">New parts and question types are added, parts you untick are removed, and everything else (with your edits) stays as it is.</p>
+                                            <p className="text-[11px] text-slate-600">Adds what&rsquo;s new, removes what you untick, keeps the rest.</p>
                                           </div>
                                           <p className={"text-[12px] " + (u.nothing ? "text-slate-500" : "text-indigo-900 font-medium")} data-update-summary>
-                                            {u.nothing ? "Nothing new in the plan yet. Tick a new part or question type above, or pick a part to redo." : "This update will " + u.summary.join("; ") + "."}
+                                            {u.nothing ? "Nothing new yet: tick something above, or pick a part to redo." : "This update will " + u.summary.join("; ") + "."}
                                           </p>
                                           {options.length > 0 && (
                                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -10786,7 +10809,7 @@
                                             </div>
                                           )}
                                           {u.lost.length > 0 && <p className="text-[11px] text-amber-800">{u.redo.length ? "Redone: " + u.redo.map((k) => UPDATE_PART_NAMES[k]).join(", ") + "; your edits to " + (u.redo.length === 1 ? "it" : "them") + " are replaced. " : ""}{u.remove.length ? "Removed: " + u.remove.map((k) => UPDATE_PART_NAMES[k]).join(", ") + ". " : ""}Restore the previous version undoes the update.</p>}
-                                          <p className="text-[11px] text-slate-500">Supporting materials already built have their own redo buttons below.</p>
+                                          
                                         </div>
                                       );
                                     })()}
@@ -10909,7 +10932,7 @@
                                           const none = !(activeAssessData.quiz || []).length;
                                           return (
                                             <div className={"flex items-center justify-between gap-2 flex-wrap p-2 rounded-lg text-[11px] " + (pending || none ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-emerald-50 border border-emerald-200 text-emerald-900")} data-review-bar={mod.moduleNumber}>
-                                              <span>{none ? "This quiz has no questions yet. Add your own below" + (studio.apiKey ? ", or rebuild the module to have the AI write them." : ".") : pending ? pending + " of " + (activeAssessData.quiz || []).length + " questions not reviewed yet. Check each against the reading; built questions can be wrong or too easy." : "All questions reviewed."}</span>
+                                              <span>{none ? "This quiz has no questions yet. Add your own below" + (studio.apiKey ? ", or rebuild the module to have the AI write them." : ".") : pending ? pending + " of " + (activeAssessData.quiz || []).length + " questions not reviewed yet." : "All questions reviewed."}</span>
                                               <span className="flex items-center gap-3">
                                                 {pending > 0 && <button type="button" data-open-review className="font-semibold underline" onClick={() => openQuizReview(mod.moduleNumber)}>Review them one by one</button>}
                                                 {pending > 0 && <button type="button" data-review-all className="font-semibold underline" onClick={() => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: activeAssessData.quiz.map((q) => ({ ...q, needsReview: false })) })}>Mark all reviewed</button>}
@@ -11539,7 +11562,7 @@
                     <div>
                       <h2 className="text-lg font-bold text-slate-900">OER Library and coverage</h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Add open textbooks, then see which book and section covers each course outcome, with the evidence.
+                        Which book and section covers each outcome.
                       </p>
                       {(() => {
                         const nodes = studio.graph.nodes || [];
@@ -11717,7 +11740,7 @@
                           onChange={(e) => { handleUploadResource(e.target.files?.[0]); e.target.value = ""; }}
                           className="w-full text-[11px]"
                         />
-                        <p className="text-[10px] text-slate-500 mt-1">The text stays in this browser. PDFs work best when they have bookmarks for chapters and sections. If you pasted a link above, it&rsquo;s kept as the book&rsquo;s link.</p>
+                        <p className="text-[10px] text-slate-500 mt-1">PDFs with chapter bookmarks work best. The text stays in this browser.</p>
                       <details className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
                         <summary className="cursor-pointer font-bold text-slate-800">Which kind of source to add (how deep the check goes)</summary>
                         <ul className="space-y-0.5">
@@ -11915,7 +11938,7 @@
                             <p className="text-[11px] text-slate-500 max-w-2xl">
                               {Object.values(studio.aiAuditMap || {}).some((a) => a?.aiReview)
                                 ? "Showing the AI review for each outcome; the keyword check's evidence is under each one. Open the sections to confirm."
-                                : "Showing the keyword check. Run Review with AI to have the AI compare outcomes with each book's outline by meaning. Open the sections to confirm."}
+                                : "Keyword check. Review with AI compares by meaning."}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px]">
@@ -12086,10 +12109,90 @@
                     <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">All quiz questions (QTI 1.2)</button>
                   </div>
                   {(() => {
+                    // Outcome alignment: one row per outcome, one column per module. Each cell shows whether the
+                    // outcome is taught there, how the reading covers it, and the graded work there.
+                    const rows = alignmentRows();
+                    if (!rows.length) return null;
+                    const counts = {};
+                    rows.forEach((r) => { counts[r.status] = (counts[r.status] || 0) + 1; });
+                    const shown = alignFilter ? rows.filter((r) => r.status === alignFilter) : rows;
+                    const tone = { aligned: "bg-emerald-50 text-emerald-800 border-emerald-200", below: "bg-amber-50 text-amber-900 border-amber-300", noreading: "bg-amber-50 text-amber-900 border-amber-300", unassessed: "bg-rose-50 text-rose-800 border-rose-200", unplaced: "bg-slate-100 text-slate-700 border-slate-300" };
+                    const dot = { covered: "bg-emerald-500", partial: "bg-amber-400", missing: "bg-rose-500", unchecked: "bg-slate-300" };
+                    const KIND = { Q: "Quiz", C: "Applied case", D: "Discussion", A: "Written assignment", L: "Lab or skills activity", O: "Your own assessment" };
+                    const openPlan = (n) => { goToModule(n); setOpenAssessModNum(n); setPlanOpenModNum(n); };
+                    const fixFor = (r) => {
+                      const first = r.mods[0] && r.mods[0].moduleNumber;
+                      if (r.status === "unplaced") return { text: "Place in a module", run: () => setActiveTab("modules") };
+                      if (r.status === "unassessed" && first) return { text: "Add graded work", run: () => openPlan(first) };
+                      if (r.status === "below" && first) return { text: "Add a case or essay", run: () => openPlan(first) };
+                      if (r.status === "noreading") return { text: "Find a reading", run: () => setActiveTab("oer") };
+                      return null;
+                    };
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-alignment-map>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h2 className="text-lg font-bold text-slate-900">Outcome alignment</h2>
+                          <button type="button" data-new-outcome="map" onClick={() => openNewOutcome(null)} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new outcome</button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 text-[12px]" role="group" aria-label="Show outcomes by status" data-align-summary>
+                          <button type="button" aria-pressed={!alignFilter} onClick={() => setAlignFilter(null)} className={"px-2 py-0.5 rounded-full border " + (!alignFilter ? "bg-slate-800 text-white border-slate-800" : "border-slate-300 text-slate-700")}>All {rows.length}</button>
+                          {["aligned", "unassessed", "below", "noreading", "unplaced"].filter((k) => counts[k]).map((k) => (
+                            <button key={k} type="button" data-align-filter={k} aria-pressed={alignFilter === k} onClick={() => setAlignFilter(alignFilter === k ? null : k)}
+                              className={"px-2 py-0.5 rounded-full border font-semibold " + (alignFilter === k ? "ring-2 ring-slate-700 " : "") + tone[k]}>{counts[k]} {ALIGN_LABEL[k].toLowerCase()}</button>
+                          ))}
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="text-left text-[12px] border-collapse">
+                            <caption className="sr-only">Outcomes by module: reading coverage and graded work in each module</caption>
+                            <thead>
+                              <tr className="text-slate-600">
+                                <th scope="col" className="p-1.5 border-b min-w-[16rem]">Outcome</th>
+                                {modules.map((m) => <th key={m.moduleNumber} scope="col" className="p-1.5 border-b text-center w-12"><button type="button" onClick={() => goToModule(m.moduleNumber)} title={OerRemixCore.stripModulePrefix(m.title)} className="text-indigo-700 hover:underline">M{m.moduleNumber}</button></th>)}
+                                <th scope="col" className="p-1.5 border-b">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {shown.map((r) => {
+                                const fix = fixFor(r);
+                                return (
+                                  <tr key={r.node.id} className="align-top" data-align-row={r.status}>
+                                    <th scope="row" className="p-1.5 border-b font-normal">
+                                      <span className="font-semibold text-slate-900">{r.node.label}</span> <span className="text-[10px] text-slate-500">{r.node.bloom}</span>
+                                      <span className="block text-[11px] text-slate-500 leading-snug">{studentObjective(r.node)}</span>
+                                    </th>
+                                    {modules.map((m) => {
+                                      const c = r.cells[m.moduleNumber];
+                                      return (
+                                        <td key={m.moduleNumber} className={"p-1 border-b text-center " + (c ? "bg-indigo-50/40" : "")} data-align-cell={m.moduleNumber}
+                                          title={c ? "Module " + m.moduleNumber + ": " + (c.kinds.length ? c.kinds.map((k) => KIND[k]).join(", ") : "no graded work") + (c.practice ? "; practice" : "") : undefined}>
+                                          {c && (
+                                            <span className="inline-flex flex-col items-center gap-0.5">
+                                              <span aria-hidden="true" className={"w-2 h-2 rounded-full " + dot[r.reading]} />
+                                              <span className="font-mono text-[11px] font-semibold text-slate-800">{c.kinds.join("") || <span className="text-rose-600">–</span>}</span>
+                                            </span>
+                                          )}
+                                        </td>
+                                      );
+                                    })}
+                                    <td className="p-1.5 border-b whitespace-nowrap">
+                                      <span className={"inline-block px-1.5 py-0.5 rounded border text-[11px] font-semibold " + tone[r.status]}>{ALIGN_LABEL[r.status]}</span>
+                                      {fix && <button type="button" data-align-fix={r.status} onClick={fix.run} className="block mt-1 text-[11px] font-semibold text-indigo-700 underline">{fix.text}</button>}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <p className="text-[11px] text-slate-500" data-align-key>
+                          Dot: reading covers it <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 align-middle" /> fully, <span className="inline-block w-2 h-2 rounded-full bg-amber-400 align-middle" /> partly, <span className="inline-block w-2 h-2 rounded-full bg-rose-500 align-middle" /> not at all. Letters: graded work in that module (Q quiz, C case, D discussion, A assignment, L lab, O your own; – none).
+                        </p>
+                      </div>
+                    );
+                  })()}
+                  {(() => {
                     const checks = designReview();
                     const todo = checks.filter((c) => c.ok === false);
-                    const rows = alignmentRows();
-                    const tone = { aligned: "bg-emerald-50 text-emerald-800 border-emerald-200", below: "bg-amber-50 text-amber-900 border-amber-300", noreading: "bg-amber-50 text-amber-900 border-amber-300", unassessed: "bg-rose-50 text-rose-800 border-rose-200", unplaced: "bg-rose-50 text-rose-800 border-rose-200" };
                     return (
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-design-review>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -12111,29 +12214,7 @@
                             </li>
                           ))}
                         </ul>
-                        <details className="border-t border-slate-100 pt-2" data-alignment-map>
-                          <summary className="cursor-pointer text-sm font-bold text-slate-900">Outcome alignment map ({rows.filter((r) => r.status === "aligned").length} of {rows.length} aligned)</summary>
-                          <p className="text-[11px] text-slate-500 mt-1">Each outcome, its modules, how well the readings cover it, the practice students get and the graded work that shows it. “Assessed below its level” means the graded work can&rsquo;t show the thinking the outcome asks for, such as an Analyze outcome tested only with recall questions.</p>
-                          <button type="button" data-new-outcome="map" onClick={() => openNewOutcome(null)} className="mt-1.5 text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new outcome the syllabus missed</button>
-                          <div className="overflow-x-auto mt-2">
-                            <table className="w-full text-left text-[12px] border-collapse">
-                              <thead><tr className="text-slate-600"><th scope="col" className="p-1.5 border-b">Outcome</th><th scope="col" className="p-1.5 border-b">Modules</th><th scope="col" className="p-1.5 border-b">Readings</th><th scope="col" className="p-1.5 border-b">Practice</th><th scope="col" className="p-1.5 border-b">Graded work</th><th scope="col" className="p-1.5 border-b">Status</th></tr></thead>
-                              <tbody>
-                                {rows.map((r) => (
-                                  <tr key={r.node.id} className="align-top" data-align-row={r.status}>
-                                    <td className="p-1.5 border-b"><span className="font-semibold text-slate-900">{r.node.label}</span> <span className="text-[10px] text-slate-500">({r.node.bloom})</span></td>
-                                    <td className="p-1.5 border-b whitespace-nowrap">{r.mods.length ? r.mods.map((m) => <button key={m.moduleNumber} type="button" onClick={() => goToModule(m.moduleNumber)} className="text-blue-700 hover:underline mr-1">M{m.moduleNumber}</button>) : "—"}</td>
-                                    <td className="p-1.5 border-b">{r.reading === "covered" ? "Covered" : r.reading === "partial" ? "Partly" : r.reading === "missing" ? "None" : "Not checked"}</td>
-                                    <td className="p-1.5 border-b">{r.practice.length ? r.practice.slice(0, 3).join("; ") + (r.practice.length > 3 ? "; +" + (r.practice.length - 3) : "") : "—"}</td>
-                                    <td className="p-1.5 border-b">{r.graded.length ? r.graded.slice(0, 3).join("; ") + (r.graded.length > 3 ? "; +" + (r.graded.length - 3) : "") : "—"}</td>
-                                    <td className="p-1.5 border-b"><span className={"inline-block px-1.5 py-0.5 rounded border text-[11px] font-semibold " + tone[r.status]}>{ALIGN_LABEL[r.status]}</span></td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </details>
-                        <p className="text-[10px] text-slate-500">Checks informed by the <a href="https://oscqr.suny.edu/" target="_blank" rel="noopener" className="underline">OSCQR course design rubric</a> (Online Learning Consortium, originally developed by SUNY Online; CC BY 4.0), adapted for what the app can see.</p>
+                        <p className="text-[10px] text-slate-500">Based on the <a href="https://oscqr.suny.edu/" target="_blank" rel="noopener" className="underline">OSCQR rubric</a> (OLC / SUNY Online, CC BY 4.0).</p>
                       </div>
                     );
                   })()}
@@ -12340,7 +12421,7 @@
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-readiness>
                     <div>
                       <h2 className="text-lg font-bold text-slate-900">Export {studio.courseCode}: {studio.courseTitle}</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">Download the course for your LMS, share documents, or keep a backup.</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Your LMS file, documents and backups.</p>
                     </div>
                     {(() => {
                       const items = readinessItems();
@@ -12372,7 +12453,7 @@
                     <div className="max-w-2xl">
                       <div className="text-xs font-bold text-indigo-900">Course reader: Pressbooks, EPUB or a website</div>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        Publishes the readings you chose for each module as one book, with license checks and attributions. You can also edit or adapt the readings&rsquo; text there.
+                        The module readings as one book, with license checks and attributions.
                         {remixOerItems.length > 0 && <strong className="text-indigo-800"> {remixOerItems.length} reading{remixOerItems.length === 1 ? "" : "s"} so far.</strong>}
                       </p>
                     </div>
@@ -12394,7 +12475,7 @@
                           </div>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Canvas Common Cartridge Package (.imscc)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            In Canvas&rsquo;s own course-export format: each module becomes a Canvas module with real pages (overview and readings), materials as pages, files and practice quizzes, an ungraded check-in, assignments with any case data, and a graded quiz. Import via <em>Canvas Settings → Import Course Content → Canvas Course Export Package</em>.</p>
+                            The whole course as Canvas modules, pages, quizzes and assignments. Import via <em>Settings → Import Course Content → Canvas Course Export Package</em>.</p>
                           <div className="mt-2 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2 text-xs" data-lms-schedule>
                             <label className="flex items-start gap-2">
                               <input type="checkbox" className="mt-0.5" checked={lmsSchedule.gradedItems !== false} onChange={(e) => setLmsSchedule({ gradedItems: e.target.checked })} />
@@ -12435,7 +12516,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Brightspace D2L &amp; Blackboard Ultra</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Common Cartridge / QTI 1.2 &amp; Linked HTML</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Import the quiz questions (QTI 1.2) into the course&rsquo;s question library, and the module pages as HTML. The Canvas cartridge above uses Canvas&rsquo;s own format, so it isn&rsquo;t the best fit for these systems.
+                            Quizzes (QTI 1.2) and module pages (HTML) for other learning systems.
                           </p>
                         </div>
                         <div className="flex flex-col sm:flex-row gap-2">
@@ -12461,7 +12542,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200">Moodle LMS</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Native Moodle XML Question Bank (.xml)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Formatted specifically for <em>Moodle Question Bank → Import → Moodle XML format</em>, preserving category structure, answer weights, and OER-grounded feedback.
+                            For <em>Moodle Question Bank → Import → Moodle XML</em>.
                           </p>
                         </div>
                         <button
@@ -12478,7 +12559,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">Universal Web / Print</span>
                           <h4 className="text-sm font-bold text-slate-900 pt-1">Accessible HTML Module Reader (.html)</h4>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Clean, WCAG-friendly HTML packet with live clickable OER links, module outcomes, active learning prompts, and Open Pedagogy assignments.
+                            An accessible web page of the course, with reading links.
                           </p>
                         </div>
                         <button
@@ -12502,7 +12583,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Syllabus &amp; Schedule</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">Course Syllabus (.md)</h4>
                           <p className="text-xs text-slate-600 mt-1">
-                            Complete syllabus with outcomes, clickable OER hyperlinks, Student IP/Opt-Out policy, and weekly schedule.
+                            Outcomes, readings, policies and the weekly schedule.
                           </p>
                         </div>
                         <button
@@ -12519,7 +12600,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">IAI Articulation</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">IAI Panel Packet (.md)</h4>
                           <p className="text-xs text-slate-600 mt-1">
-                            Transfer alignment matrix, live OER links, multi-signal audit evidence, and your panel notes from Transfer Alignment.
+                            The transfer alignment, with reading links and your notes.
                           </p>
                         </div>
                         <button
@@ -12536,7 +12617,7 @@
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">Archive / Share</span>
                           <h4 className="text-sm font-bold text-slate-900 mt-1.5">Studio JSON Snapshot (.json)</h4>
                           <p className="text-xs text-slate-600 mt-1">
-                            Everything in this course, in one file. Restore it from Manage courses → Restore from a backup (also on another computer). The Back up button at the top does the same.
+                            The whole course in one file. Restore it from Manage courses.
                           </p>
                         </div>
                         <button
