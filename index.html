@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-13" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-14" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-13"></script>
+  <script defer src="assets/theme.js?v=2027-02-14"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-13"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-14"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-13"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-13"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-13"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-13"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-13"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-13"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-13"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-13"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-13"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-13"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-13"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-13"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-13"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-14"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-14"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-14"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-14"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-14"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-14"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-14"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-14"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-14"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-14"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-14"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-14"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-14"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1144,7 +1144,13 @@
       bankSize: null,
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false },
+      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false, exam: false },
+      // In Canvas: the quiz gives everyone the same questions ("same"), or each student a random draw from the
+      // quiz and its bank together ("random"; needs a bank).
+      quizDraw: "same",
+      // A cumulative exam at the end of this module: covering Modules `from` to this one, `count` questions, from
+      // earlier quizzes and banks ("reuse"), new questions ("new"), or half and half ("mix"); `recent` weights later modules more.
+      exam: { from: 1, count: 30, source: "mix", recent: false },
       // Supporting materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -1157,6 +1163,13 @@
       readingPurpose: "understand",
       readingPagesOverride: ""
     };
+    // Copying one module's plan to others (Apply to all, build every module): each module keeps its own notes,
+    // reading length and exam, since an exam belongs where the instructor put it.
+    function withSharedPlan(target, source) {
+      const own = normalizePlan(target);
+      const { notes, readingPagesOverride, exam, ...shared } = normalizePlan(source);
+      return { ...own, ...shared, include: { ...shared.include, exam: own.include.exam }, exam: own.exam };
+    }
     function normalizePlan(plan) {
       const p = plan || {};
       return {
@@ -1164,6 +1177,7 @@
         ...p,
         types: { ...DEFAULT_ASSESSMENT_PLAN.types, ...(p.types || {}) },
         include: { ...DEFAULT_ASSESSMENT_PLAN.include, ...(p.include || {}) },
+        exam: { ...DEFAULT_ASSESSMENT_PLAN.exam, ...(p.exam || {}) },
         materials: { ...DEFAULT_ASSESSMENT_PLAN.materials, ...(p.materials || {}) }
       };
     }
@@ -1224,6 +1238,40 @@
       });
       return { kept, dropped };
     }
+    // Cumulative exam: which modules it covers (from..this one), and the questions it reuses from them.
+    function examRange(spec, n) {
+      const from = Math.max(1, Math.min(n, parseInt(spec && spec.from, 10) || 1));
+      return { from, to: n, list: Array.from({ length: n - from + 1 }, (_, i) => from + i) };
+    }
+    function examCountsFor(spec, hasAi) {
+      const count = Math.max(5, Math.min(100, parseInt(spec && spec.count, 10) || 30));
+      const source = hasAi ? (spec && spec.source) || "mix" : "reuse";
+      const nNew = source === "new" ? count : source === "mix" ? Math.round(count / 2) : 0;
+      return { count, nNew, nReuse: count - nNew, source };
+    }
+    // Spreads `want` questions over the covered modules' pools (their quizzes and banks): evenly, or more from
+    // later modules when `recent`; a module with too few questions passes its share on. Picks at random, skips
+    // near-copies, and returns what it picked plus how many more were wanted than the pools held.
+    function pickExamQuestions(pools, want, { recent = false } = {}) {
+      const mods = pools.filter((p) => p.questions.length);
+      if (!mods.length || want <= 0) return { picked: [], short: Math.max(0, want) };
+      const w = mods.map((_, i) => (recent && mods.length > 1 ? 1 + i / (mods.length - 1) : 1));
+      const wSum = w.reduce((a, b) => a + b, 0);
+      const share = mods.map((m, i) => Math.min(m.questions.length, Math.floor((want * w[i]) / wSum)));
+      let left = want - share.reduce((a, b) => a + b, 0);
+      for (let pass = 0; left > 0 && pass < 200; pass++) {
+        let moved = false;
+        for (let i = mods.length - 1; i >= 0 && left > 0; i--) if (share[i] < mods[i].questions.length) { share[i] += 1; left -= 1; moved = true; }
+        if (!moved) break;
+      }
+      const shuffle = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [b[i], b[k]] = [b[k], b[i]]; } return b; };
+      const picked = [];
+      mods.forEach((m, i) => {
+        const { kept } = dropSimilar(shuffle(m.questions), picked);
+        kept.slice(0, share[i]).forEach((q) => picked.push({ ...q, examFrom: m.moduleNumber }));
+      });
+      return { picked, short: Math.max(0, want - picked.length) };
+    }
     // Splits the question count across the chosen types (e.g. 5 over MC + T/F -> 3 + 2).
     function questionCountsForPlan(plan) {
       const p = normalizePlan(plan);
@@ -1244,7 +1292,7 @@
         ? "starting templates with [bracketed] parts for you to fill in"
         : "simpler questions made without AI from the reading's key terms and learning objectives";
     }
-    const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity" };
+    const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity", exam: "exam" };
     function assessmentUpdate(plan, ex, { redo = [], materials = [], outcomeIds = [], hasAi = true } = {}) {
       const p = normalizePlan(plan);
       const counts = questionCountsForPlan(p);
@@ -1252,9 +1300,11 @@
       const per = bankPerOutcomeFor(plan, outcomeIds.length);
       const e = ex || {};
       const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).length > 0,
-        scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills) };
+        scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills),
+        exam: Boolean(e.exam && (e.exam.questions || []).length) };
       const want = { quiz: sum(counts) > 0, checkin: p.include.checkin !== false, bank: per > 0,
-        scenario: Boolean(p.include.scenario), discussion: Boolean(p.include.discussion), assignment: Boolean(p.include.assignment), skills: Boolean(p.include.skills) };
+        scenario: Boolean(p.include.scenario), discussion: Boolean(p.include.discussion), assignment: Boolean(p.include.assignment), skills: Boolean(p.include.skills),
+        exam: Boolean(p.include.exam) };
       const parts = Object.keys(UPDATE_PART_NAMES);
       const add = parts.filter((k) => want[k] && !has[k]);
       const remove = parts.filter((k) => has[k] && !want[k]);
@@ -1360,6 +1410,14 @@
       if (p.include.assignment) items.push({ label: "Written assignment", minutes: (parseFloat(p.assignmentPages) || 2) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.assignmentPages) || 2) + " page(s) × 2 h (Rice estimator)" });
       if (p.include.discussion) items.push({ label: "Discussion", minutes: TIME_ASSUMPTIONS.discussionMin, basis: "250-word post + two 100-word replies at 250 words/hour" });
       if (p.include.lab) items.push({ label: "Simulation lab", minutes: TIME_ASSUMPTIONS.labMin, basis: TIME_ASSUMPTIONS.labMin + " min (app assumption)" });
+      if (p.include.exam) {
+        const eq = (assess && assess.exam && assess.exam.questions) || [];
+        const n = eq.length || Math.max(5, Math.min(100, parseInt(p.exam.count, 10) || 30));
+        const essays = eq.filter((q) => q.type === "essay").length, sa = eq.filter((q) => q.type === "short_answer").length;
+        const obj = n - essays - sa;
+        items.push({ label: "Exam", minutes: obj * TIME_ASSUMPTIONS.objectiveQuestionMin + sa * TIME_ASSUMPTIONS.shortAnswerMin + essays * TIME_ASSUMPTIONS.essayMin,
+          basis: n + " questions" + (essays || sa ? " (" + [sa ? sa + " short answer" : "", essays ? essays + " essay" : ""].filter(Boolean).join(", ") + ")" : "") + " (app assumption: " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min per objective question; studying not counted)" });
+      }
       items.push(...extraItems);
       const total = items.reduce((t, i) => t + i.minutes, 0);
       return { items, totalMinutes: total, hasUnknown: items.some((i) => i.unknown) };
@@ -2812,6 +2870,66 @@
       );
     }
 
+    // The module's cumulative exam: its questions grouped by the module each covers, marked reused or new.
+    function ExamPanel({ exam, moduleNumber, onChange, onDownload, redo }) {
+      const qs = (exam && exam.questions) || [];
+      const [editing, setEditing] = useState(null);
+      const save = () => { onChange({ ...exam, questions: qs.map((x) => (x === editing.orig ? { ...editing.q, needsReview: false } : x)) }); setEditing(null); };
+      const groups = [];
+      qs.forEach((q) => { const k = q.examFrom || 0; let g = groups.find((x) => x.k === k); if (!g) { g = { k, items: [] }; groups.push(g); } g.items.push(q); });
+      groups.sort((a, b) => a.k - b.k);
+      const pending = qs.filter((q) => q.needsReview).length;
+      const span = exam ? (exam.from === exam.to ? "Module " + exam.to : "Modules " + exam.from + "–" + exam.to) : "";
+      return (
+        <div className="flex items-start gap-2">
+        <details className="flex-1 min-w-0 p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/30" data-exam={moduleNumber}>
+          <summary className="cursor-pointer font-bold text-slate-800">
+            Exam: {qs.length} question{qs.length === 1 ? "" : "s"} covering {span}
+            <span className="ml-2 font-normal text-[11px] text-slate-500">graded; Canvas: Module {moduleNumber} Exam{pending ? " · " + pending + " new to review" : ""}</span>
+          </summary>
+          <div className="mt-2 space-y-3 text-[12px]">
+            {pending > 0 && (
+              <p className="text-[11px] text-amber-900">{pending} new question{pending === 1 ? "" : "s"} to review.{" "}
+                <button type="button" data-exam-review-all className="font-semibold underline" onClick={() => onChange({ ...exam, questions: qs.map((q) => ({ ...q, needsReview: false })) })}>Mark all reviewed</button></p>
+            )}
+            {groups.map((g) => (
+              <div key={g.k} data-exam-group={g.k}>
+                <div className="text-[11px] font-bold text-slate-700 mb-1">{g.k ? "Module " + g.k : "Other"} · {g.items.length}</div>
+                <ol className="space-y-1 list-decimal pl-5">
+                  {g.items.map((q, i) => (
+                    <li key={i} className="pl-1 space-y-1" data-exam-q>
+                      {editing && editing.orig === q ? (
+                        <div className="space-y-2 p-2 rounded-lg border border-indigo-200 bg-white" data-exam-editor>
+                          <QuestionEditFields q={editing.q} name={"eq-" + g.k + "-" + i} onChange={(patch) => setEditing((cur) => ({ ...cur, q: { ...cur.q, ...patch } }))} />
+                          <div className="flex gap-2">
+                            <button type="button" data-exam-save onClick={save} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Save</button>
+                            <button type="button" onClick={() => setEditing(null)} className="px-3 py-1 rounded border border-slate-300 font-semibold">Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-slate-900"><MathText text={q.question} />{" "}
+                            <span className={"text-[10px] font-semibold " + (q.examNew ? "text-indigo-700" : "text-slate-500")}>{q.examNew ? (q.needsReview ? "new, to review" : "new") : "reused"}</span></p>
+                          <div className="text-[12px]"><QuestionAnswers q={q} /></div>
+                        </>
+                      )}
+                      <span className="flex gap-3 text-[11px]">
+                        {!(editing && editing.orig === q) && <button type="button" data-exam-edit onClick={() => setEditing({ orig: q, q: { ...q } })} className="font-semibold text-slate-700 hover:underline">Edit</button>}
+                        <button type="button" data-exam-remove onClick={() => onChange({ ...exam, questions: qs.filter((x) => x !== q) })} className="font-semibold text-rose-700 hover:underline">Remove</button>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+            {qs.length > 0 && <button type="button" data-exam-download onClick={onDownload} className="font-semibold underline text-slate-600">Download this exam (.xml) for another LMS</button>}
+          </div>
+        </details>
+        {qs.length > 0 && redo}
+        </div>
+      );
+    }
+
     // Per-question extras: the pairs of a matching question, and an optional image (any type) with alt text
     // and a credit line, for art, anatomy, maps or diagrams. Images are linked by address, not stored here.
     function QuestionExtras({ q, onChange }) {
@@ -4201,15 +4319,27 @@
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
           if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
           if (bankWanted(plan) && !(existing.bank || []).length) rebuildSet.add("bank");
+          if (plan.include?.exam && !((existing.exam && existing.exam.questions) || []).length) rebuildSet.add("exam");
           WRITTEN_KEYS.forEach((k) => { if (plan.include?.[k] && !existing[k]) rebuildSet.add(k); });
         }
         const writtenOnly = rebuildSet ? new Set(WRITTEN_KEYS.filter((k) => rebuildSet.has(k))) : null;
         const rebuilding = Boolean(rebuildSet);
         const retryParts = rebuildSet
-          ? [...new Set(["quiz", "checkin", "bank"].filter((k) => rebuildSet.has(k)).concat(quizTopUp ? ["quiz"] : [], upd.bankTopUp ? ["bank"] : [], writtenOnly.size ? ["written"] : []))]
+          ? [...new Set(["quiz", "checkin", "bank", "exam"].filter((k) => rebuildSet.has(k)).concat(quizTopUp ? ["quiz"] : [], upd.bankTopUp ? ["bank"] : [], writtenOnly.size ? ["written"] : []))]
           : Array.isArray(opts.retryParts) && opts.retryParts.length
             ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : [p])))]
             : null;
+        // The cumulative exam: built with the module (after its quiz and bank, which it can draw on), when added,
+        // redone, or asked for again by Try again.
+        const doExam = Boolean(plan.include?.exam) && (rebuildSet ? rebuildSet.has("exam") : !retryParts || retryParts.includes("exam"));
+        const examSpan = examRange(plan.exam, mod.moduleNumber);
+        const examPools = (curQuiz, curBank) => examSpan.list.map((k) => {
+          const a = k === mod.moduleNumber ? { quiz: curQuiz, bank: curBank } : moduleAssessmentsRef.current[k] || {};
+          return { moduleNumber: k, questions: [...(a.quiz || []), ...(a.bank || [])].filter((q) => q && String(q.question || "").trim())
+            .map(({ needsReview, outcomeId, outcomeLabel, examFrom, ...q }) => q) };
+        });
+        const examMods = (studio.generatedModulePlan?.modules || []).filter((m) => examSpan.list.includes(m.moduleNumber));
+        let examBuilt = null;
         // A written piece is asked for when the plan includes it and (when rebuilding some) it was picked.
         const wantW = (k) => Boolean(plan.include?.[k]) && (!writtenOnly || writtenOnly.has(k));
         const retryQuizMissing = !rebuilding && retryParts && retryParts.includes("quiz")
@@ -4224,6 +4354,7 @@
           wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
           wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
           wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
+          doExam ? { id: "assess:exam", part: "exam", label: "Exam: " + examCountsFor(plan.exam, Boolean(studio.apiKey)).count + " questions covering Module" + (examSpan.from === examSpan.to ? " " + examSpan.to : "s " + examSpan.from + "–" + examSpan.to) } : null,
           bankWanted(plan) ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : (() => { const nO = Math.max(1, getModuleOerCoverageStatus(mod).mappedNodes.length); return "Question bank (" + bankPerOutcomeFor(plan, nO) * nO + " questions)"; })() } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
@@ -4603,6 +4734,49 @@
               const leftOut = dropped.length - replaced.length;
               bankSimilar = { dropped: dropped.length, replaced: replaced.length };
             }
+            // The exam: reused questions from the covered modules, then new ones from the AI, each part focused on
+            // one module so the exam spreads across them; new ones too close to anything reused or in the pools go.
+            if (doExam) {
+              const ex = examCountsFor(plan.exam, true);
+              const pools = examPools(quiz, bank);
+              const reuse = pickExamQuestions(pools, ex.nReuse, { recent: plan.exam.recent });
+              const need = ex.nNew + reuse.short;
+              let fresh = [];
+              let examErr = null;
+              if (need > 0) {
+                const outcomesOf = (m) => getModuleOerCoverageStatus(m).mappedNodes.map((x) => x.description || x.label);
+                const examContext = "Course: " + studio.courseCode + " - " + studio.courseTitle + "\n" +
+                  "Students: " + (STUDENT_LEVELS.find((x) => x.id === studentLevelId) || STUDENT_LEVELS[2]).audience + "\n" +
+                  "The exam covers these modules:\n" + examMods.map((m) => "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title) + (outcomesOf(m).length ? " (outcomes: " + outcomesOf(m).join(" | ") + ")" : "")).join("\n") + "\n" +
+                  (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
+                const examTypes = questionCountsForPlan({ ...plan, quizCount: need, include: { ...plan.include, quiz: true } });
+                const list = total(examTypes) ? flat(examTypes) : Array.from({ length: need }, () => "multiple_choice");
+                // at least one part per covered module (when there are enough questions), so each gets new ones
+                const nParts = Math.max(Math.ceil(list.length / BATCH), Math.min(list.length, examMods.length));
+                // later modules get more parts when the plan says so
+                const order = examMods.map((m) => m.moduleNumber);
+                const weights = order.map((_, i) => (plan.exam.recent && order.length > 1 ? 1 + i / (order.length - 1) : 1));
+                const focusFor = (k) => { let x = ((k + 0.5) / nParts) * weights.reduce((a, b) => a + b, 0); for (let i = 0; i < order.length; i++) { x -= weights[i]; if (x <= 0) return order[i]; } return order[order.length - 1]; };
+                const parts = Array.from({ length: nParts }, () => []);
+                list.forEach((t, i) => parts[i % nParts].push(t));
+                const avoidText = [...reuse.picked, ...pools.flatMap((p) => p.questions)].slice(0, 60).map((q) => "\"" + String(q.question || "").slice(0, 100) + "\"").join("; ");
+                const examPrompt = (focus) => (b) => "Write questions for a cumulative exam in a college course.\n" + examContext +
+                  "These questions should focus on Module " + focus + ", and a few can connect it to ideas from other modules on the exam.\n" +
+                  "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
+                  "Most questions should ask students to apply ideas, not just recall them.\n" + levelGuidance(opts.levelFeedback || levelFeedback, "quiz") + oneOffLine +
+                  "Don't repeat or closely paraphrase these questions from the course's quizzes and banks: " + avoidText + "\n" +
+                  "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
+                const res = await Promise.allSettled(parts.map((part, k) => askBatch({ counts: fromFlat(part) }, 0, examPrompt(focusFor(k))).then((r) => ({ ...r, focus: focusFor(k) }))));
+                const stopE = res.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
+                if (stopE) throw stopE.reason;
+                const got = res.flatMap((r) => (r.status === "fulfilled" ? r.value.qs.map(normQ).filter(Boolean).map((q) => ({ ...q, examFrom: r.value.focus, examNew: true, needsReview: true })) : []));
+                examErr = (res.find((r) => r.status === "rejected") || {}).reason || (res.flatMap((r) => (r.status === "fulfilled" ? r.value.fails : []))[0] || {}).err || null;
+                fresh = dropSimilar(got, [...reuse.picked, ...pools.flatMap((p) => p.questions)]).kept.slice(0, need);
+              }
+              examBuilt = { questions: [...reuse.picked, ...fresh], from: examSpan.from, to: examSpan.to, source: ex.source, count: ex.count, builtAt: new Date().toISOString() };
+              const shortBy = ex.count - examBuilt.questions.length;
+              if (shortBy > 0) aiMissed.push({ part: "exam", what: shortBy + " exam question" + (shortBy === 1 ? "" : "s"), why: examErr ? friendlyWhy(examErr) : "the rest were too close to questions already in the course", rows: ["assess:exam"] });
+            }
             // Check-in: its own small request.
             let checkIn = prev.checkIn || [];
             if (doCheck) {
@@ -4659,6 +4833,7 @@
                   (m.fromBookCount ? ", so the app filled in " + m.fromBookCount + " simpler question" + (m.fromBookCount === 1 ? "" : "s") + " itself, from the reading's key terms and objectives" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
               } else if (m.part === "checkin") parts.push("The AI didn't answer for the check-in (" + m.why + "), so the app made simpler check-in questions itself, from the reading's key terms and objectives.");
+              else if (m.part === "exam") parts.push("The AI didn't write " + m.what + " (" + m.why + "), so the exam is that much shorter than planned.");
               else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ")" + (m.fromBookCount ? ", so the app filled in simpler questions itself, from the reading's key terms and objectives" : "") + ".");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so you have templates to fill in.");
             });
@@ -4748,6 +4923,14 @@
             readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
           };
+          // The exam: without AI it's made from the covered modules' quizzes and banks only.
+          if (doExam && !examBuilt) {
+            const ex = examCountsFor(plan.exam, false);
+            const r = pickExamQuestions(examPools(built.quiz || [], built.bank || []), ex.count, { recent: plan.exam.recent });
+            examBuilt = { questions: r.picked, from: examSpan.from, to: examSpan.to, source: "reuse", count: ex.count, builtAt: new Date().toISOString() };
+            if (r.short > 0) built.planNote = (built.planNote ? built.planNote + " " : "") + "The exam has " + r.picked.length + " of " + ex.count + " questions: the quizzes and banks of Modules " + examSpan.from + "–" + examSpan.to + " don't have more" + (studio.apiKey ? "." : ". Build question banks for those modules, or add an AI key to have new questions written.");
+          }
+          built.exam = doExam ? examBuilt : plan.include.exam ? (existing && existing.exam) || null : null;
           // Every piece of written work has a rubric: the AI's, the one it had, or a default to edit.
           {
             const CEr = window.CourseExtras;
@@ -5027,7 +5210,7 @@
         return next;
       };
       // Where each redoable part lives in a module's built assessments.
-      const PART_FIELD = { quiz: "quiz", checkin: "checkIn", bank: "bank", scenario: "scenario", discussion: "discussion", assignment: "assignment", skills: "skills" };
+      const PART_FIELD = { quiz: "quiz", checkin: "checkIn", bank: "bank", scenario: "scenario", discussion: "discussion", assignment: "assignment", skills: "skills", exam: "exam" };
 
       // A title counts as the teacher's own only if the app recorded the one it generated and it differs.
       const titleWasEdited = (m) => Boolean(m.title) && m.autoTitle !== undefined && m.title !== m.autoTitle;
@@ -6930,9 +7113,8 @@
       // What applying one module's plan to every module would do: build the unbuilt ones in full, and update the
       // built ones (keep, add what's new, redo the parts picked for every module, remove what the plan dropped).
       const planBuildAll = (d) => {
-        const { notes, readingPagesOverride, ...shared } = normalizePlan(d.plan);
         const isBuilt = (m) => Boolean(moduleAssessments[m.moduleNumber] && (moduleAssessments[m.moduleNumber].generatedAt || (moduleAssessments[m.moduleNumber].quiz || []).length));
-        const nextModules = modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m));
+        const nextModules = modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: m.moduleNumber === d.fromMod ? normalizePlan(d.plan) : withSharedPlan(m.assessmentPlan, d.plan) } : m));
         const targets = nextModules.filter((m) => (m.assessmentMode || "build") === "build");
         const build = [], update = [], upToDate = [], left = [];
         targets.forEach((m) => {
@@ -8129,7 +8311,8 @@
 
           // Each module: overview, readings, materials, check-in, graded work, quiz.
           let slideFailures = 0;
-          let banksExported = 0, reviewsExported = 0;
+          let banksExported = 0, reviewsExported = 0, examsExported = 0;
+          const randomDraws = [];
           const checkInsFromBook = [];
           const noCheckIn = [];
           let oldPractice = 0;
@@ -8213,8 +8396,28 @@
               reviewsExported += 1;
             }
 
+            // Random draw (the plan's "In Canvas" choice): the quiz's one-point questions and the bank's go into
+            // one draw bank, and the quiz gets a question group that picks as many as the quiz has, for each
+            // student. Questions worth more than a point (matching, blanks) stay fixed in the quiz; a group's
+            // questions must all be worth the same.
+            const onePoint = (q) => (q.points != null ? q.points : 1) === 1;
+            let draw = null;
+            if (a && normalizePlan(m.assessmentPlan).quizDraw === "random" && (a.bank || []).length && (a.quiz || []).length && a.include?.quiz !== false) {
+              const quizQ = CC.quizQuestionsFromItems(a.quiz, { feedback: !graded });
+              const bankQ = CC.quizQuestionsFromItems(a.bank, { feedback: !graded });
+              const pick = quizQ.filter(onePoint).length;
+              if (pick) {
+                const bankId = "bank_m" + n + "_draw";
+                pkg.bank({ id: bankId, title: "Module " + n + " · Quiz draw (quiz and bank)", questions: [...quizQ.filter(onePoint), ...bankQ.filter(onePoint)] });
+                banksExported += 1;
+                const extra = bankQ.filter((q) => !onePoint(q));
+                if (extra.length) { pkg.bank({ id: "bank_m" + n + "_more", title: "Module " + n + " · More bank questions", questions: extra }); banksExported += 1; }
+                draw = { fixed: quizQ.filter((q) => !onePoint(q)), groups: [{ id: "grp_m" + n, title: "Random draw from the quiz and bank", bankId, pick, points: 1 }] };
+                randomDraws.push(n);
+              }
+            }
             // Question banks: one per outcome group, named for the module and outcome (not module items).
-            if (a && (a.bank || []).length) {
+            if (!draw && a && (a.bank || []).length) {
               const groups = [];
               a.bank.forEach((q) => { const k = q.outcomeId || ""; let g = groups.find((x) => x.k === k); if (!g) { g = { k, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); } g.items.push(q); });
               groups.forEach((g, gi) => pkg.bank({ id: "bank_m" + n + "_" + (gi + 1), title: "Module " + n + " · " + g.label, questions: CC.quizQuestionsFromItems(g.items) }));
@@ -8225,13 +8428,24 @@
             let modQuiz = null;
             if (a && (a.quiz || []).length && a.include?.quiz !== false) {
               modQuiz = pkg.quiz({ id: "quiz_mod_" + n, title: "Module " + n + " Quiz", practice: !graded, published: false,
-                questions: CC.quizQuestionsFromItems(a.quiz, { feedback: !graded }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
-                description: "<p>Covers this module's readings.</p>" });
+                questions: draw ? draw.fixed : CC.quizQuestionsFromItems(a.quiz, { feedback: !graded }), groups: draw ? draw.groups : [],
+                dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
+                description: "<p>Covers this module's readings." + (draw ? " Each student gets their own random set of questions." : "") + "</p>" });
+            }
+            // Cumulative exam: its own graded quiz, after the module quiz.
+            let modExam = null;
+            if (a && a.exam && (a.exam.questions || []).length && normalizePlan(m.assessmentPlan).include.exam) {
+              const sp = a.exam.from === a.exam.to ? "Module " + a.exam.to : "Modules " + a.exam.from + "–" + a.exam.to;
+              modExam = pkg.quiz({ id: "quiz_exam_" + n, title: "Module " + n + " Exam", practice: !graded, published: false,
+                questions: CC.quizQuestionsFromItems(a.exam.questions, { feedback: false }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
+                description: "<p>Cumulative exam covering " + sp + ".</p>" });
+              examsExported += 1;
             }
 
             const g = gradedByModule[n] || [];
             g.forEach((x) => links.graded.push({ title: x.title, link: x.kind === "discussion" ? CC.discussionLink(x.id) : CC.assignmentLink(x.id) }));
             if (modQuiz) links.graded.push({ title: "Module " + n + " Quiz", link: modQuiz.link });
+            if (modExam) links.graded.push({ title: "Module " + n + " Exam", link: modExam.link });
             if (checkIn) links.checkIn = checkIn.link;
 
             const overview = pkg.page("page_mod_" + n, label + " Overview", buildCanvasOverviewBody(m, links), { urlName: "module-" + n + "-overview" });
@@ -8250,7 +8464,8 @@
             section("practice", "Practice (optional, ungraded)", matItems.filter((it) => it.cat === "practice"));
             section("graded", "Graded work", [
               ...g.map((x) => ({ id: "item_" + x.id, type: x.kind === "discussion" ? "DiscussionTopic" : "Assignment", title: x.title, ref: x.id })),
-              ...(modQuiz ? [{ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id }] : [])
+              ...(modQuiz ? [{ id: "item_quiz_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Quiz", ref: modQuiz.id }] : []),
+              ...(modExam ? [{ id: "item_exam_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Exam", ref: modExam.id }] : [])
             ]);
             // The check-in is the module's last item for students: a final self-check once everything else is done.
             section("last", "Before you move on", checkIn ? [{ id: "item_check_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Check-in", ref: checkIn.id }] : []);
@@ -8274,6 +8489,8 @@
             (notes.length ? " " + notes.join(" ") : "") +
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
             (banksExported ? " Question banks are under Quizzes → Manage question banks." : "") +
+            (randomDraws.length ? " The quiz" + (randomDraws.length === 1 ? " in Module " : "zes in Modules ") + randomDraws.join(", ") + " draw" + (randomDraws.length === 1 ? "s" : "") + " each student's questions at random from the quiz and bank (Classic Quizzes question groups); check one in Canvas before publishing." : "") +
+            (examsExported ? " " + examsExported + " exam" + (examsExported === 1 ? " is" : "s are") + " in Graded work, unpublished." : "") +
             (designOn("startHere") ? " The Start Here module is unpublished: fill in its yellow boxes, then publish it." : "") +
             (reviewsExported ? " " + reviewsExported + " spaced review quiz" + (reviewsExported === 1 ? "" : "zes") + " (ungraded) are in the modules' Practice sections." : ""));
         } catch (err) {
@@ -10933,6 +11150,16 @@
                                                 );
                                               })()}
                                             </label>
+                                            {modPlan.include.quiz && bankWanted(modPlan) && (
+                                              <label className="flex flex-wrap items-center gap-2 text-[12px] pl-6 text-slate-700" data-plan-quiz-draw={mod.moduleNumber}
+                                                title="Random draw: the Canvas quiz picks its questions for each student from the quiz and bank together (a question group linked to the bank), so students get different sets.">
+                                                In Canvas, the quiz gives
+                                                <select aria-label="Quiz questions in Canvas" value={modPlan.quizDraw === "random" ? "random" : "same"} onChange={(e) => updatePlan({ quizDraw: e.target.value })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                  <option value="same">everyone the same questions</option>
+                                                  <option value="random">each student a random draw from the quiz and bank</option>
+                                                </select>
+                                              </label>
+                                            )}
                                             <div className="flex flex-wrap items-center gap-2">
                                               {tick(comp("scenario"))}
                                               {modPlan.include.scenario && (
@@ -10963,6 +11190,47 @@
                                               {comp("lab") && tick(comp("lab"))}
                                             </div>
                                             {comp("checkin") && tick({ ...comp("checkin"), label: "Check-in (ungraded, 3 questions)" })}
+                                            <div className="space-y-1" data-plan-exam={mod.moduleNumber}>
+                                              <label className="flex items-center gap-1.5 text-[12px] text-slate-800" title="A graded exam at the end of this module covering it and earlier modules">
+                                                <input type="checkbox" checked={Boolean(modPlan.include.exam)} onChange={(e) => updatePlan({ include: { ...modPlan.include, exam: e.target.checked } })} />
+                                                Cumulative exam at the end of this module
+                                              </label>
+                                              {modPlan.include.exam && (() => {
+                                                const span = examRange(modPlan.exam, mod.moduleNumber);
+                                                const avail = span.list.reduce((t, k) => { const a = moduleAssessments[k] || {}; return t + (a.quiz || []).length + (a.bank || []).length; }, 0);
+                                                return (
+                                                  <div className="pl-6 space-y-1 text-[12px] text-slate-700">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                      covering Modules
+                                                      <select aria-label="Exam covers from module" value={span.from} onChange={(e) => updatePlan({ exam: { ...modPlan.exam, from: parseInt(e.target.value, 10) || 1 } })} className="border border-slate-300 rounded px-1 py-0.5 bg-white">
+                                                        {Array.from({ length: mod.moduleNumber }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k}</option>)}
+                                                      </select>
+                                                      to {mod.moduleNumber},
+                                                      <input type="number" min="5" max="100" aria-label="Exam questions" value={modPlan.exam.count}
+                                                        onChange={(e) => updatePlan({ exam: { ...modPlan.exam, count: e.target.value } })} className="w-14 border border-slate-300 rounded px-1" /> questions
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                      Questions:
+                                                      <select aria-label="Exam questions come from" value={studio.apiKey ? modPlan.exam.source : "reuse"} disabled={!studio.apiKey}
+                                                        onChange={(e) => updatePlan({ exam: { ...modPlan.exam, source: e.target.value } })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                        <option value="mix">half from the modules&rsquo; quizzes and banks, half new</option>
+                                                        <option value="reuse">all from the modules&rsquo; quizzes and banks</option>
+                                                        <option value="new">all new</option>
+                                                      </select>
+                                                      {!studio.apiKey && <span className="text-[10px] text-slate-500">(new questions need an AI key)</span>}
+                                                    </div>
+                                                    <label className="flex items-center gap-1.5">
+                                                      <input type="checkbox" aria-label="More questions from later modules" checked={Boolean(modPlan.exam.recent)} onChange={(e) => updatePlan({ exam: { ...modPlan.exam, recent: e.target.checked } })} />
+                                                      More questions from later modules
+                                                    </label>
+                                                    <p className="text-[10px] text-slate-500" data-exam-available>
+                                                      {avail} question{avail === 1 ? "" : "s"} built so far in those modules&rsquo; quizzes and banks{(studio.apiKey ? modPlan.exam.source : "reuse") !== "new" ? " to draw from" : ""}.
+                                                      {" "}Reused questions are picked at random, spread across the modules, skipping near-copies; new ones are checked against them.
+                                                    </p>
+                                                  </div>
+                                                );
+                                              })()}
+                                            </div>
                                             {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
                                           </div>
 
@@ -11022,13 +11290,19 @@
                                             const c = questionCountsForPlan(modPlan);
                                             const nQ = QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
                                             const lines = [];
-                                            if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", "));
+                                            if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ") +
+                                              (bankWanted(modPlan) && modPlan.quizDraw === "random" ? " (in Canvas, each student gets a random draw from the quiz and bank)" : ""));
                                             ["scenario", "discussion", "assignment", "skills", "lab"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
                                             if (modPlan.include.checkin !== false) lines.push("A 3-question ungraded check-in");
                                             if (bankWanted(modPlan)) { const nO = Math.max(1, mappedNodes.length); lines.push("A question bank for random draws: " + bankPerOutcomeFor(modPlan, nO) * nO + " questions, checked against the quiz and each other"); }
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
                                             if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
                                             if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push("An in-class activity");
+                                            if (modPlan.include.exam) {
+                                              const sp = examRange(modPlan.exam, mod.moduleNumber), ec = examCountsFor(modPlan.exam, Boolean(studio.apiKey));
+                                              lines.push("A cumulative exam: " + ec.count + " questions covering Module" + (sp.from === sp.to ? " " + sp.to : "s " + sp.from + "–" + sp.to) +
+                                                (ec.source === "mix" ? ", half reused and half new" : ec.source === "new" ? ", all new" : ", all from their quizzes and banks") + (modPlan.exam.recent ? ", more from later modules" : ""));
+                                            }
                                             return (
                                               <div className="pl-1 text-[12px] text-slate-800" data-plan-review={mod.moduleNumber}>
                                                 {lines.length ? <ul className="list-disc pl-5 space-y-0.5">{lines.map((l) => <li key={l}>{l}</li>)}</ul> : <p className="text-slate-500">Nothing ticked yet.</p>}
@@ -11078,8 +11352,7 @@
                                           const targets = modules.filter((m) => (m.assessmentMode || "build") === "build");
                                           const skipped = modules.length - targets.length;
                                           if (!window.confirm("Use this plan for " + targets.length + " modules?" + (skipped ? " " + skipped + " module(s) using your own assessments or none are left alone." : "") + " Each module keeps its own readings and notes.")) return;
-                                          const { notes, readingPagesOverride, ...shared } = modPlan;
-                                          commitPlan({ ...studio.generatedModulePlan, modules: modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: { ...normalizePlan(m.assessmentPlan), ...shared } } : m)) });
+                                          commitPlan({ ...studio.generatedModulePlan, modules: modules.map((m) => ((m.assessmentMode || "build") === "build" ? { ...m, assessmentPlan: m.moduleNumber === mod.moduleNumber ? modPlan : withSharedPlan(m.assessmentPlan, modPlan) } : m)) });
                                           studio.setStatusBanner("Applied Module " + mod.moduleNumber + "'s assessment plan to every module.");
                                         }}
                                         className="block w-full text-left px-3 py-2 hover:bg-indigo-50 text-[11px] font-semibold text-slate-800"
@@ -11202,6 +11475,12 @@
                                           onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
                                           redo={redoMenu("bank", "question bank")}
                                         />
+                                        {activeAssessData.exam && (
+                                          <ExamPanel exam={activeAssessData.exam} moduleNumber={mod.moduleNumber}
+                                            onChange={(exam) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, exam })}
+                                            onDownload={() => { const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " Exam", activeAssessData.exam.questions || []); downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_exam_QTI12.xml", xml, "application/xml;charset=utf-8"); }}
+                                            redo={redoMenu("exam", "exam")} />
+                                        )}
                                         {(activeAssessData.checkIn || []).length > 0 ? (
                                           <div className="flex items-start gap-2">
                                           <details className="flex-1 min-w-0 p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50" data-check-in>
