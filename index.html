@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-11" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-12" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-11"></script>
+  <script defer src="assets/theme.js?v=2027-02-12"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-11"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-12"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-11"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-11"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-11"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-11"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-11"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-11"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-11"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-11"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-11"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-11"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-11"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-11"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-11"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-12"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-12"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-12"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-12"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-12"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-12"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-12"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-12"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-12"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-12"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-12"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-12"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-12"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -9532,6 +9532,7 @@
                       <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
                         <span className="text-[11px] text-slate-500">
                           <span data-keep-open>This runs in your browser, so keep this tab open: closing it or leaving the page stops the build.</span>{" "}
+                          You can switch to another tab.{" "}
                           {"Notification" in window && !notifyWhenDone && Notification.permission !== "denied" && (
                             <button type="button" onClick={askToNotify} className="text-indigo-700 underline font-semibold" data-notify-me>Notify me when it&rsquo;s done</button>
                           )}
