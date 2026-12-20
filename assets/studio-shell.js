@@ -428,7 +428,7 @@
               h(
                 "p",
                 { className: "text-[12px] text-slate-500 leading-relaxed" },
-                "Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings. It never sees the text of your OER books, and the coverage check runs entirely in your browser."
+                "Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and an outline of each reading: section titles, plus headings, learning objectives and key terms when the book has them (an uploaded PDF may have only chapter titles). The keyword coverage check runs in your browser."
               ),
               h(
                 "div",
