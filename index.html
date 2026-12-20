@@ -2273,6 +2273,8 @@
         return () => clearInterval(t);
       }, [active]);
       if (!items.length) return null;
+      // A clean finish needs no box: the materials are in the panel below and the banner says so.
+      if (!active && items.every((it) => it.status === "done" && !it.aiFailed)) return null;
       const icon = (st) => st === "done" ? <span className="text-emerald-600 font-bold">✓</span>
         : st === "failed" ? <span className="text-rose-600 font-bold">!</span>
         : st === "cancelled" ? <span className="text-slate-400 font-bold">–</span>
@@ -2281,7 +2283,7 @@
       return (
         <div className="border border-indigo-200 bg-indigo-50/60 rounded-md px-2.5 py-2 space-y-1 text-[11px]" data-material-job role="status" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-indigo-900">{active ? "Building supporting materials, one at a time" : "Supporting materials"}
+            <span className="font-bold text-indigo-900">{active ? "Building supporting materials, one at a time" : "Last build"}
               {active && <span className="block font-normal text-indigo-800" data-keep-open>This runs in your browser: keep this tab open. Finished materials are saved.</span>}
             </span>
             {active
@@ -2975,7 +2977,7 @@
       );
     }
 
-    function MaterialsPanel({ mod, materials, onChange, onGenerate, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry, lectureField, openRequest }) {
+    function MaterialsPanel({ mod, materials, onChange, onGenerate, onGenerateMany, wanted = {}, onWant, generatingKind, hasAi, suggestions, downloadFile, slideStyle, onEditStyle, notice, deckMeta, onOpenPlan, job, onStopJob, onHideJob, describeRetry, lectureField, openRequest }) {
       const CE = window.CourseExtras;
       const busy = ((job && job.items) || []).filter((it) => it.status === "running" || it.status === "pending").map((it) => it.kind);
       const [confirmRemove, setConfirmRemove] = useState(null); // material id waiting for "Delete?" to be answered
@@ -3081,23 +3083,31 @@
             </div>
           )}
 
-          <div className="text-xs font-semibold text-slate-500 pt-1">Add a material</div>
-          <details className="space-y-1.5 border border-slate-200 rounded-md px-2 py-1.5" data-quick-draft>
-            <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">Draft one from the reading</summary>
-            <div className="flex flex-wrap gap-1.5">
-              {CE.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  disabled={busy.includes(t.id) || (t.needsAi && !hasAi)}
-                  title={t.needsAi && !hasAi ? "Practice problems need an AI key; the book's end-of-section exercises are linked in the study guide." : ""}
-                  onClick={() => onGenerate(t.id)}
-                  className="px-2.5 py-1 rounded-md border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-800 text-[11px] font-semibold disabled:opacity-40"
-                >
-                  {busy.includes(t.id) ? "Generating…" : t.label}
-                </button>
-              ))}
-            </div>
+          {/* Which materials this module has (the module plan's materials): tick the kinds not built yet, then
+              Build now, or leave them ticked to build with the assessments. A built one is rewritten with its Redo. */}
+          <div className="space-y-1.5 pt-1" data-quick-draft data-plan-materials={mod.moduleNumber}>
+            {(() => {
+              const unbuilt = CE.MATERIAL_TYPES.filter((t) => t.generate && !materials.some((m) => m.source === "generated" && m.type === t.id));
+              if (!unbuilt.length) return <p className="text-[11px] text-slate-500">Every kind is built; use Redo on one to rewrite it.</p>;
+              const ticked = unbuilt.filter((t) => wanted[t.id] && !(t.needsAi && !hasAi)).map((t) => t.id);
+              return (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-xs font-semibold text-slate-500">Add</span>
+                  {unbuilt.map((t) => (
+                    <label key={t.id} className={"inline-flex items-center gap-1.5 text-[12px] " + (t.needsAi && !hasAi ? "text-slate-400" : "text-slate-800")}
+                      title={t.needsAi && !hasAi ? "Practice problems need an AI key; the book's end-of-section exercises are linked in the study guide." : ""}>
+                      <input type="checkbox" disabled={t.needsAi && !hasAi} checked={Boolean(wanted[t.id]) && !(t.needsAi && !hasAi)} onChange={(e) => onWant(t.id, e.target.checked)} />
+                      {t.label}
+                    </label>
+                  ))}
+                  <button type="button" data-build-materials-now disabled={!ticked.length || ticked.some((k) => busy.includes(k))} onClick={() => onGenerateMany(ticked)}
+                    className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold disabled:opacity-40">
+                    {ticked.some((k) => busy.includes(k)) ? "Building…" : ticked.length ? "Build " + ticked.length + " now" : "Build now"}
+                  </button>
+                  {ticked.length > 0 && <span className="text-[11px] text-slate-500">or with the assessments</span>}
+                </div>
+              );
+            })()}
             <div className="flex items-center gap-3 flex-wrap text-[11px]">
               {onEditStyle && (
                 <button type="button" onClick={onEditStyle} data-edit-slide-style className="font-semibold text-indigo-700 hover:underline">
@@ -3105,16 +3115,15 @@
                 </button>
               )}
               {lectureField}
-              {onOpenPlan && <button type="button" onClick={onOpenPlan} data-choose-materials className="font-semibold text-indigo-700 hover:underline" title="Pick materials to build together with this module's assessments">Build several with the assessments…</button>}
             </div>
             {notice && <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" role="status" data-material-notice>{notice}</p>}
             <p className="text-[10px] text-slate-500">
               {hasAi
-                ? "AI writes fuller drafts from the reading's titles, objectives, headings and key terms (not the book's text)."
-                : "Without an AI key, drafts are built from the book's own section titles, objectives, headings and glossary. Set an AI key for fuller drafts and practice problems."}{" "}
-              Drafts of an openly licensed book carry its license and attribution; review before sharing.
+                ? "The AI writes from each reading's outline (section titles, plus objectives, headings and key terms when the book has them) and your outcomes."
+                : "Without an AI key, drafts come from the book's section titles, objectives, headings and glossary; practice problems need a key."}{" "}
+              Drafts carry the book&rsquo;s license and attribution.
             </p>
-          </details>
+          </div>
 
           <details className="space-y-1.5 border border-slate-200 rounded-md px-2 py-1.5" data-add-link>
             <summary className="cursor-pointer text-[11px] font-semibold text-indigo-800">Add a link to something you have</summary>
@@ -4663,7 +4672,8 @@
 
           // Supporting materials are built afterwards, in the background (runMaterialJob), so the
           // assessments can be used right away and a slow material can't hold them up.
-          const materialKinds = upd ? upd.newMaterials : retryParts ? [] : wantMaterials;
+          // Builds only materials the module doesn't have yet; rewriting a built one is its Redo.
+          const materialKinds = upd ? upd.newMaterials : retryParts ? [] : wantMaterials.filter((k) => !(mod.materials || []).some((m) => m.source === "generated" && m.type === k));
           updateModuleFn(mod.moduleNumber, { assessmentPlan: plan });
           // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
           if ((!retryParts || upd) && !baseActivity(mod) && (plan.activity === true || plan.activity == null)) {
@@ -4696,7 +4706,7 @@
           // The same window carries on with the supporting materials, then stays open with one summary.
           setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
             tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)),
-            step: "Assessments done; now building supporting materials. The module's Supporting materials panel shows the same progress." } : p));
+            step: "Assessments done; now building supporting materials." } : p));
           const mr = await runMaterialJob(mod, materialKinds, sections, { quiet: true });
           const matIssues = mr ? [...mr.partly.map((x) => x.label + " " + x.why), ...mr.notBuilt.map((x) => x.label + " not built")] : [];
           const message = assessLine + (mr ? " Supporting materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
@@ -4811,7 +4821,7 @@
           { key: "emptyQuiz", ok: !emptyQuiz.length, nums: emptyQuiz, text: emptyQuiz.length ? "Quiz has no questions: Module" + (emptyQuiz.length === 1 ? " " : "s ") + list(emptyQuiz) : "Every planned quiz has questions", fix: emptyQuiz.length ? () => openQuiz(emptyQuiz[0]) : null, fixText: "Add questions" },
           ...(() => {
             const un = unfinishedAiWork();
-            return studio.apiKey ? [{ key: "unfinished", ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Book versions are in place until then." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
+            return studio.apiKey ? [{ key: "unfinished", ok: !un.length, text: un.length ? "The AI didn't finish: " + un.slice(0, 4).map((x) => "Module " + x.mod.moduleNumber + " (" + x.words.join(", ") + ")").join("; ") + (un.length > 4 ? "; and " + (un.length - 4) + " more" : "") + ". Until then, versions made without AI are in place." : "Nothing the AI was asked to write is missing", fix: un.length ? retryUnfinishedAiWork : null, fixText: "Try again for all", dismiss: un.length ? () => setUnfinishedOpen(true) : null, dismissText: "Show me" }] : [];
           })(),
           ...(() => {
             const blank = modules.filter((m) => !String(m.activeLearning || "").trim()).map((m) => m.moduleNumber);
@@ -4874,7 +4884,7 @@
                                 <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
                                 <span className="flex gap-1.5 shrink-0">
                                   <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
-                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the book version"}</button>
+                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : /partly/.test(it.why) ? "Keep what's there" : "Keep the version made without AI"}</button>
                                 </span>
                               </li>
                             ))}
@@ -6451,11 +6461,21 @@
       const aiWait = (title, step, from, to, expectSec) =>
         setAiProgress({ title, step, percent: from, wait: { since: Date.now(), from, to, expect: expectSec, who: studio.aiProviderLabel || "the AI" } });
       // One material from the module's Supporting materials panel: built in the background like the rest.
+      // Several ticked materials at once (Supporting materials → Build now), one after another in the background.
+      const handleGenerateMaterials = async (mod, kinds) => {
+        if (!kinds.length) return;
+        if (!(await okToStartAi("Supporting materials for Module " + mod.moduleNumber))) return;
+        setMaterialNotice(null);
+        runMaterialJob(mod, kinds);
+      };
       const handleGenerateMaterial = async (mod, kind, o = {}) => {
         if (!(await okToStartAi(window.CourseExtras.typeInfo(kind).label + " for Module " + mod.moduleNumber))) return;
         setMaterialNotice(null);
         // A one-off note (Redo → Rewrite with a note) waits here until the job reaches this material.
         if (o && o.note) materialNotes.current[mod.moduleNumber + ":" + kind] = String(o.note).slice(0, 600);
+        // The module's plan records which materials it has, so updates and Apply to all modules keep them.
+        const pl = normalizePlan(mod.assessmentPlan);
+        if (!pl.materials[kind]) handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...pl, materials: { ...pl.materials, [kind]: true } } });
         runMaterialJob(mod, [kind]);
       };
 
@@ -6983,7 +7003,7 @@
           let matResults = [];
           if (mats.length) {
             setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: mats.map((x) => x.mod.moduleNumber),
-              step: (items.length ? "Assessments done; now building supporting materials. " : "Building supporting materials. ") + "Each module's Supporting materials panel shows the same progress." } : p));
+              step: (items.length ? "Assessments done; now building supporting materials. " : "Building supporting materials.") } : p));
             matResults = (await Promise.all(mats.map((x) => runMaterialJob(x.mod, x.kinds, x.sections, { quiet: true })))).filter(Boolean);
           }
           const matRedo = matResults.filter((r) => r.redo.length);
@@ -8603,6 +8623,18 @@
                       {n > 0 && <li>{studio.apiKey ? "The AI writes each module separately, two requests at a time. That's up to about " + requests + " AI requests; expect about " + lowMin + "–" + highMin + " minutes. Free AI tiers allow only a few requests a minute, so busy times can take longer." : "Without an AI key, the app makes questions itself from the reading's key terms and learning objectives; written work is a template to fill in."}</li>}
                       {skipped > 0 && <li>{skipped} module{skipped === 1 ? " uses" : "s use"} your own assessments or none, and {skipped === 1 ? "is" : "are"} left alone.</li>}
                     </ul>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2.5 rounded-lg border border-slate-200" data-build-all-materials>
+                      <span className="font-semibold text-slate-900">Supporting materials in every module:</span>
+                      {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
+                        <label key={t.id} className={"inline-flex items-center gap-1 " + (t.needsAi && !studio.apiKey ? "text-slate-400" : "")}>
+                          <input type="checkbox" data-all-material={t.id} disabled={t.needsAi && !studio.apiKey}
+                            checked={Boolean(bp.materials[t.id]) && !(t.needsAi && !studio.apiKey)}
+                            onChange={(e) => setD({ plan: { ...normalizePlan(d.plan), materials: { ...bp.materials, [t.id]: e.target.checked } } })} />
+                          {t.label}
+                        </label>
+                      ))}
+                      <span className="text-[11px] text-slate-500">Built ones are kept; unticking one removes it from the plan, not from modules that have it.</span>
+                    </div>
                     {builtCount > 0 && (
                       <fieldset className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2" data-built-choice>
                         <legend className="px-1 font-semibold text-slate-900">The {builtCount} module{builtCount === 1 ? "" : "s"} already built</legend>
@@ -10171,7 +10203,7 @@
                       <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap" data-unfinished-strip>
                         <span className="text-amber-950">
                           <strong>The AI didn&rsquo;t finish {count} item{count === 1 ? "" : "s"} in {un.length} module{un.length === 1 ? "" : "s"}</strong>
-                          {" "}({kinds.slice(0, 4).join(", ")}{kinds.length > 4 ? ", …" : ""}). Book versions are in place where there are any.
+                          {" "}({kinds.slice(0, 4).join(", ")}{kinds.length > 4 ? ", …" : ""}). Versions made without AI are in place where there are any.
                         </span>
                         <span className="flex gap-2 shrink-0">
                           <button type="button" data-unfinished-show onClick={() => setUnfinishedOpen(true)} className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 font-semibold text-amber-950">Show me</button>
@@ -10736,27 +10768,23 @@
                                           )}
                                         </label>
                                       ))}
+                                      <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
+                                        title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : "A short activity for class time (or an online one)"}>
+                                        <input type="checkbox" disabled={Boolean(baseActivity(mod))}
+                                          checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
+                                          onChange={(e) => updatePlan({ activity: e.target.checked })} />
+                                        In-class activity{baseActivity(mod) ? " (has one)" : ""}
+                                      </label>
                                     </div>
+                                    {(() => {
+                                      const ticked = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !(t.needsAi && !studio.apiKey) && !(mod.materials || []).some((m) => m.source === "generated" && m.type === t.id)).map((t) => t.label.toLowerCase());
+                                      return (
+                                        <p className="text-[11px] text-slate-500" data-plan-materials-note={mod.moduleNumber}>
+                                          {ticked.length ? "Also builds the " + ticked.join(", ") + " ticked in Supporting materials." : "Supporting materials (slides, study guides…) are chosen in the module\u2019s Supporting materials panel."}
+                                        </p>
+                                      );
+                                    })()}
                                     {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
-                                    <div data-plan-materials={mod.moduleNumber}>
-                                      <div className="text-xs font-semibold text-slate-500 mb-1">Also build</div>
-                                      <div className="flex flex-wrap gap-x-4 gap-y-1">
-                                        {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
-                                          <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (t.needsAi && !studio.apiKey ? "text-slate-400" : "text-slate-800")}>
-                                            <input type="checkbox" disabled={t.needsAi && !studio.apiKey} checked={Boolean(modPlan.materials[t.id]) && !(t.needsAi && !studio.apiKey)}
-                                              onChange={(e) => updatePlan({ materials: { ...modPlan.materials, [t.id]: e.target.checked } })} />
-                                            {t.label}{t.needsAi && !studio.apiKey ? " (needs AI key)" : ""}
-                                          </label>
-                                        ))}
-                                        <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
-                                          title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : ""}>
-                                          <input type="checkbox" disabled={Boolean(baseActivity(mod))}
-                                            checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
-                                            onChange={(e) => updatePlan({ activity: e.target.checked })} />
-                                          In-class activity{baseActivity(mod) ? " (has one)" : ""}
-                                        </label>
-                                      </div>
-                                    </div>
                                     <textarea
                                       rows={1}
                                       aria-label="Anything else you want? (optional)"
@@ -10830,19 +10858,10 @@
                                                 <input type="number" min="1" max="20" aria-label="Written assignment length in pages" value={modPlan.assignmentPages} onChange={(e) => updatePlan({ assignmentPages: e.target.value })} className="w-12 border border-slate-300 rounded px-1" /> pages
                                               </label>
                                             )}
-                                            {(modPlan.materials.slides || modPlan.materials.notes) && (
-                                              <div className="flex flex-wrap items-center gap-3">
-                                                <LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />
-                                                <button type="button" onClick={() => setShowSlideStyle(true)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
-                                                  Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
-                                                </button>
-                                              </div>
-                                            )}
                                             <p className="text-[11px] text-slate-500">
                                               {studio.apiKey
                                                 ? (safeOerSources.length ? "The AI writes from the module's readings and your notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
                                                 : "Without an AI key, questions come from the reading's key terms and learning objectives, and written work is a template."}
-                                              {" "}Rebuilding materials replaces earlier drafts of the same kind; links, files and a written in-class activity stay.
                                             </p>
                                           </div>
                                         </details>
@@ -11338,8 +11357,18 @@
                               <MaterialsPanel
                                 mod={mod}
                                 materials={mod.materials || []}
-                                onChange={(next) => handleUpdateSingleModule(mod.moduleNumber, { materials: next })}
+                                onChange={(next) => {
+                                  // Deleting a built material also takes it out of the module's plan, so an update doesn't rebuild it.
+                                  const gone = (mod.materials || []).filter((m) => m.source === "generated" && !next.some((x) => x.source === "generated" && x.type === m.type)).map((m) => m.type);
+                                  const pl = normalizePlan(mod.assessmentPlan);
+                                  handleUpdateSingleModule(mod.moduleNumber, gone.length
+                                    ? { materials: next, assessmentPlan: { ...pl, materials: { ...pl.materials, ...Object.fromEntries(gone.map((k) => [k, false])) } } }
+                                    : { materials: next });
+                                }}
                                 onGenerate={(kind, o) => handleGenerateMaterial(mod, kind, o)}
+                                onGenerateMany={(kinds) => handleGenerateMaterials(mod, kinds)}
+                                wanted={normalizePlan(mod.assessmentPlan).materials}
+                                onWant={(kind, on) => { const pl = normalizePlan(mod.assessmentPlan); handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...pl, materials: { ...pl.materials, [kind]: on } } }); }}
                                 openRequest={materialOpenReq && materialOpenReq.modNum === mod.moduleNumber ? materialOpenReq : null}
                                 lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
                                 job={materialJobs[mod.moduleNumber] || null}
@@ -11352,7 +11381,6 @@
                                 onEditStyle={() => setShowSlideStyle(true)}
                                 notice={materialNotice && materialNotice.modNum === mod.moduleNumber ? materialNotice.text : ""}
                                 deckMeta={deckMetaFor(mod)}
-                                onOpenPlan={() => { setOpenAssessModNum(mod.moduleNumber); setPlanOpenModNum(mod.moduleNumber); }}
                                 suggestions={window.CourseExtras.findSuggestions({
                                   topic: mappedNodes[0]?.label || mod.title,
                                   openStaxSlugs: Array.from(new Set(safeOerSources.map((src) => window.OerCoverage && window.OerCoverage.catalogSlugForSource(src)).filter(Boolean)))
