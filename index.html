@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-16" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-17" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-16"></script>
+  <script defer src="assets/theme.js?v=2027-02-17"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-16"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-17"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-16"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-16"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-16"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-16"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-16"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-16"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-16"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-16"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-16"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-16"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-16"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-16"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-16"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-17"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-17"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-17"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-17"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-17"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-17"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-17"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-17"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-17"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-17"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-17"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-17"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-17"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -951,14 +951,22 @@
       { id: "formula", label: "Algorithmic (different numbers for each student)", hint: "Canvas gives each student their own numbers and grades the calculation, like publisher homework" },
       { id: "multiple_answers", label: "Select all that apply" },
       { id: "fill_in_blanks", label: "Fill in the blanks", hint: "Good for vocabulary and languages" },
+      { id: "dropdowns", label: "Drop-down blanks", hint: "Choose the word that fits each blank (verb forms, terms in a sentence, nursing)" },
+      { id: "ordering", label: "Put in order", hint: "Steps, stages or events (procedures, processes, timelines)" },
+      { id: "categorization", label: "Sort into groups", hint: "Items sorted into named groups (classification, types, examples)" },
       { id: "essay", label: "Essay", hint: "Graded by hand (humanities, writing)" }
     ];
+    // Types without a list of choices to tick (they have their own fields).
+    const NO_CHOICE_TYPES = new Set(["short_answer", "matching", "numeric", "fill_in_blanks", "dropdowns", "ordering", "categorization", "essay", "formula"]);
+    const blankIds = (text) => [...new Set((String(text || "").match(/\[(b\d+)\]/g) || []).map((m) => m.slice(1, -1)))];
     // Question types that suit a course's subject, from its title and code (the quiz choices suggest them).
     function suggestedQuestionTypes(courseText) {
       const t = String(courseText || "").toLowerCase();
       const out = [];
       if (/\b(math|mth|calculus|algebra|statistic|stat|trigonometry|physics|phy|chemistry|chm|chem|accounting|acc|finance|economics|eco|business math|engineering|biochem|pharmacolog|dosage)/.test(t)) out.push("numeric", "formula");
-      if (/\b(spanish|spa|french|fre|german|ger|chinese|japanese|arabic|italian|asl|language|vocabulary|esl|eal|medical terminology|terminology)/.test(t)) out.push("fill_in_blanks");
+      if (/\b(spanish|spa|french|fre|german|ger|chinese|japanese|arabic|italian|asl|language|vocabulary|esl|eal|medical terminology|terminology)/.test(t)) out.push("fill_in_blanks", "dropdowns");
+      if (/\b(history|hist|his|nursing|nur|emt|paramedic|welding|hvac|culinary|automotive|machin|construction|biology|bio)/.test(t)) out.push("ordering");
+      if (/\b(biology|bio|nutrition|anatomy|physiology|accounting|acc|marketing|literature|art|music|geology|environmental)/.test(t)) out.push("categorization");
       if (/\b(english|eng|literature|history|his|philosophy|phi|humanities|hum|ethics|religion|art history|sociology|soc|political|psychology|psy|anthropology|ant|composition|writing)/.test(t)) out.push("essay");
       if (/\b(biology|bio|anatomy|physiology|nursing|nur|microbiology|health)/.test(t)) out.push("multiple_answers");
       if (/\b(nursing|nur|pharmacolog|dosage|nutrition|hvac|welding|electronics|machin|construction)/.test(t) && !out.includes("formula")) out.push("formula");
@@ -987,6 +995,30 @@
         if (!ids.length || ids.some((id) => !blanks[id])) return null;
         return { type: "fill_in_blanks", ...base, options: [], correctIndex: null, blanks };
       }
+      const words = (l) => (Array.isArray(l) ? l : []).map((x) => String((x && typeof x === "object" ? x.text || x.item || x.name : x) == null ? "" : (x && typeof x === "object" ? x.text || x.item || x.name || "" : x)).trim()).filter(Boolean);
+      if (q.type === "dropdowns") {
+        // Each blank's choices, the right one first.
+        const src = q.blanks && typeof q.blanks === "object" ? q.blanks : {};
+        const blanks = {};
+        const ids = blankIds(base.question);
+        ids.forEach((id) => {
+          const b = src[id];
+          const list = [...new Set(b && !Array.isArray(b) && typeof b === "object" ? [String(b.correct || b.answer || "").trim(), ...words(b.wrong || b.options || b.distractors)].filter(Boolean) : words(b))];
+          if (list.length >= 2 && (Array.isArray(b) || String((b && (b.correct || b.answer)) || "").trim())) blanks[id] = list;
+        });
+        if (!ids.length || ids.some((id) => !blanks[id])) return null;
+        return { type: "dropdowns", ...base, options: [], correctIndex: null, blanks };
+      }
+      if (q.type === "ordering") {
+        const items = [...new Set(words(q.items))].slice(0, 10);
+        return items.length >= 3 ? { type: "ordering", ...base, options: [], correctIndex: null, items } : null;
+      }
+      if (q.type === "categorization") {
+        const used = new Set();
+        const once = (l) => words(l).filter((x) => { const k = x.toLowerCase(); if (used.has(k)) return false; used.add(k); return true; });
+        const categories = (Array.isArray(q.categories) ? q.categories : []).map((c) => ({ name: String((c && c.name) || "").trim(), items: once(c && c.items) })).filter((c) => c.name && c.items.length).slice(0, 6);
+        return categories.length >= 2 ? { type: "categorization", ...base, options: [], correctIndex: null, categories, distractors: once(q.distractors).slice(0, 4) } : null;
+      }
       if (q.type === "essay") return { type: "essay", ...base, options: [], correctIndex: null };
       if (q.type === "formula") {
         const variables = (Array.isArray(q.variables) ? q.variables : []).map((v) => ({ name: String((v && v.name) || "").trim(), min: Number(v && v.min), max: Number(v && v.max), decimals: Math.max(0, Math.min(6, parseInt(v && v.decimals, 10) || 0)) }));
@@ -1003,11 +1035,14 @@
       if (q.type === "formula") return "= " + q.formula + (q.tolerance ? " (± " + q.tolerance + ")" : "") + "; each student gets their own " + (q.variables || []).map((v) => "[" + v.name + "]").join(", ");
       if (q.type === "multiple_answers") return (q.correctIndexes || []).map((i) => (q.options || [])[i]).filter(Boolean).join("; ");
       if (q.type === "fill_in_blanks") return Object.entries(q.blanks || {}).map(([b, l]) => "[" + b + "] " + (l || []).join(" / ")).join("; ");
+      if (q.type === "dropdowns") return Object.entries(q.blanks || {}).map(([b, l]) => "[" + b + "] " + ((l || [])[0] || "") + ((l || []).length > 1 ? " (not: " + l.slice(1).join(", ") + ")" : "")).join("; ");
+      if (q.type === "ordering") return (q.items || []).map((x, i) => (i + 1) + ". " + x).join("  ");
+      if (q.type === "categorization") return (q.categories || []).map((c) => c.name + ": " + (c.items || []).join(", ")).join("; ") + ((q.distractors || []).length ? "; none of these: " + q.distractors.join(", ") : "");
       if (q.type === "essay" || q.type === "short_answer") return q.rationale || "graded by hand";
       if (q.type === "matching") return (q.pairs || []).map((p) => p.left + " → " + p.right).join("; ");
       return (q.options || [])[q.correctIndex || 0] || "";
     }
-    const OBJECTIVE_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks"]);
+    const OBJECTIVE_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks", "dropdowns", "ordering", "categorization"]);
     const ASSESSMENT_COMPONENTS = [
       { id: "quiz", label: "Quiz" },
       { id: "checkin", label: "Check-in", hint: "3 ungraded self-check questions as the module's last item" },
@@ -1401,7 +1436,7 @@
       // Matching counts as two objective questions; a numeric answer usually needs working out (3 min).
       const counts = quiz.length
         ? { obj: quiz.filter((q) => OBJECTIVE_TYPES.has(q.type) && q.type !== "numeric").length + quiz.filter((q) => q.type === "matching").length, num: quiz.filter((q) => q.type === "numeric" || q.type === "formula").length, sa: quiz.filter((q) => q.type === "short_answer").length, essay: quiz.filter((q) => q.type === "essay").length }
-        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2 + c.multiple_answers + c.fill_in_blanks, num: c.numeric + c.formula, sa: c.short_answer, essay: c.essay }; })();
+        : (() => { const c = questionCountsForPlan(p); return { obj: c.multiple_choice + c.true_false + c.matching * 2 + c.multiple_answers + c.fill_in_blanks + c.dropdowns + c.ordering + c.categorization, num: c.numeric + c.formula, sa: c.short_answer, essay: c.essay }; })();
       if (p.include.quiz && (counts.obj || counts.sa || counts.num || counts.essay)) {
         items.push({
           label: "Quiz",
@@ -1440,7 +1475,7 @@
         '    <section ident="root_section">'
       ];
 
-      (quizItems || []).forEach((q, idx) => {
+      (quizItems || []).map((q) => (window.CanvasCartridge ? window.CanvasCartridge.asMatching(q) : q)).forEach((q, idx) => {
         const qid = ident + "_q" + (idx + 1);
         const options = Array.isArray(q.options) && q.options.length ? q.options : ["Option A", "Option B", "Option C", "Option D"];
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
@@ -1449,23 +1484,24 @@
         const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
         // The newer types use the shared Common Cartridge writer (numeric, select all that apply; blanks and essays
         // as hand-graded questions), so every LMS gets the same question.
-        if (["numeric", "multiple_answers", "fill_in_blanks", "essay", "formula"].includes(qType) && window.CanvasCartridge) {
+        if (["numeric", "multiple_answers", "fill_in_blanks", "dropdowns", "essay", "formula"].includes(qType) && window.CanvasCartridge) {
           const cq = window.CanvasCartridge.quizQuestionsFromItems([q])[0];
           if (cq) { lines.push("      " + window.CanvasCartridge.questionItem(cq, qid, true)); return; }
         }
         if (qType === "matching") {
           const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
+          const rights = [...new Set(pairs.map((p) => p.right))]; // a group can be the match of several items
           lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
           lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>matching_question</fieldentry></qtimetadatafield><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>' + pairs.length + '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
           lines.push('        <presentation>');
           lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + "<p>" + (q.question || "") + "</p>") + '</mattext></material>');
           pairs.forEach((p, k) => {
             lines.push('          <response_lid ident="response_' + qid + '_l' + k + '"><material><mattext texttype="text/plain">' + escapeXml(p.left) + '</mattext></material><render_choice>' +
-              pairs.map((r, j) => '<response_label ident="' + qid + '_m' + j + '"><material><mattext>' + escapeXml(r.right) + '</mattext></material></response_label>').join("") + '</render_choice></response_lid>');
+              rights.map((r, j) => '<response_label ident="' + qid + '_m' + j + '"><material><mattext>' + escapeXml(r) + '</mattext></material></response_label>').join("") + '</render_choice></response_lid>');
           });
           lines.push('        </presentation>');
           lines.push('        <resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>' +
-            pairs.map((p, k) => '<respcondition><conditionvar><varequal respident="response_' + qid + '_l' + k + '">' + qid + '_m' + k + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + (Math.round(10000 / pairs.length) / 100) + '</setvar></respcondition>').join("") + '</resprocessing>');
+            pairs.map((p, k) => '<respcondition><conditionvar><varequal respident="response_' + qid + '_l' + k + '">' + qid + '_m' + rights.indexOf(p.right) + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + (Math.round(10000 / pairs.length) / 100) + '</setvar></respcondition>').join("") + '</resprocessing>');
           lines.push('      </item>');
           return;
         }
@@ -1517,7 +1553,7 @@
         '    <category><text>$course$/top/' + escapeXml(courseCode + " - " + courseTitle) + '</text></category>',
         '  </question>'
       ];
-      (quizItems || []).forEach((q, idx) => {
+      (quizItems || []).map((q) => (window.CanvasCartridge ? window.CanvasCartridge.asMatching(q) : q)).forEach((q, idx) => {
         const imgHtml = window.CanvasCartridge && q.image && q.image.url ? window.CanvasCartridge.imageHtml(q.image) : "";
         if (q.type === "matching") {
           lines.push('  <question type="matching">');
@@ -1562,9 +1598,11 @@
           lines.push('  </question>');
           return;
         }
-        if (q.type === "fill_in_blanks" && q.blanks) {
-          // Moodle's cloze format: {1:SHORTANSWER:=answer~=other spelling} in place of each blank.
-          const text = String(q.question || "").replace(/\[(b\d+)\]/g, (m, b) => "{1:SHORTANSWER:" + (q.blanks[b] || []).map((a) => "=" + String(a).replace(/[}~#=\\]/g, (c) => "\\" + c)).join("~") + "}");
+        if ((q.type === "fill_in_blanks" || q.type === "dropdowns") && q.blanks) {
+          // Moodle's cloze format: {1:SHORTANSWER:=answer~=other spelling} in place of each blank; a drop-down is
+          // {1:MULTICHOICE_S:=right~wrong} (shuffled).
+          const menu = q.type === "dropdowns";
+          const text = String(q.question || "").replace(/\[(b\d+)\]/g, (m, b) => (menu ? "{1:MULTICHOICE_S:" : "{1:SHORTANSWER:") + (q.blanks[b] || []).map((a, k) => (menu && k ? "" : "=") + String(a).replace(/[}~#=\\]/g, (c) => "\\" + c)).join("~") + "}");
           lines.push('  <question type="cloze">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
           lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + text + '</p>]]></text></questiontext>');
@@ -2436,6 +2474,13 @@
 
     // Text that may hold math written as LaTeX between \( and \): typeset with KaTeX (which includes MathML,
     // so screen readers read it as math). Until KaTeX loads, or if it can't, the math shows as plain text (x²).
+    // A comma-separated list: typing keeps commas and spaces as typed; the list is saved as it changes.
+    function ListInput({ value, onChange, placeholder, label }) {
+      const [text, setText] = useState(value.join(", "));
+      const parse = (t) => t.split(",").map((x) => x.trim()).filter(Boolean);
+      useEffect(() => { if (JSON.stringify(parse(text)) !== JSON.stringify(value)) setText(value.join(", ")); }, [JSON.stringify(value)]);
+      return <input value={text} placeholder={placeholder} aria-label={label} onChange={(e) => { setText(e.target.value); onChange(parse(e.target.value)); }} className="flex-1 min-w-[10rem] px-2 py-1 border border-slate-300 rounded bg-white" />;
+    }
     // Editing the answer for the newer question types: a number and tolerance, or each blank's accepted answers.
     function ExtraTypeEditor({ q, onChange }) {
       if (q.type === "numeric") {
@@ -2492,6 +2537,64 @@
           </div>
         );
       }
+      if (q.type === "dropdowns") {
+        const ids = blankIds(q.question);
+        const setB = (id, list) => onChange({ blanks: { ...(q.blanks || {}), [id]: list } });
+        return (
+          <div className="space-y-1.5 text-[11px]" data-edit-dropdowns>
+            <p className="text-slate-500">Mark each blank in the question as [b1], [b2]…; give the right choice, then the wrong ones separated by commas. Students see them mixed up.</p>
+            {!ids.length && <p className="text-amber-800">No blanks yet: add [b1] where the first menu goes.</p>}
+            {ids.map((id) => {
+              const list = (q.blanks || {})[id] || [];
+              return (
+                <div key={id} className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono font-semibold w-8">[{id}]</span>
+                  <input value={list[0] || ""} placeholder="Right choice" aria-label={"Right choice for blank " + id} onChange={(e) => setB(id, [e.target.value, ...list.slice(1)])} className="w-40 px-2 py-1 border border-emerald-400 rounded bg-white" />
+                  <ListInput value={list.slice(1)} placeholder="Wrong choices, separated by commas" label={"Wrong choices for blank " + id} onChange={(l) => setB(id, [list[0] || "", ...l])} />
+                  {list.filter(Boolean).length < 2 && <span className="text-amber-800">needs a wrong choice</span>}
+                </div>
+              );
+            })}
+          </div>
+        );
+      }
+      if (q.type === "ordering") {
+        const items = q.items || [];
+        const move = (i, d) => { const l = items.slice(); const [x] = l.splice(i, 1); l.splice(i + d, 0, x); onChange({ items: l }); };
+        return (
+          <div className="space-y-1 text-[11px]" data-edit-ordering>
+            <p className="text-slate-500">List the items in the right order. Students see them mixed up.</p>
+            {items.map((x, i) => (
+              <div key={i} className="flex items-center gap-1.5" data-order-item={i}>
+                <span className="w-5 text-right font-semibold">{i + 1}.</span>
+                <input value={x} aria-label={"Item " + (i + 1)} onChange={(e) => onChange({ items: items.map((y, k) => (k === i ? e.target.value : y)) })} className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white" />
+                <button type="button" aria-label={"Move item " + (i + 1) + " up"} disabled={i === 0} onClick={() => move(i, -1)} className="px-1 disabled:opacity-30">↑</button>
+                <button type="button" aria-label={"Move item " + (i + 1) + " down"} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="px-1 disabled:opacity-30">↓</button>
+                <button type="button" aria-label={"Remove item " + (i + 1)} onClick={() => onChange({ items: items.filter((_, k) => k !== i) })} className="text-rose-600 font-bold">×</button>
+              </div>
+            ))}
+            {items.length < 10 && <button type="button" onClick={() => onChange({ items: [...items, ""] })} className="font-semibold text-indigo-700 hover:underline">+ Add item</button>}
+          </div>
+        );
+      }
+      if (q.type === "categorization") {
+        const cats = q.categories || [];
+        const setCat = (i, patch) => onChange({ categories: cats.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
+        return (
+          <div className="space-y-1.5 text-[11px]" data-edit-categorization>
+            <p className="text-slate-500">Name each group and list what belongs in it, separated by commas. Extras belong in no group.</p>
+            {cats.map((c, i) => (
+              <div key={i} className="flex items-center gap-1.5 flex-wrap" data-category={i}>
+                <input value={c.name} placeholder="Group" aria-label={"Group " + (i + 1) + " name"} onChange={(e) => setCat(i, { name: e.target.value })} className="w-40 px-2 py-1 border border-slate-300 rounded bg-white font-semibold" />
+                <ListInput value={c.items || []} placeholder="Items, separated by commas" label={"Items in group " + (i + 1)} onChange={(l) => setCat(i, { items: l })} />
+                <button type="button" aria-label={"Remove group " + (i + 1)} onClick={() => onChange({ categories: cats.filter((_, k) => k !== i) })} className="text-rose-600 font-bold">×</button>
+              </div>
+            ))}
+            {cats.length < 6 && <button type="button" onClick={() => onChange({ categories: [...cats, { name: "", items: [] }] })} className="font-semibold text-indigo-700 hover:underline">+ Add group</button>}
+            <div className="flex items-center gap-1.5"><span className="w-40 text-slate-600">Extras (optional)</span><ListInput value={q.distractors || []} placeholder="Items that belong in no group" label="Extras that belong in no group" onChange={(l) => onChange({ distractors: l })} /></div>
+          </div>
+        );
+      }
       if (q.type === "multiple_answers") return <p className="text-[11px] text-slate-500">Tick every correct option. Students get the point only for exactly that set.</p>;
       if (q.type === "essay") return <p className="text-[11px] text-slate-500">Graded by hand in Canvas. The grading notes are shown to graders.</p>;
       return null;
@@ -2528,22 +2631,37 @@
       // An algorithmic question: this preview's own numbers ("Try new numbers" draws another set).
       const [seeds, setSeeds] = useState({});
       const inst = (q, i) => { try { return window.CourseExtras.formulaInstance(q, "preview" + i + "-" + (seeds[i] || 0)); } catch (e) { return { text: q.question, answer: NaN }; } };
+      // Every item of a sort-into-groups question with the group it belongs in ("" for the extras).
+      const sortItems = (q) => [...(q.categories || []).flatMap((c, ci) => (c.items || []).map((t, k) => ({ t, key: ci + "-" + k, group: c.name }))), ...(q.distractors || []).map((t, k) => ({ t, key: "x-" + k, group: "none" }))];
+      const mix = (l) => (window.CanvasCartridge ? window.CanvasCartridge.mixed(l) : l);
+      const pick = (i, k, v) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [k]: v } });
       const isRight = (q, i) => q.type === "short_answer" || q.type === "essay" ? null
         : q.type === "matching" ? (q.pairs || []).every((p, k) => ans[i] && ans[i][k] === p.right)
         : q.type === "numeric" ? (() => { const x = parseFloat(ans[i]); return Number.isFinite(x) && Math.abs(x - Number(q.answer)) <= (Number(q.tolerance) || 0) + 1e-9; })()
         : q.type === "formula" ? (() => { const x = parseFloat(ans[i]); const a = inst(q, i).answer; return Number.isFinite(x) && Math.abs(x - a) <= (Number(q.tolerance) || 0) + Math.pow(10, -(q.answerDecimals ?? 2)) / 2 + 1e-9; })()
         : q.type === "multiple_answers" ? (() => { const a = [...(ans[i] || [])].sort((x, y) => x - y); const c = [...(q.correctIndexes || [])].sort((x, y) => x - y); return a.length === c.length && a.every((x, k) => x === c[k]); })()
         : q.type === "fill_in_blanks" ? Object.entries(q.blanks || {}).every(([b, list]) => (list || []).some((x) => norm(x) === norm((ans[i] || {})[b])))
+        : q.type === "dropdowns" ? Object.entries(q.blanks || {}).every(([b, l]) => (ans[i] || {})[b] === (l || [])[0])
+        : q.type === "ordering" ? (q.items || []).every((_, k) => Number((ans[i] || {})[k]) === k + 1)
+        : q.type === "categorization" ? sortItems(q).every((o) => (ans[i] || {})[o.key] === o.group)
         : ans[i] === (q.correctIndex || 0);
       const scored = questions.filter((q) => q.type !== "short_answer" && q.type !== "essay");
       const answered = (q, i) => q.type === "matching" ? Object.keys(ans[i] || {}).length >= (q.pairs || []).length
         : q.type === "multiple_answers" ? (ans[i] || []).length > 0
-        : q.type === "fill_in_blanks" ? Object.keys(q.blanks || {}).every((b) => String((ans[i] || {})[b] || "").trim())
+        : q.type === "fill_in_blanks" || q.type === "dropdowns" ? Object.keys(q.blanks || {}).every((b) => String((ans[i] || {})[b] || "").trim())
+        : q.type === "ordering" ? (q.items || []).every((_, k) => (ans[i] || {})[k])
+        : q.type === "categorization" ? sortItems(q).every((o) => (ans[i] || {})[o.key])
         : !(ans[i] === undefined || ans[i] === "");
       // A fill-in-the-blanks question: its text with an input where each [b1] is.
       const blanksLine = (q, i) => String(q.question || "").split(/(\[b\d+\])/).map((part, k) => {
         const m = part.match(/^\[(b\d+)\]$/);
         if (!m) return <MathText key={k} text={part} />;
+        if (q.type === "dropdowns") return (
+          <select key={k} aria-label={"Blank " + m[1].slice(1) + " of question " + (i + 1)} value={(ans[i] || {})[m[1]] || ""} disabled={shown(i)} onChange={(e) => pick(i, m[1], e.target.value)} className="mx-1 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-[13px]">
+            <option value="">Choose…</option>
+            {mix((q.blanks || {})[m[1]] || []).map((o) => <option key={o} value={o}>{window.CourseExtras.plainMath(o)}</option>)}
+          </select>
+        );
         return <input key={k} aria-label={"Blank " + m[1].slice(1) + " of question " + (i + 1)} value={(ans[i] || {})[m[1]] || ""} disabled={shown(i)}
           onChange={(e) => setAns({ ...ans, [i]: { ...(ans[i] || {}), [m[1]]: e.target.value } })} className="mx-1 w-28 px-1.5 py-0.5 border-b-2 border-slate-400 bg-white text-[13px]" />;
       });
@@ -2555,7 +2673,7 @@
             const opts = q.type === "true_false" && !(q.options || []).length ? ["True", "False"] : (q.options || []);
             return (
               <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
-                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : q.type === "formula" ? <MathText text={inst(q, i).text} /> : <MathText text={q.question} />}</legend>
+                <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : q.type === "dropdowns" ? "Choose the best answer for each blank." : q.type === "formula" ? <MathText text={inst(q, i).text} /> : <MathText text={q.question} />}</legend>
                 {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
                 {q.type === "matching" ? (
                   <div className="space-y-1 mt-1" data-preview-matching>
@@ -2583,7 +2701,30 @@
                   </div>
                 ) : q.type === "numeric" ? (
                   <input type="text" inputMode="decimal" aria-label={"Answer to question " + (i + 1)} value={ans[i] || ""} onChange={(e) => setAns({ ...ans, [i]: e.target.value })} disabled={shown(i)} className="mt-1 w-40 px-2 py-1 border border-slate-300 rounded text-[13px]" />
-                ) : q.type === "fill_in_blanks" ? (
+                ) : q.type === "ordering" ? (
+                  <div className="space-y-1 mt-1" data-preview-ordering>
+                    {mix((q.items || []).map((t, k) => ({ t, k }))).map(({ t, k }) => (
+                      <label key={k} className={"flex items-center gap-2 text-[13px]" + (shown(i) ? (Number((ans[i] || {})[k]) === k + 1 ? " text-emerald-800" : " text-rose-700") : "")}>
+                        <select aria-label={"Position of " + window.CourseExtras.plainMath(t)} disabled={shown(i)} value={(ans[i] || {})[k] || ""} onChange={(e) => pick(i, k, e.target.value)} className="px-1.5 py-1 border border-slate-300 rounded">
+                          <option value="">–</option>{(q.items || []).map((_, n) => <option key={n} value={n + 1}>{n + 1}</option>)}
+                        </select>
+                        <MathText text={t} />{shown(i) && Number((ans[i] || {})[k]) !== k + 1 && <span className="text-[11px] text-emerald-800">({k + 1})</span>}
+                      </label>
+                    ))}
+                  </div>
+                ) : q.type === "categorization" ? (
+                  <div className="space-y-1 mt-1" data-preview-sorting>
+                    {mix(sortItems(q)).map((o) => (
+                      <label key={o.key} className={"flex items-center gap-2 text-[13px]" + (shown(i) ? ((ans[i] || {})[o.key] === o.group ? " text-emerald-800" : " text-rose-700") : "")}>
+                        <MathText className="flex-1" text={o.t} />
+                        <select aria-label={"Group for " + window.CourseExtras.plainMath(o.t)} disabled={shown(i)} value={(ans[i] || {})[o.key] || ""} onChange={(e) => pick(i, o.key, e.target.value)} className="px-1.5 py-1 border border-slate-300 rounded">
+                          <option value="">Choose…</option>{(q.categories || []).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}{(q.distractors || []).length > 0 && <option value="none">None of these</option>}
+                        </select>
+                        {shown(i) && (ans[i] || {})[o.key] !== o.group && <span className="text-[11px] text-emerald-800">({o.group === "none" ? "none of these" : o.group})</span>}
+                      </label>
+                    ))}
+                  </div>
+                ) : q.type === "fill_in_blanks" || q.type === "dropdowns" ? (
                   <p className="mt-1 text-[13px] leading-8" data-preview-blanks>{blanksLine(q, i)}</p>
                 ) : q.type === "multiple_answers" ? (
                   <div className="space-y-1 mt-1">
@@ -2618,7 +2759,7 @@
                 )}
                 {shown(i) && (
                   <p className="mt-2 text-[12px] text-slate-700" data-preview-feedback={i}>
-                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite{q.type === "formula" ? " (the answer is " + Number(inst(q, i).answer.toFixed(q.answerDecimals ?? 2)) + ")" : q.type === "numeric" ? " (the answer is " + q.answer + (q.tolerance ? " ± " + q.tolerance : "") + ")" : q.type === "fill_in_blanks" ? " (" + Object.entries(q.blanks || {}).map(([b, l]) => b.slice(1) + ": " + (l || [])[0]).join("; ") + ")" : ""}. </strong> : <strong>{q.type === "essay" ? "What a strong answer includes: " : "Sample answer: "}</strong>}
+                    {isRight(q, i) === true ? <strong className="text-emerald-700">Correct. </strong> : isRight(q, i) === false ? <strong className="text-rose-700">Not quite{q.type === "formula" ? " (the answer is " + Number(inst(q, i).answer.toFixed(q.answerDecimals ?? 2)) + ")" : q.type === "numeric" ? " (the answer is " + q.answer + (q.tolerance ? " ± " + q.tolerance : "") + ")" : q.type === "fill_in_blanks" || q.type === "dropdowns" ? " (" + Object.entries(q.blanks || {}).map(([b, l]) => b.slice(1) + ": " + (l || [])[0]).join("; ") + ")" : ""}. </strong> : <strong>{q.type === "essay" ? "What a strong answer includes: " : "Sample answer: "}</strong>}
                     <MathText text={q.rationale} />
                   </p>
                 )}
@@ -2782,7 +2923,7 @@
       return (
         <>
             {q.image && q.image.url && <figure><img src={q.image.url} alt={q.image.alt || ""} className="max-h-40 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}{!String(q.image.alt || "").trim() && <p className="text-[11px] text-rose-700">This image has no description for students who can't see it: add one with Edit.</p>}</figure>}
-            {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : ["numeric", "fill_in_blanks", "formula"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
+            {q.type === "matching" ? <ul className="space-y-0.5">{(q.pairs || []).map((p, k) => <li key={k}><strong>{p.left}</strong> ↔ {p.right}</li>)}</ul> : q.type === "short_answer" || q.type === "essay" ? <p className="text-slate-600"><strong>Grading notes:</strong> {q.rationale || "none"}</p> : q.type === "ordering" ? <><ol className="list-decimal pl-5 space-y-0.5 text-emerald-800 font-semibold">{(q.items || []).map((x, k) => <li key={k}><MathText text={x} /></li>)}</ol>{q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}</> : q.type === "categorization" ? <><ul className="space-y-0.5">{(q.categories || []).map((c, k) => <li key={k}><strong>{c.name}:</strong> {(c.items || []).join(", ")}</li>)}{(q.distractors || []).length > 0 && <li className="text-slate-600"><strong>In no group:</strong> {q.distractors.join(", ")}</li>}</ul>{q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}</> : ["numeric", "fill_in_blanks", "dropdowns", "formula"].includes(q.type) ? <p className="text-emerald-800 font-semibold" data-review-answer><MathText text={answerText(q)} /></p> : (
               <>
                 <ol className="list-[upper-alpha] pl-5 space-y-0.5">{opts.map((o, k) => { const ok = q.type === "multiple_answers" ? (q.correctIndexes || []).includes(k) : (q.correctIndex || 0) === k; return <li key={k} className={ok ? "text-emerald-800 font-semibold" : "text-slate-700"}><MathText text={o} />{ok ? " ✓" : ""}</li>; })}</ol>
                 {q.rationale && <p className="text-slate-600"><strong>Why:</strong> <MathText text={q.rationale} /></p>}
@@ -2800,7 +2941,7 @@
             <textarea rows={2} value={q.question} aria-label="Question" onChange={(e) => set({ question: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white font-medium" />
             <QuestionExtras q={q} onChange={(patch) => set(patch)} />
             <ExtraTypeEditor q={q} onChange={(patch) => set(patch)} />
-            {!["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) && opts.map((o, k) => (
+            {!NO_CHOICE_TYPES.has(q.type) && opts.map((o, k) => (
               <label key={k} className="flex items-center gap-2">
                 {q.type === "multiple_answers"
                   ? <input type="checkbox" checked={(q.correctIndexes || []).includes(k)} onChange={(e) => set({ correctIndexes: (e.target.checked ? [...(q.correctIndexes || []), k] : (q.correctIndexes || []).filter((x) => x !== k)).sort((a, b) => a - b) })} aria-label={"Right answer: choice " + (k + 1)} />
@@ -4180,7 +4321,7 @@
       };
       // Spaced review for module n: up to 5 auto-graded questions from earlier modules' quizzes and banks,
       // two from the module just before and the rest spread over older ones. The same each time.
-      const REVIEW_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks", "formula"]);
+      const REVIEW_TYPES = new Set(["multiple_choice", "true_false", "matching", "numeric", "multiple_answers", "fill_in_blanks", "dropdowns", "ordering", "categorization", "formula"]);
       const reviewQuestionsFor = (n, count = 5) => {
         if (!designOn("spacedReview") || n < 3) return [];
         const pool = (k) => { const a = moduleAssessments[k]; return a ? [...(a.quiz || []), ...(a.bank || [])].filter((q) => REVIEW_TYPES.has(q.type || "multiple_choice") && String(q.question || "").trim()) : []; };
@@ -4559,11 +4700,14 @@
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
               levelGuidance(opts.levelFeedback || levelFeedback, "quiz") +
               oneOffLine;
-            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching|numeric|multiple_answers|fill_in_blanks|essay", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
+            const quizShape = 'Return JSON: { "quiz": [{ "type": "multiple_choice|true_false|short_answer|matching|numeric|multiple_answers|fill_in_blanks|dropdowns|ordering|categorization|essay", "question": "...", "options": ["..."], "correctIndex": 0, "rationale": "..." }] }' +
               '. For true_false use options ["True", "False"]; for short_answer use options [] and put grading notes in rationale; for matching use options [], put 4-6 items to match in "pairs": [{ "left": "term or item", "right": "what it matches" }] with every right side different, and an instruction such as "Match each term with its definition" as the question' +
               '; for numeric use options [], give the number in "answer" (a plain number, no units; put units in the question) and the allowed rounding in "tolerance" (0 for exact)' +
               '; for multiple_answers ("select all that apply") give 4-6 options and the 0-based indexes of every correct one in "correctIndexes" (at least 2 correct, at least 1 wrong) and say "Select all that apply" in the question' +
               '; for fill_in_blanks write the question with 1-3 blanks marked [b1], [b2], [b3] and give every accepted answer for each in "blanks": { "b1": ["answer", "other spelling"] }' +
+              '; for dropdowns write a sentence or short passage with 1-3 blanks marked [b1], [b2], [b3] and give each blank its right choice and 2-3 plausible wrong ones of the same kind in "blanks": { "b1": { "correct": "...", "wrong": ["...", "..."] } }' +
+              '; for ordering use options [], say what order to put things in (first to last, smallest to largest), and list 4-6 short items in the right order in "items": ["first", "second"]; use only an order that is not debatable' +
+              '; for categorization use options [], give 2-4 groups with 2-4 short items each in "categories": [{ "name": "...", "items": ["..."] }], where every item clearly belongs to exactly one group, and 0-2 extras that belong to none in "distractors": ["..."]; if there are extras, say so in the question' +
               '; for essay use options [], ask a question that takes a paragraph or more, and put what a strong answer includes in rationale (grading notes)' +
               '; for formula (each student gets different numbers) write the question with each changing number as [name] (plain text, no LaTeX in this question), give "variables": [{ "name": "dose", "min": 50, "max": 500, "decimals": 0 }] with realistic ranges, the plain-text "formula" for the answer using only those names, + - * / ^, sqrt, sin, cos, tan, exp, ln, log, pi (trig in radians: write degrees as x*pi/180), the allowed "tolerance" and "answerDecimals"; put units in the question and the worked method in rationale.';
             const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
@@ -4571,7 +4715,7 @@
               const extra = normalizeExtraType(q, source);
               if (extra) return extra;
               // A newer type the AI wrote but got wrong (a formula with an unknown name, a blank with no answer) is dropped.
-              if (["numeric", "multiple_answers", "fill_in_blanks", "essay", "formula"].includes(q && q.type)) return null;
+              if (["numeric", "multiple_answers", "fill_in_blanks", "dropdowns", "ordering", "categorization", "essay", "formula"].includes(q && q.type)) return null;
               const pairs = Array.isArray(q.pairs) ? q.pairs.map((p) => ({ left: String((p && p.left) || "").trim(), right: String((p && p.right) || "").trim() })).filter((p) => p.left && p.right) : [];
               if (q.type === "matching" && pairs.length >= 2) return { type: "matching", question: String(q.question || "Match each item with its pair."), options: [], correctIndex: null, pairs: pairs.slice(0, 8), rationale: String(q.rationale || ""), source };
               return {
@@ -8241,6 +8385,9 @@
         setIsPackagingCartridge(true);
         try {
           const ident = "cc_" + (studio.courseCode || "course").replace(/\W+/g, "_");
+          // Classic Quizzes, or New Quizzes (chosen in the export window; Canvas converts the quizzes on import).
+          const engine = studio.generatedModulePlan?.canvasQuizzes === "new" ? "new" : "classic";
+          const canvasQs = (items, o = {}) => CC.quizQuestionsFromItems(items, { ...o, engine });
           const pkg = CC.createPackage({ identifier: ident, title: studio.courseCode + ": " + studio.courseTitle + (opts.updateOnly ? " (readings update)" : "") });
           const notes = [];
           const readings = await prepareReadingsPages(dest, (msg) => setCanvasDialog((d) => (d ? { ...d, busy: msg } : d)));
@@ -8494,7 +8641,7 @@
               if (ci.items.length) {
                 if (ci.from === "book") checkInsFromBook.push(n);
                 checkIn = pkg.quiz({ id: "quiz_check_" + n, title: "Module " + n + " Check-in", practice: true, published: true,
-                  questions: CC.quizQuestionsFromItems(designOn("reflection") ? [...ci.items, reflectionQuestion()] : ci.items),
+                  questions: canvasQs(designOn("reflection") ? [...ci.items, reflectionQuestion()] : ci.items),
                   description: "<p>A few quick questions to check your understanding before you move on. Ungraded; take it as often as you like.</p>" });
               } else noCheckIn.push(n);
             }
@@ -8503,7 +8650,7 @@
             const reviewQs = reviewQuestionsFor(n);
             if (reviewQs.length) {
               const rq = pkg.quiz({ id: "quiz_review_" + n, title: "Module " + n + " Review: earlier modules", practice: true, published: true,
-                questions: CC.quizQuestionsFromItems(reviewQs, { feedback: true }),
+                questions: canvasQs(reviewQs, { feedback: true }),
                 description: "<p>A short mix of questions from earlier modules. Coming back to earlier ideas after some time has passed helps you remember them. Ungraded; take it as often as you like.</p>" });
               matItems.push({ cat: "practice", id: "item_review_" + n, type: "Quizzes::Quiz", title: "Module " + n + " Review: earlier modules", ref: rq.id });
               links.materials.push({ cat: "practice", title: "Module " + n + " Review: earlier modules", link: rq.link, minutes: " (about " + reviewQs.length + " min)" });
@@ -8517,8 +8664,8 @@
             const onePoint = (q) => (q.points != null ? q.points : 1) === 1;
             let draw = null;
             if (a && normalizePlan(m.assessmentPlan).quizDraw === "random" && (a.bank || []).length && (a.quiz || []).length && a.include?.quiz !== false) {
-              const quizQ = CC.quizQuestionsFromItems(a.quiz, { feedback: !graded });
-              const bankQ = CC.quizQuestionsFromItems(a.bank, { feedback: !graded });
+              const quizQ = canvasQs(a.quiz, { feedback: !graded });
+              const bankQ = canvasQs(a.bank, { feedback: !graded });
               const pick = quizQ.filter(onePoint).length;
               if (pick) {
                 const bankId = "bank_m" + n + "_draw";
@@ -8534,7 +8681,7 @@
             if (!draw && a && (a.bank || []).length) {
               const groups = [];
               a.bank.forEach((q) => { const k = q.outcomeId || ""; let g = groups.find((x) => x.k === k); if (!g) { g = { k, label: q.outcomeLabel || "Module questions", items: [] }; groups.push(g); } g.items.push(q); });
-              groups.forEach((g, gi) => pkg.bank({ id: "bank_m" + n + "_" + (gi + 1), title: "Module " + n + " · " + g.label, questions: CC.quizQuestionsFromItems(g.items) }));
+              groups.forEach((g, gi) => pkg.bank({ id: "bank_m" + n + "_" + (gi + 1), title: "Module " + n + " · " + g.label, questions: canvasQs(g.items) }));
               banksExported += groups.length;
             }
 
@@ -8542,7 +8689,7 @@
             let modQuiz = null;
             if (a && (a.quiz || []).length && a.include?.quiz !== false) {
               modQuiz = pkg.quiz({ id: "quiz_mod_" + n, title: "Module " + n + " Quiz", practice: !graded, published: false,
-                questions: draw ? draw.fixed : CC.quizQuestionsFromItems(a.quiz, { feedback: !graded }), groups: draw ? draw.groups : [],
+                questions: draw ? draw.fixed : canvasQs(a.quiz, { feedback: !graded }), groups: draw ? draw.groups : [],
                 dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
                 description: "<p>Covers this module's readings." + (draw ? " Each student gets their own random set of questions." : "") + "</p>" });
             }
@@ -8551,7 +8698,7 @@
             if (a && a.exam && (a.exam.questions || []).length && normalizePlan(m.assessmentPlan).include.exam) {
               const sp = a.exam.from === a.exam.to ? "Module " + a.exam.to : "Modules " + a.exam.from + "–" + a.exam.to;
               modExam = pkg.quiz({ id: "quiz_exam_" + n, title: "Module " + n + " Exam", practice: !graded, published: false,
-                questions: CC.quizQuestionsFromItems(a.exam.questions, { feedback: false }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
+                questions: canvasQs(a.exam.questions, { feedback: false }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
                 description: "<p>Cumulative exam covering " + sp + ".</p>" });
               examsExported += 1;
             }
@@ -8604,6 +8751,7 @@
             (slideFailures ? " " + slideFailures + " slide deck(s) couldn't be built (the PowerPoint library didn't load); download them from their modules instead." : "") +
             (banksExported ? " Question banks are under Quizzes → Manage question banks." : "") +
             (randomDraws.length ? " The quiz" + (randomDraws.length === 1 ? " in Module " : "zes in Modules ") + randomDraws.join(", ") + " draw" + (randomDraws.length === 1 ? "s" : "") + " each student's questions at random from the quiz and bank (Classic Quizzes question groups); check one in Canvas before publishing." : "") +
+            (engine === "new" ? " When you import, tick \u201cConvert to New Quizzes\u201d: the ordering and sorting questions only work there." : "") +
             (examsExported ? " " + examsExported + " exam" + (examsExported === 1 ? " is" : "s are") + " in Graded work, unpublished." : "") +
             (designOn("startHere") ? " The Start Here module is unpublished: fill in its yellow boxes, then publish it." : "") +
             (reviewsExported ? " " + reviewsExported + " spaced review quiz" + (reviewsExported === 1 ? "" : "zes") + " (ungraded) are in the modules' Practice sections." : ""));
@@ -9205,6 +9353,16 @@
                     {d.error && <p className="text-rose-700" role="alert">{d.error}</p>}
                     {d.busy && <p className="text-indigo-800 font-semibold" role="status">{d.busy}</p>}
 
+                    <fieldset className="space-y-1.5 pt-2 border-t border-slate-200" data-quiz-engine>
+                      <legend className="text-sm font-bold text-slate-900">Which quizzes will you use in Canvas?</legend>
+                      {[["classic", "Classic Quizzes", "Works in every Canvas. \u201cPut in order\u201d and \u201cSort into groups\u201d questions arrive as matching questions."],
+                        ["new", "New Quizzes", "Tick \u201cConvert to New Quizzes\u201d when you import the file. If your Canvas doesn\u2019t show that box, choose Classic Quizzes. Ordering and sorting questions there are dragged, which doesn\u2019t work with a screen reader or keyboard alone, so plan an alternative for students who need one."]].map(([v, l, hint]) => (
+                        <label key={v} className="flex items-start gap-2 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
+                          <input type="radio" name="canvas-quiz-engine" className="mt-0.5" checked={(studio.generatedModulePlan?.canvasQuizzes === "new" ? "new" : "classic") === v} onChange={() => commitPlan({ ...(studio.generatedModulePlan || {}), canvasQuizzes: v })} />
+                          <span><strong className="text-slate-900">{l}</strong><span className="block text-slate-600">{hint}</span></span>
+                        </label>
+                      ))}
+                    </fieldset>
                     <div className="space-y-2 pt-1 border-t border-slate-100">
                       <button type="button" data-canvas-export disabled={!canvasDialogReady() || isPackagingCartridge} onClick={() => runCanvasExport(false)}
                         className="w-full text-left px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50">
@@ -11743,7 +11901,7 @@
                                                   onChange={(e) => {
                                                     const t = e.target.value;
                                                     const nextQuiz = [...activeAssessData.quiz];
-                                                    const noChoices = ["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(t);
+                                                    const noChoices = NO_CHOICE_TYPES.has(t);
                                                     nextQuiz[qIdx] = {
                                                       ...q,
                                                       type: t,
@@ -11752,6 +11910,9 @@
                                                       ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {}),
                                                       ...(t === "numeric" && !Number.isFinite(Number(q.answer)) ? { answer: 0, tolerance: 0 } : {}),
                                                       ...(t === "formula" && !(q.variables || []).length ? { variables: [{ name: "a", min: 1, max: 10, decimals: 0 }, { name: "b", min: 1, max: 10, decimals: 0 }], formula: "a*b", tolerance: 0, answerDecimals: 2, question: /\[a\]/.test(q.question || "") ? q.question : (q.question || "") + " (uses [a] and [b])" } : {}),
+                                                      ...(t === "ordering" && !(q.items || []).length ? { items: ["", "", ""] } : {}),
+                                                      ...(t === "categorization" && !(q.categories || []).length ? { categories: [{ name: "", items: [] }, { name: "", items: [] }], distractors: [] } : {}),
+                                                      ...(t === "dropdowns" ? { blanks: q.blanks || {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {}),
                                                       ...(t === "multiple_answers" && !(q.correctIndexes || []).length ? { correctIndexes: [0] } : {}),
                                                       ...(t === "fill_in_blanks" && !q.blanks ? { blanks: {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {})
                                                     };
@@ -11808,7 +11969,7 @@
                                               </div>
                                             )}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                              {(["short_answer", "matching", "numeric", "fill_in_blanks", "essay", "formula"].includes(q.type) ? [] : (q.options || [])).map((opt, oIdx) => (
+                                              {(NO_CHOICE_TYPES.has(q.type) ? [] : (q.options || [])).map((opt, oIdx) => (
                                                 <div key={oIdx} className="flex items-center gap-1.5">
                                                   <input
                                                     type={q.type === "multiple_answers" ? "checkbox" : "radio"}
