@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-15" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-16" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-15"></script>
+  <script defer src="assets/theme.js?v=2027-02-16"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-15"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-16"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-15"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-15"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-15"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-15"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-15"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-15"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-15"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-15"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-15"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-15"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-15"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-15"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-15"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-16"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-16"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-16"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-16"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-16"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-16"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-16"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-16"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-16"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-16"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-16"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-16"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-16"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3144,8 +3144,45 @@
       );
     }
 
+    // A module that meets more than once keeps its class plans in the one activity text, labelled "Class 1: …",
+    // so everything that reads the activity (preview, checks, backups) works as before.
+    function splitMeetings(text, n) {
+      const out = Array.from({ length: Math.max(1, n) }, () => "");
+      const src = String(text || "");
+      if (!/^Class \d+:/m.test(src)) { out[0] = src; return out; }
+      let cur = 0;
+      src.split("\n").forEach((line) => {
+        const m = line.match(/^Class (\d+):\s?(.*)$/);
+        if (m) { cur = Math.max(0, parseInt(m[1], 10) - 1); while (out.length <= cur) out.push(""); out[cur] += (out[cur] ? "\n" : "") + m[2]; }
+        else out[cur] += (out[cur] ? "\n" : "") + line;
+      });
+      return out;
+    }
+    function joinMeetings(list) {
+      if (!list.some((x) => String(x || "").trim())) return "";
+      return list.map((x, i) => ({ x: String(x || ""), i })).filter((o) => o.x.trim()).map((o) => "Class " + (o.i + 1) + ": " + o.x).join("\n");
+    }
+    // The class plans: one box per meeting, or the one activity box when the module meets once (or has no meetings).
+    function MeetingsField({ id, value, meetings, onChange, placeholder }) {
+      const list = splitMeetings(value, meetings);
+      if (meetings <= 1 && list.length <= 1) {
+        return <textarea id={id} rows={3} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed" />;
+      }
+      return (
+        <div className="space-y-1.5" data-meetings={meetings}>
+          {list.map((t, i) => (
+            <label key={i} className="flex items-start gap-2">
+              <span className={"w-16 shrink-0 pt-2 text-[11px] font-semibold " + (i < meetings ? "text-slate-600" : "text-amber-800")}>Class {i + 1}{i >= meetings ? <span className="block font-normal">(extra)</span> : null}</span>
+              <textarea id={i === 0 ? id : undefined} rows={2} value={t} data-meeting={i + 1} placeholder="Topic for the day, and what students do"
+                onChange={(e) => onChange(joinMeetings(list.map((x, k) => (k === i ? e.target.value : x))))} className="flex-1 min-w-0 p-2 border border-slate-300 rounded-md bg-white leading-relaxed" />
+            </label>
+          ))}
+        </div>
+      );
+    }
+
     // Where slides and lecture notes are chosen: the lecture they're written for. Blank uses the course setting.
-    function LectureLengthField({ mod, courseMinutes, isAsync, onChange }) {
+    function LectureLengthField({ mod, courseMinutes, isAsync, meetings = 1, onChange }) {
       return (
         <label className="flex items-center gap-1.5 text-[11px] text-slate-600" data-lecture-for={mod.moduleNumber}
           title={"Slides and lecture notes are sized to fit. Leave blank to use the course setting (" + courseMinutes + " min)."}>
@@ -3153,7 +3190,7 @@
           <input type="number" min="5" max="600" step="5" data-module-lecture={mod.moduleNumber} aria-label={"Lecture length for Module " + mod.moduleNumber + ", in minutes"}
             value={mod.lectureMinutes ?? ""} placeholder={String(courseMinutes)} onChange={(e) => onChange(e.target.value)}
             className="w-14 px-1.5 py-0.5 border border-slate-300 rounded" />
-          min {isAsync ? "lecture video" : "lecture"}
+          min {isAsync ? "lecture video" : "lecture"}{meetings > 1 ? " in each of " + meetings + " classes" : ""}
         </label>
       );
     }
@@ -4110,6 +4147,14 @@
       const lectureMinutesFor = (mod) => {
         const own = parseFloat(mod && mod.lectureMinutes);
         return own > 0 ? own : courseLectureMinutes();
+      };
+      // Class meetings in a module: its own number if set, else meetings per week × its weeks; 1 until the course says.
+      const meetingsFor = (mod) => {
+        if (isAsyncCourse()) return 1;
+        const own = parseInt(mod && mod.meetings, 10);
+        if (own > 0) return Math.min(20, own);
+        const perWeek = parseFloat(studio.generatedModulePlan?.meetingsPerWeek);
+        return perWeek > 0 ? Math.max(1, Math.min(20, Math.round(perWeek * weeksPerModule()))) : 1;
       };
       // In an online asynchronous course the lecture is recorded or read, so it's student time.
       const lectureTimeItems = (mod) => (isAsyncCourse()
@@ -5292,7 +5337,7 @@
           if (!old) return m;
           moved[m.moduleNumber] = old.moduleNumber;
           const keep = {};
-          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials", ...(ctx.keepReadings ? ["oerReadings"] : [])].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
+          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials", "meetings", "lectureMinutes", ...(ctx.keepReadings ? ["oerReadings"] : [])].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
           if (titleWasEdited(old)) keep.title = old.title;
           if (old.activeLearning && old.activeLearning !== old.autoActivity) keep.activeLearning = old.activeLearning;
           if (old.formativeCheck && old.formativeCheck !== old.autoCheck) keep.formativeCheck = old.formativeCheck;
@@ -5365,6 +5410,12 @@
           });
         }
         plan.modules = applyWeekLabels(plan.modules, plan.courseWeeks);
+        // The course's own settings (credit hours, meetings, lecture length, student level, ratings, learning design…)
+        // stay when its modules are regrouped; only answers about the old arrangement are asked again.
+        if (!ctx.fresh) {
+          const aboutOldModules = ["repeatOk", "readingOrderOk", "readingsSettledFor", "reviewSkippedFor", "examReviewSkippedFor"];
+          Object.entries(studio.generatedModulePlan || {}).forEach(([k, v]) => { if (plan[k] === undefined && !aboutOldModules.includes(k)) plan[k] = v; });
+        }
         return commitPlan(plan);
       };
 
@@ -6271,8 +6322,8 @@
                 theme = prevDeck.theme || null;
               } else {
                 onStep("planning the deck");
-                const plan = await call(SD.outlinePrompt(mod, sections, outs, course, slideStyle, cleanTitle, { lectureMinutes: lectureMinutesFor(mod) }));
-                outline = SD.normalizeOutline(plan?.data);
+                const plan = await call(SD.outlinePrompt(mod, sections, outs, course, slideStyle, cleanTitle, { lectureMinutes: lectureMinutesFor(mod), meetings: meetingsFor(mod), classPlans: meetingsFor(mod) > 1 ? baseActivity(mod) : "" }));
+                outline = SD.normalizeOutline(plan?.data, { meetings: meetingsFor(mod) });
                 if (!outline) throw new Error("the deck plan came back empty");
                 if (slideStyle.aiColors && plan.data.theme) theme = { ...slideStyle, ...plan.data.theme, preset: "custom", aiColors: false };
               }
@@ -6379,7 +6430,7 @@
               const why = settled.find((r) => r.status === "rejected");
               throw why ? why.reason : new Error("the AI's reply had no problems in it");
             } else {
-              const prompt = CE.aiPrompt(kind, mod, sections, outs, course, { lectureMinutes: lectureMinutesFor(mod) });
+              const prompt = CE.aiPrompt(kind, mod, sections, outs, course, { lectureMinutes: lectureMinutesFor(mod), meetings: meetingsFor(mod), classPlans: meetingsFor(mod) > 1 ? baseActivity(mod) : "" });
               const res = prompt ? await call(prompt) : null;
               const d = res?.data;
               if ((kind === "notes" || kind === "study_guide") && d?.html) {
@@ -8033,19 +8084,40 @@
         const topic = outs.map((o) => o.label).join(", ") || OerRemixCore.stripModulePrefix(mod.title);
         const reading = (mod.oerReadings || [])[0] || "the module's reading";
         const modality = studio.courseModality || "In-Person";
+        const nMeet = meetingsFor(mod);
         let text = "";
         if (studio.apiKey && !callOpts.noAsk && !(await okToStartAi("An in-class activity for Module " + mod.moduleNumber))) return null;
         if (studio.apiKey) {
           setSuggestingActivity(mod.moduleNumber);
           try {
-            const res = await aiCall("Suggest one active-learning activity for a " + modality + " college class session.\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
+            const res = await aiCall(nMeet > 1
+              ? "Plan the class meetings for one module of a college course (" + modality + ").\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
+                "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReadings: " + ((mod.oerReadings || []).join("; ") || "none attached; base the plan on the outcomes") +
+                "\nThe module meets " + nMeet + " times, about " + lectureMinutesFor(mod) + " minutes of lecture each. Spread the readings and outcomes across the meetings in a sensible order, covering all of them." +
+                "\nFor each meeting give its topic (a few words) and one activity in 1-2 plain sentences: what students do, in what groups, and what they produce. Vary the activities. Avoid jargon." +
+                (baseActivity(mod) ? " Make them different from: " + baseActivity(mod) : "") + '\nReturn JSON { "meetings": [{ "topic": "...", "activity": "..." }] } with exactly ' + nMeet + " meetings."
+              : "Suggest one active-learning activity for a " + modality + " college class session.\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
               "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReading: " + ((mod.oerReadings || [])[0] || "none attached; base the activity on the outcomes") +
               "\nWrite 2-3 plain sentences an instructor can use as-is: what students do, in what groups, and what they produce. Avoid jargon." +
               (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.', callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
-            text = String((res && res.data && res.data.activity) || "").trim();
+            text = nMeet > 1
+              ? joinMeetings((Array.isArray(res && res.data && res.data.meetings) ? res.data.meetings : []).slice(0, nMeet).map((x) => [String((x && x.topic) || "").trim().replace(/[.\s]+$/, ""), String((x && x.activity) || "").trim()].filter(Boolean).join(". ").replace(/\s*\n\s*/g, " ")))
+              : String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
             if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + String(e?.message || "unknown error").replace(/[.\s]+$/, "") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
           } finally { setSuggestingActivity(null); }
+        }
+        if (!text && nMeet > 1) {
+          // Without AI: the readings (or outcomes) in order across the meetings, each with a plain activity to edit.
+          const topics = (mod.oerReadings || []).length ? mod.oerReadings : outs.map((o) => o.label);
+          const ACTS = ["In pairs, students work two problems or examples from the reading, then compare with another pair.",
+            "Small groups each explain one part of the reading to the class, with an example of their own.",
+            "Students write one question the reading left open; groups answer them, then share the hardest.",
+            "Groups apply the ideas to a new situation and post what they decided and why."];
+          text = joinMeetings(Array.from({ length: nMeet }, (_, i) => {
+            const from = Math.floor((i * topics.length) / nMeet), to = Math.max(from + 1, Math.floor(((i + 1) * topics.length) / nMeet));
+            return (topics.slice(from, to).join("; ") || topic) + ". " + (i === nMeet - 1 ? "Review: students list what's still unclear and work through it in groups." : ACTS[i % ACTS.length]);
+          }));
         }
         if (!text) {
           text = modality === "Online (Asynchronous)"
@@ -9245,7 +9317,7 @@
                             : <li key={i}>{r.url ? <a href={r.url} target="_blank" rel="noopener" className="text-blue-700 underline">{r.section || r.title}</a> : (r.section || r.title)} <span className="text-slate-500">— {r.title}</span></li>)}
                           {!reads.length && <li className="list-none -ml-5 text-amber-700">No readings yet.</li>}
                         </ol>
-                        {baseActivity(mod) && <><h4 className="font-bold">In class</h4><p>{activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)}</p></>}
+                        {baseActivity(mod) && <><h4 className="font-bold">In class</h4><p className="whitespace-pre-line">{activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)}</p></>}
                       </div>
                       )}
                     </div>
@@ -9448,7 +9520,7 @@
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
-                              <textarea rows={3} value={text} placeholder="What students do together this week." onChange={(e) => updateModuleFn(n, { activeLearning: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" />
+                              <MeetingsField meetings={meetingsFor(m)} value={text} placeholder="What students do together this week." onChange={(v) => updateModuleFn(n, { activeLearning: v })} />
                               <div className="flex gap-2 flex-wrap">
                                 <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "Suggest a different one" : "Suggest one"}</button>
                                 <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
@@ -10320,6 +10392,18 @@
                         )}
                       </div>
 
+                      {!isAsyncCourse() && (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="meetings-per-week">Class meetings</label>
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                            <input id="meetings-per-week" data-meetings-per-week type="number" min="1" max="7" step="1" value={studio.generatedModulePlan?.meetingsPerWeek ?? ""} placeholder="–"
+                              onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), meetingsPerWeek: e.target.value })}
+                              title="How many times a week the class meets. Each module gets a plan per meeting, and slides and notes are split by class. A module can set its own number."
+                              className="w-16 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                            a week{parseFloat(studio.generatedModulePlan?.meetingsPerWeek) > 0 ? " (" + meetingsFor({}) + " per module)" : ""}
+                          </div>
+                        </div>
+                      )}
                       <div>
                         <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="lecture-minutes">{isAsyncCourse() ? "Average lecture video" : "Average lecture"}</label>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
@@ -11036,20 +11120,24 @@
                                 <div>
                                   <div className="flex items-center justify-between gap-2 mb-1">
                                     <label className="block text-xs font-semibold text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
-                                      In-class activity ({studio.courseModality || "In-Person"})
+                                      {meetingsFor(mod) > 1 ? "Class meetings" : "In-class activity"} ({studio.courseModality || "In-Person"})
                                     </label>
+                                    {!isAsyncCourse() && (
+                                      <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-600" title="How many times the class meets during this module. Blank uses Course settings' meetings per week.">
+                                        Meets
+                                        <input type="number" min="1" max="20" data-module-meetings={mod.moduleNumber} aria-label={"Class meetings in Module " + mod.moduleNumber} value={mod.meetings ?? ""} placeholder={String(meetingsFor({ ...mod, meetings: "" }))}
+                                          onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { meetings: e.target.value })} className="w-12 px-1.5 py-0.5 border border-slate-300 rounded" />
+                                        time{meetingsFor(mod) === 1 ? "" : "s"}
+                                      </label>
+                                    )}
                                     <button type="button" data-suggest-activity={mod.moduleNumber} disabled={suggestingActivity === mod.moduleNumber} onClick={() => suggestActivity(mod)} className="text-[11px] font-semibold text-indigo-700 hover:underline disabled:opacity-50">
-                                      {suggestingActivity === mod.moduleNumber ? "Suggesting…" : baseActivity(mod) ? "Suggest another" : "Suggest one"}
+                                      {suggestingActivity === mod.moduleNumber ? "Suggesting…" : meetingsFor(mod) > 1 ? (baseActivity(mod) ? "Suggest a new plan" : "Suggest a plan") : baseActivity(mod) ? "Suggest another" : "Suggest one"}
                                     </button>
                                   </div>
-                                  <textarea
-                                    id={"activity-" + mod.moduleNumber}
-                                    rows={3}
+                                  <MeetingsField id={"activity-" + mod.moduleNumber} meetings={meetingsFor(mod)}
                                     value={baseActivity(mod)}
                                     placeholder="What students do together in class (or live online) this week."
-                                    onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: e.target.value })}
-                                    className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed"
-                                  />
+                                    onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: v })} />
                                   {openPedagogyMode && (
                                     <p className="mt-1 p-2 rounded-md bg-teal-50 border border-teal-200 text-[11px] text-teal-900 leading-relaxed">
                                       <strong>Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
@@ -11404,7 +11492,7 @@
                                             </div>
                                             {showSlideOpts && (
                                               <div className="flex flex-wrap items-center gap-3 pl-6">
-                                                <LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />
+                                                <LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} meetings={meetingsFor(mod)} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />
                                                 <button type="button" onClick={() => setShowSlideStyle(true)} data-edit-slide-style className="text-[11px] font-semibold text-indigo-700 hover:underline">
                                                   Slide style: {window.SlideDesign.PRESETS[slideStyle.preset]?.label || "Custom"}
                                                 </button>
@@ -11419,7 +11507,7 @@
                                               <input type="checkbox" disabled={Boolean(baseActivity(mod))}
                                                 checked={!baseActivity(mod) && (modPlan.activity == null ? true : Boolean(modPlan.activity))}
                                                 onChange={(e) => updatePlan({ activity: e.target.checked })} />
-                                              In-class activity{baseActivity(mod) ? " (has one)" : ""}
+                                              {meetingsFor(mod) > 1 ? "A plan for each of the " + meetingsFor(mod) + " class meetings" : "In-class activity"}{baseActivity(mod) ? " (has one)" : ""}
                                             </label>
                                             <textarea
                                               rows={1}
@@ -11449,7 +11537,7 @@
                                             if (bankWanted(modPlan)) { const nO = Math.max(1, mappedNodes.length); lines.push("A question bank for random draws: " + bankPerOutcomeFor(modPlan, nO) * nO + " questions, checked against the quiz and each other"); }
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
                                             if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
-                                            if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push("An in-class activity");
+                                            if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push(meetingsFor(mod) > 1 ? "A plan for each of the " + meetingsFor(mod) + " class meetings" : "An in-class activity");
                                             if (modPlan.include.exam) {
                                               const sp = examRange(modPlan.exam, mod.moduleNumber), ec = examCountsFor(modPlan.exam, Boolean(studio.apiKey));
                                               lines.push("A cumulative exam: " + ec.count + " questions covering Module" + (sp.from === sp.to ? " " + sp.to : "s " + sp.from + "–" + sp.to) +
@@ -11972,7 +12060,7 @@
                                 wanted={normalizePlan(mod.assessmentPlan).materials}
                                 onWant={(kind, on) => { const pl = normalizePlan(mod.assessmentPlan); handleUpdateSingleModule(mod.moduleNumber, { assessmentPlan: { ...pl, materials: { ...pl.materials, [kind]: on } } }); }}
                                 openRequest={materialOpenReq && materialOpenReq.modNum === mod.moduleNumber ? materialOpenReq : null}
-                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
+                                lectureField={<LectureLengthField mod={mod} courseMinutes={courseLectureMinutes()} isAsync={isAsyncCourse()} meetings={meetingsFor(mod)} onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { lectureMinutes: v })} />}
                                 job={materialJobs[mod.moduleNumber] || null}
                                 onStopJob={() => stopMaterialJob(mod.moduleNumber)}
                                 onHideJob={() => setMaterialJobs((p) => { const { [mod.moduleNumber]: _, ...rest } = p; return rest; })}

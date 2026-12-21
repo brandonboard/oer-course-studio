@@ -269,23 +269,45 @@
   }
   function outlinePrompt(mod, sections, outcomes, course, style, cleanTitle, opts = {}) {
     const s = style || {};
-    const [lo, hi] = slideRange(opts.lectureMinutes);
+    const n = Math.max(1, opts.meetings || 1);
+    // Several class meetings: one deck, with each class's slides sized for one lecture and starting on its own section slide.
+    const each = slideRange(opts.lectureMinutes);
+    const perClass = Math.min(each[1], Math.floor(80 / n));
+    const [lo, hi] = n > 1 ? [n * Math.max(4, perClass - 4), n * perClass] : each;
     return "Plan a lecture slide deck for one module of a college course. Don't write the slides yet: only the plan.\n" +
       deckContext(mod, sections, outcomes, course, style, cleanTitle) +
-      (opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long. " : "") +
-      "Plan " + lo + "-" + hi + " slides in " + (hi > 24 ? "4 to 6" : "3 or 4") + " parts. The first part starts with a title slide; the last part ends with a summary slide. Across the deck, include at least one process or two_column slide, at least two key_term slides and one question slide, and start each part after the first with a section slide.\n" +
+      (n > 1 ? "This module is taught over " + n + " class meetings" + (opts.lectureMinutes ? ", about " + opts.lectureMinutes + " minutes of lecture each" : "") + ". Make one deck split by meeting: spread the reading across them in order, give each meeting 1 to 3 parts of at most 8 slides, set \"meeting\" on every part, and start each meeting with a section slide titled \"Class 1: topic\", \"Class 2: topic\" and so on.\n" +
+        (opts.classPlans ? "The instructor's plan for the meetings (follow its topics):\n" + str(opts.classPlans, 2500) + "\n" : "") : "") +
+      (n === 1 && opts.lectureMinutes ? "The lecture is about " + opts.lectureMinutes + " minutes long. " : "") +
+      "Plan " + lo + "-" + hi + " slides in " + (n > 1 ? n + " to " + n * 3 : hi > 24 ? "4 to 6" : "3 or 4") + " parts. The first part starts with a title slide; the last part ends with a summary slide. Across the deck, include at least one process or two_column slide, at least two key_term slides and one question slide, and start each part after the first with a section slide.\n" +
       "Layouts: " + LAYOUTS.join(", ") + ".\n" +
       (s.aiColors
         ? 'Also choose colors and fonts for the style described: "theme":{"bg":"RRGGBB","text":"RRGGBB","primary":"RRGGBB","accent":"RRGGBB","headingFont":"one of ' + FONTS.join(", ") + '","bodyFont":"one of the same","look":"light|bold|dark"}. Keep text readable.\n'
         : "") +
-      'Return JSON {' + (s.aiColors ? '"theme":{...},' : "") + '"parts":[{"heading":"...","slides":[{"layout":"...","topic":"what this slide covers, in a few words"}]}]}.';
+      'Return JSON {' + (s.aiColors ? '"theme":{...},' : "") + '"parts":[{"heading":"...",' + (n > 1 ? '"meeting":1,' : "") + '"slides":[{"layout":"...","topic":"what this slide covers, in a few words"}]}]}.';
   }
   // Keeps only usable parts and slide plans; returns null if the plan is unusable.
-  function normalizeOutline(d) {
+  function normalizeOutline(d, { meetings = 1 } = {}) {
     const parts = (Array.isArray(d && d.parts) ? d.parts : []).map((p) => ({
       heading: str(p && p.heading, 120),
       slides: (Array.isArray(p && p.slides) ? p.slides : []).map((x) => ({ layout: LAYOUTS.includes(x && x.layout) ? x.layout : "bullets", topic: str(x && x.topic, 200) })).slice(0, 8)
-    })).filter((p) => p.slides.length).slice(0, 5);
+    })).filter((p) => p.slides.length).slice(0, meetings > 1 ? Math.min(24, meetings * 3) : 5);
+    // Each meeting's first part opens on its own "Class N" slide, whether or not the plan remembered to.
+    if (meetings > 1) {
+      const raw = (Array.isArray(d && d.parts) ? d.parts : []).filter((p) => p && Array.isArray(p.slides) && p.slides.length);
+      let last = 0;
+      parts.forEach((p, i) => {
+        const m = Math.max(last, Math.min(meetings, parseInt(raw[i] && raw[i].meeting, 10) || Math.floor((i * meetings) / parts.length) + 1));
+        if (m !== last) {
+          const topic = p.heading.replace(/^Class \d+:?\s*/i, "") || "Class " + m;
+          p.heading = "Class " + m + ": " + topic;
+          const at = p.slides.findIndex((x) => x.layout === "section");
+          const slide = { layout: "section", topic: "titled exactly \"Class " + m + ": " + topic + "\"" };
+          if (at >= 0 && at < 2) p.slides[at] = slide; else p.slides.splice(i === 0 && p.slides[0].layout === "title" ? 1 : 0, 0, slide);
+          last = m;
+        }
+      });
+    }
     return parts.length && parts.reduce((t, p) => t + p.slides.length, 0) >= 3 ? { parts } : null;
   }
   function partPrompt(mod, sections, outcomes, course, style, cleanTitle, outline, i) {
