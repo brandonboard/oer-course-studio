@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-18" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-19" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-18"></script>
+  <script defer src="assets/theme.js?v=2027-02-19"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-18"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-19"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-18"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-18"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-18"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-18"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-18"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-18"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-18"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-18"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-18"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-18"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-18"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-18"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-18"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-19"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-19"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-19"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-19"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-19"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-19"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-19"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-19"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-19"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-19"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-19"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-19"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-19"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1028,6 +1028,24 @@
       }
       return null;
     }
+    // A question changed to another type, with that type's fields ready to fill in.
+    function asQuestionType(q, t) {
+      const noChoices = NO_CHOICE_TYPES.has(t);
+      return {
+        ...q,
+        type: t,
+        options: noChoices ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
+        correctIndex: noChoices || t === "multiple_answers" ? null : 0,
+        ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {}),
+        ...(t === "numeric" && !Number.isFinite(Number(q.answer)) ? { answer: 0, tolerance: 0 } : {}),
+        ...(t === "formula" && !(q.variables || []).length ? { variables: [{ name: "a", min: 1, max: 10, decimals: 0 }, { name: "b", min: 1, max: 10, decimals: 0 }], formula: "a*b", tolerance: 0, answerDecimals: 2, question: /\[a\]/.test(q.question || "") ? q.question : (q.question || "") + " (uses [a] and [b])" } : {}),
+        ...(t === "ordering" && !(q.items || []).length ? { items: ["", "", ""] } : {}),
+        ...(t === "categorization" && !(q.categories || []).length ? { categories: [{ name: "", items: [] }, { name: "", items: [] }], distractors: [] } : {}),
+        ...(t === "dropdowns" ? { blanks: q.blanks || {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {}),
+        ...(t === "multiple_answers" && !(q.correctIndexes || []).length ? { correctIndexes: [0] } : {}),
+        ...(t === "fill_in_blanks" && !q.blanks ? { blanks: {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {})
+      };
+    }
     // The right answer as text (question banks, review lists, check-in summaries).
     function answerText(q) {
       if (!q) return "";
@@ -1179,7 +1197,9 @@
       bankSize: null,
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false, exam: false },
+      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false, exam: false, passage: false },
+      // One passage with its own questions, added to the module quiz: a short reading, a case, or a table of data.
+      passage: { kind: "reading", count: 4 },
       // In Canvas: the quiz gives everyone the same questions ("same"), or each student a random draw from the
       // quiz and its bank together ("random"; needs a bank).
       quizDraw: "same",
@@ -1213,6 +1233,7 @@
         types: { ...DEFAULT_ASSESSMENT_PLAN.types, ...(p.types || {}) },
         include: { ...DEFAULT_ASSESSMENT_PLAN.include, ...(p.include || {}) },
         exam: { ...DEFAULT_ASSESSMENT_PLAN.exam, ...(p.exam || {}) },
+        passage: { ...DEFAULT_ASSESSMENT_PLAN.passage, ...(p.passage || {}) },
         materials: { ...DEFAULT_ASSESSMENT_PLAN.materials, ...(p.materials || {}) }
       };
     }
@@ -1310,6 +1331,20 @@
       return { picked, short: Math.max(0, want - picked.length) };
     }
     // Splits the question count across the chosen types (e.g. 5 over MC + T/F -> 3 + 2).
+    const PASSAGE_KINDS = [
+      { id: "reading", label: "A short reading", ask: "Write an original reading passage of 180-300 words (an explanation, argument, account or description) that uses this module's ideas in a context students haven't seen. Don't copy or closely imitate a published text, and don't attribute it to a real author." },
+      { id: "case", label: "A case or scenario", ask: "Write a realistic case of 150-280 words (such as a patient, client, business, classroom or community situation) with the specific details students need to answer the questions. Use invented people and organizations." },
+      { id: "data", label: "A table of data", ask: "Give a table of realistic, clearly invented data (4-10 rows, 2-5 columns, plain numbers, units in the column names) in \"dataset\", and 40-120 words of text saying what was measured and how. Say in the text that the data is invented for this exercise." }
+    ];
+    const passageCount = (plan) => Math.max(2, Math.min(8, parseInt(normalizePlan(plan).passage.count, 10) || 4));
+    // The plan's question types, for a passage's questions (not algorithmic: a passage has fixed numbers).
+    function passageCounts(plan) {
+      const p = normalizePlan(plan);
+      const types = { ...p.types, formula: false };
+      if (!Object.values(types).some(Boolean)) types.multiple_choice = true;
+      return questionCountsForPlan({ ...p, types, quizCount: passageCount(p), include: { ...p.include, quiz: true } });
+    }
+    const hasPassage = (a) => Boolean(a && a.passage && !a.passage.template && window.CanvasCartridge && window.CanvasCartridge.passageReady(a.passage));
     function questionCountsForPlan(plan) {
       const p = normalizePlan(plan);
       const types = QUESTION_TYPES.map((t) => t.id).filter((id) => p.types[id]);
@@ -1325,12 +1360,13 @@
     // per-outcome count get the rest. Materials: kinds ticked with none built yet.
     // What the app puts in place of a part the AI didn't write, in words (no "from the book" shorthand).
     function fillInWords(part) {
+      if (part === "passage") return "an empty passage set for you to fill in";
       if (part === "exam") return ""; // nothing is filled in; the exam is just shorter
       return part === "written"
         ? "starting templates with [bracketed] parts for you to fill in"
         : "simpler questions made without AI from the reading's key terms and learning objectives";
     }
-    const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity", exam: "exam" };
+    const UPDATE_PART_NAMES = { quiz: "quiz", checkin: "check-in", bank: "question bank", scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity", passage: "passage with questions", exam: "exam" };
     function assessmentUpdate(plan, ex, { redo = [], materials = [], outcomeIds = [], hasAi = true } = {}) {
       const p = normalizePlan(plan);
       const counts = questionCountsForPlan(p);
@@ -1339,10 +1375,10 @@
       const e = ex || {};
       const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).length > 0,
         scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills),
-        exam: Boolean(e.exam && (e.exam.questions || []).length) };
+        passage: Boolean(e.passage), exam: Boolean(e.exam && (e.exam.questions || []).length) };
       const want = { quiz: sum(counts) > 0, checkin: p.include.checkin !== false, bank: per > 0,
         scenario: Boolean(p.include.scenario), discussion: Boolean(p.include.discussion), assignment: Boolean(p.include.assignment), skills: Boolean(p.include.skills),
-        exam: Boolean(p.include.exam) };
+        passage: Boolean(p.include.passage), exam: Boolean(p.include.exam) };
       const parts = Object.keys(UPDATE_PART_NAMES);
       const add = parts.filter((k) => want[k] && !has[k]);
       const remove = parts.filter((k) => has[k] && !want[k]);
@@ -1444,6 +1480,11 @@
           basis: [counts.obj ? counts.obj + " × " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min" : "", counts.num ? counts.num + " numeric × " + TIME_ASSUMPTIONS.numericMin + " min" : "", counts.sa ? counts.sa + " short answer × " + TIME_ASSUMPTIONS.shortAnswerMin + " min" : "", counts.essay ? counts.essay + " essay × " + TIME_ASSUMPTIONS.essayMin + " min" : ""].filter(Boolean).join(" + ") + " (app assumption)"
         });
       }
+      if (p.include.passage) {
+        const pq = (assess && assess.passage && assess.passage.questions) || [];
+        const n = pq.length || passageCount(p), k = pq.filter((q) => q.type === "essay").length, sa = pq.filter((q) => q.type === "short_answer").length;
+        items.push({ label: "Passage questions", minutes: 3 + (n - k - sa) * TIME_ASSUMPTIONS.objectiveQuestionMin + sa * TIME_ASSUMPTIONS.shortAnswerMin + k * TIME_ASSUMPTIONS.essayMin, basis: "3 min to read the passage and " + n + " questions (app assumption)" });
+      }
       if (p.include.scenario) items.push({ label: "Applied case / problem", minutes: (parseFloat(p.scenarioPages) || 1) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.scenarioPages) || 1) + " page(s) of argument writing × 2 h (Rice estimator)" });
       if (p.include.assignment) items.push({ label: "Written assignment", minutes: (parseFloat(p.assignmentPages) || 2) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.assignmentPages) || 2) + " page(s) × 2 h (Rice estimator)" });
       if (p.include.discussion) items.push({ label: "Discussion", minutes: TIME_ASSUMPTIONS.discussionMin, basis: "250-word post + two 100-word replies at 250 words/hour" });
@@ -1466,6 +1507,7 @@
       return (Math.round((min / 60) * 10) / 10) + " h";
     }
 
+    const brLines = (t) => String(t || "").replace(/\n/g, "<br>");
     function buildStandardQti12Xml(courseCode, courseTitle, targetLabel, quizItems) {
       const ident = "iai_qti_" + Date.now().toString(36);
       const lines = [
@@ -1494,7 +1536,7 @@
           lines.push('      <item ident="' + qid + '" title="Question ' + (idx + 1) + '">');
           lines.push('        <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>question_type</fieldlabel><fieldentry>matching_question</fieldentry></qtimetadatafield><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>' + pairs.length + '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
           lines.push('        <presentation>');
-          lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + "<p>" + (q.question || "") + "</p>") + '</mattext></material>');
+          lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + "<p>" + brLines(q.question) + "</p>") + '</mattext></material>');
           pairs.forEach((p, k) => {
             lines.push('          <response_lid ident="response_' + qid + '_l' + k + '"><material><mattext texttype="text/plain">' + escapeXml(p.left) + '</mattext></material><render_choice>' +
               rights.map((r, j) => '<response_label ident="' + qid + '_m' + j + '"><material><mattext>' + escapeXml(r) + '</mattext></material></response_label>').join("") + '</render_choice></response_lid>');
@@ -1510,7 +1552,7 @@
           (qType === "short_answer" ? "essay_question" : qType === "true_false" ? "true_false_question" : "multiple_choice_question") +
           '</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>');
         lines.push('        <presentation>');
-        lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + (imgHtml ? "<p>" + (q.question || "") + "</p>" : (q.question || ""))) + '</mattext></material>');
+        lines.push('          <material><mattext texttype="text/html">' + escapeXml(imgHtml + (imgHtml ? "<p>" + brLines(q.question) + "</p>" : (q.question || ""))) + '</mattext></material>');
         if (qType === "short_answer") {
           lines.push('          <response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>');
           lines.push('        </presentation>');
@@ -1558,7 +1600,7 @@
         if (q.type === "matching") {
           lines.push('  <question type="matching">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + brLines(q.question) + '</p>]]></text></questiontext>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('    <shuffleanswers>true</shuffleanswers>');
           (q.pairs || []).filter((p) => p && p.left && p.right).forEach((p) => {
@@ -1574,7 +1616,7 @@
         if (q.type === "numeric" && Number.isFinite(Number(q.answer))) {
           lines.push('  <question type="numerical">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + brLines(q.question) + '</p>]]></text></questiontext>');
           if (q.rationale) lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('    <answer fraction="100"><text>' + Number(q.answer) + '</text><tolerance>' + Math.abs(Number(q.tolerance) || 0) + '</tolerance></answer>');
@@ -1586,7 +1628,7 @@
           const wrong = q.options.length - right.length;
           lines.push('  <question type="multichoice">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + brLines(q.question) + '</p>]]></text></questiontext>');
           if (q.rationale) lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('    <single>false</single>');
@@ -1613,7 +1655,7 @@
         if (q.type === "short_answer" || q.type === "essay") {
           lines.push('  <question type="essay">');
           lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+          lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + brLines(q.question) + '</p>]]></text></questiontext>');
           if (q.rationale) lines.push('    <graderinfo format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></graderinfo>');
           lines.push('    <defaultgrade>1.0000000</defaultgrade>');
           lines.push('  </question>');
@@ -1623,7 +1665,7 @@
         const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
         lines.push('  <question type="multichoice">');
         lines.push('    <name><text>Q' + (idx + 1) + '</text></name>');
-        lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + (q.question || "") + '</p>]]></text></questiontext>');
+        lines.push('    <questiontext format="html"><text><![CDATA[' + imgHtml + '<p>' + brLines(q.question) + '</p>]]></text></questiontext>');
         if (q.rationale) {
           lines.push('    <generalfeedback format="html"><text><![CDATA[<p>' + q.rationale + '</p>]]></text></generalfeedback>');
         }
@@ -2672,7 +2714,17 @@
           {questions.map((q, i) => {
             const opts = q.type === "true_false" && !(q.options || []).length ? ["True", "False"] : (q.options || []);
             return (
-              <fieldset key={i} className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
+              <React.Fragment key={i}>
+              {q.passageAbove && (
+                <div className="border-l-4 border-sky-300 bg-sky-50/50 rounded-r-lg p-3 text-[13px] space-y-2" data-preview-passage>
+                  {q.passageAbove.title && <h5 className="font-bold">{q.passageAbove.title}</h5>}
+                  {q.passageAbove.image && q.passageAbove.image.url && <img src={q.passageAbove.image.url} alt={q.passageAbove.image.alt || ""} className="max-h-56 rounded border border-slate-200" />}
+                  {String(q.passageAbove.text || "").split(/\n{2,}/).map((t, k) => <p key={k} className="whitespace-pre-line"><MathText text={t} /></p>)}
+                  {q.passageAbove.dataset && <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: window.CanvasCartridge.datasetTableHtml(q.passageAbove.dataset) }} />}
+                  {q.passageAbove.credit && <p className="text-[11px] text-slate-500">{q.passageAbove.credit}</p>}
+                </div>
+              )}
+              <fieldset className="border border-slate-200 rounded-lg p-3" data-preview-q={i}>
                 <legend className="px-1 text-[13px] font-semibold text-slate-900">{i + 1}. {q.type === "fill_in_blanks" ? "Fill in the blanks." : q.type === "dropdowns" ? "Choose the best answer for each blank." : q.type === "formula" ? <MathText text={inst(q, i).text} /> : <MathText text={q.question} />}</legend>
                 {q.image && q.image.url && <figure className="my-1"><img src={q.image.url} alt={q.image.alt || ""} className="max-h-56 rounded border border-slate-200" />{q.image.credit && <figcaption className="text-[10px] text-slate-500">{q.image.credit}</figcaption>}</figure>}
                 {q.type === "matching" ? (
@@ -2764,6 +2816,7 @@
                   </p>
                 )}
               </fieldset>
+              </React.Fragment>
             );
           })}
           {!withFeedback && (submitted
@@ -3014,6 +3067,83 @@
       );
     }
 
+    // A passage set: the passage (text, optional table and image) and its questions, edited together.
+    function PassagePanel({ passage, moduleNumber, onChange, redo, startOpen = false }) {
+      const [open, setOpen] = useState(startOpen || Boolean(passage && passage.template));
+      const [editing, setEditing] = useState(null); // index of the question being edited
+      if (!passage) return null;
+      const qs = passage.questions || [];
+      const ready = window.CanvasCartridge.passageReady(passage);
+      // Any change by hand counts as filled in and looked at; "template" and "needsReview" go once it's usable.
+      const set = (patch) => { const next = { ...passage, ...patch }; onChange({ ...next, template: Boolean(next.template) && !window.CanvasCartridge.passageReady(next) }); };
+      const setQ = (i, patch) => set({ questions: qs.map((q, k) => (k === i ? { ...q, ...patch } : q)) });
+      const ds = passage.dataset;
+      const tableText = ds ? [ds.columns.join(" | "), ...ds.rows.map((r) => r.join(" | "))].join("\n") : "";
+      return (
+        <div className="flex items-start gap-2">
+        <details className="flex-1 min-w-0 p-2.5 rounded-lg border border-sky-200 bg-sky-50/30" data-passage={moduleNumber} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary className="cursor-pointer font-bold text-slate-800">
+            Passage with questions{passage.title ? ": " + passage.title : ""}
+            <span className="ml-2 font-normal text-[11px] text-slate-500">{ready ? qs.length + " question" + (qs.length === 1 ? "" : "s") + " in the module quiz" + (passage.needsReview ? " · to review" : "") : "empty: fill it in, or it won\u2019t be exported"}</span>
+          </summary>
+          <div className="mt-2 space-y-2.5 text-[12px]">
+            {passage.needsReview && <p className="text-[11px] text-amber-900">{passage.aiWritten ? "Written by AI. " : ""}Check the passage and its questions.{" "}
+              <button type="button" data-passage-reviewed className="font-semibold underline" onClick={() => set({ needsReview: false, questions: qs.map((q) => ({ ...q, needsReview: false })) })}>Mark reviewed</button></p>}
+            <label className="block"><span className="block text-[10px] font-bold text-slate-600">Title</span>
+              <input value={passage.title || ""} data-passage-title onChange={(e) => set({ title: e.target.value })} className="w-full px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+            <label className="block"><span className="block text-[10px] font-bold text-slate-600">Passage (leave a blank line between paragraphs)</span>
+              <textarea rows={8} value={passage.text || ""} data-passage-text placeholder="Write or paste the text students read. Only paste text you may share: your own, openly licensed, or public domain." onChange={(e) => set({ text: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white leading-relaxed" /></label>
+            {ds
+              ? <PassageTable key={ds.title + ds.columns.length} ds={ds} text={tableText} onChange={(d) => set({ dataset: d })} />
+              : <button type="button" data-passage-add-table onClick={() => set({ dataset: { title: "Data", columns: ["Group", "Value"], rows: [["A", "1"], ["B", "2"]] } })} className="font-semibold text-indigo-700 hover:underline text-[11px]">Add a table</button>}
+            <QuestionExtras q={{ type: "passage", image: passage.image }} onChange={set} />
+            <label className="block"><span className="block text-[10px] font-bold text-slate-600">Source or credit (optional)</span>
+              <input value={passage.credit || ""} placeholder="e.g. From Frederick Douglass, 1845. Public domain." onChange={(e) => set({ credit: e.target.value })} className="w-full px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+            <ol className="space-y-1.5 list-decimal pl-5">
+              {qs.map((q, i) => (
+                <li key={i} className="pl-1 space-y-1" data-passage-q={i}>
+                  {editing === i ? (
+                    <div className="space-y-2 p-2 rounded-lg border border-indigo-200 bg-white">
+                      <select aria-label={"Type of question " + (i + 1)} value={q.type || "multiple_choice"} onChange={(e) => setQ(i, asQuestionType(q, e.target.value))} className="text-[11px] border border-slate-300 rounded px-1 py-0.5 bg-white">
+                        {QUESTION_TYPES.filter((t) => t.id !== "formula").map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      </select>
+                      <QuestionEditFields q={q} name={"pq-" + moduleNumber + "-" + i} onChange={(patch) => setQ(i, patch)} />
+                      <button type="button" data-passage-q-done onClick={() => setEditing(null)} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold">Done</button>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-slate-900">{q.question ? <MathText text={q.question} /> : <em className="font-normal text-slate-500">New question</em>}</p>
+                      <div><QuestionAnswers q={q} /></div>
+                      <span className="flex gap-3 text-[11px]">
+                        <button type="button" data-passage-q-edit={i} onClick={() => setEditing(i)} className="font-semibold text-slate-700 hover:underline">Edit</button>
+                        <button type="button" data-passage-q-remove={i} onClick={() => { setEditing(null); set({ questions: qs.filter((_, k) => k !== i) }); }} className="font-semibold text-rose-700 hover:underline">Remove</button>
+                      </span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <button type="button" data-passage-add-q onClick={() => { set({ questions: [...qs, { type: "multiple_choice", question: "", options: ["", "", "", ""], correctIndex: 0, rationale: "" }] }); setEditing(qs.length); }} className="font-semibold text-indigo-700 hover:underline">+ Add a question about it</button>
+          </div>
+        </details>
+        {redo}
+        </div>
+      );
+    }
+    // A small table edited as text: the first line names the columns, "|" (or a tab, when pasted from a spreadsheet) between cells.
+    function PassageTable({ ds, text, onChange }) {
+      const [t, setT] = useState(text);
+      const apply = (v) => { setT(v); const lines = v.split("\n").map((l) => l.split(l.includes("\t") ? "\t" : "|").map((c) => c.trim())).filter((l) => l.some(Boolean)); if (lines.length > 1) onChange({ ...ds, columns: lines[0], rows: lines.slice(1).map((r) => lines[0].map((_, i) => r[i] || "")) }); };
+      return (
+        <div className="space-y-1 text-[11px]" data-passage-table>
+          <label className="block"><span className="block text-[10px] font-bold text-slate-600">Table caption</span>
+            <input value={ds.title || ""} onChange={(e) => onChange({ ...ds, title: e.target.value })} className="w-full px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+          <label className="block"><span className="block text-[10px] font-bold text-slate-600">Table (first line: column names; | between cells, or paste from a spreadsheet)</span>
+            <textarea rows={Math.min(12, ds.rows.length + 2)} value={t} onChange={(e) => apply(e.target.value)} className="w-full p-2 border border-slate-300 rounded bg-white font-mono" /></label>
+          <button type="button" onClick={() => onChange(null)} className="font-semibold text-rose-700 hover:underline">Remove table</button>
+        </div>
+      );
+    }
     // The module's cumulative exam: its questions grouped by the module each covers, marked reused or new.
     function ExamPanel({ exam, moduleNumber, onChange, onDownload, redo, startOpen = false }) {
       const [open, setOpen] = useState(startOpen);
@@ -3956,7 +4086,11 @@
           if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
           if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
         }
-        if (a && (a.quiz || []).length && a.include?.quiz !== false) gradedItems.push({ edit: "quiz", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: a.quiz, feedback: false, note: (a.quiz || []).length + " questions, graded." } });
+        {
+          const own = a && a.include?.quiz !== false ? a.quiz || [] : [];
+          const pas = hasPassage(a) && a.include?.passage !== false ? a.passage : null;
+          if (own.length || pas) gradedItems.push({ edit: "quiz", title: "Module " + n + " Quiz", open: { kind: "quiz", questions: own, passage: pas, feedback: false, note: (own.length + (pas ? pas.questions.length : 0)) + " questions, graded." } });
+        }
         return { learn, practice, graded: gradedItems, last };
       };
       // An outline item in a module's work box opens where it's edited: the readings list, the material,
@@ -4367,6 +4501,7 @@
             const qReach = types.has("essay") ? 4 : (types.has("formula") || types.has("numeric") || types.has("short_answer")) ? 3 : 2;
             reach = Math.max(reach, qReach);
           }
+          if (hasPassage(a) && inc.passage !== false) { if (!types.size) { graded.push("Quiz (M" + n + ")"); cell.kinds.push("Q"); } graded.push("Passage questions (M" + n + ")"); reach = Math.max(reach, 4); }
           if (a.scenario && inc.scenario !== false) { graded.push("Applied case (M" + n + ")"); cell.kinds.push("C"); reach = Math.max(reach, 5); }
           if (a.assignment && inc.writing !== false) { graded.push((a.assignment.title || "Assignment") + " (M" + n + ")"); cell.kinds.push("A"); reach = Math.max(reach, 5); }
           if (a.discussion && inc.discussion !== false) { graded.push("Discussion (M" + n + ")"); cell.kinds.push("D"); reach = Math.max(reach, 4); }
@@ -4402,10 +4537,10 @@
         });
         const kinds = new Set();
         built.forEach((m) => { const a = moduleAssessments[m.moduleNumber]; if (!a) return kinds.add("own"); const inc = a.include || {};
-          if ((a.quiz || []).length && inc.quiz !== false) kinds.add("quiz"); if (a.scenario && inc.scenario !== false) kinds.add("case");
+          if (((a.quiz || []).length && inc.quiz !== false) || hasPassage(a)) kinds.add("quiz"); if (a.scenario && inc.scenario !== false) kinds.add("case");
           if (a.assignment && inc.writing !== false) kinds.add("writing"); if (a.discussion && inc.discussion !== false) kinds.add("discussion"); if (a.skills && inc.skills !== false) kinds.add("lab"); });
         if (courseProjects.length) kinds.add("project");
-        const noAlt = built.flatMap((m) => ((moduleAssessments[m.moduleNumber] || {}).quiz || []).filter((q) => q.image && q.image.url && !String(q.image.alt || "").trim()).map(() => m.moduleNumber));
+        const noAlt = built.flatMap((m) => [...((moduleAssessments[m.moduleNumber] || {}).quiz || []), ...(hasPassage(moduleAssessments[m.moduleNumber]) ? [moduleAssessments[m.moduleNumber].passage, ...moduleAssessments[m.moduleNumber].passage.questions] : [])].filter((q) => q.image && q.image.url && !String(q.image.alt || "").trim()).map(() => m.moduleNumber));
         const unlicensed = safeOerSources.filter((x) => !x.license || /unspecified|unknown/i.test(x.license));
         const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
         const list = (a) => a.slice(0, 4).join(", ") + (a.length > 4 ? " and " + (a.length - 4) + " more" : "");
@@ -4515,6 +4650,7 @@
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
           if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
           if (bankWanted(plan) && !(existing.bank || []).length) rebuildSet.add("bank");
+          if (plan.include?.passage && !existing.passage) rebuildSet.add("passage");
           if (plan.include?.exam && !((existing.exam && existing.exam.questions) || []).length) rebuildSet.add("exam");
           WRITTEN_KEYS.forEach((k) => { if (plan.include?.[k] && !existing[k]) rebuildSet.add(k); });
         }
@@ -4528,10 +4664,13 @@
             : null;
         const rebuilding = Boolean(rebuildSet);
         const retryParts = rebuildSet
-          ? [...new Set(["quiz", "checkin", "bank", "exam"].filter((k) => rebuildSet.has(k)).concat(quizTopUp ? ["quiz"] : [], upd.bankTopUp ? ["bank"] : [], writtenOnly.size ? ["written"] : []))]
+          ? [...new Set(["quiz", "checkin", "bank", "passage", "exam"].filter((k) => rebuildSet.has(k)).concat(quizTopUp ? ["quiz"] : [], upd.bankTopUp ? ["bank"] : [], writtenOnly.size ? ["written"] : []))]
           : Array.isArray(opts.retryParts) && opts.retryParts.length
             ? [...new Set(opts.retryParts.flatMap((p) => (p === "questions" ? ["quiz", "checkin"] : String(p).startsWith("written:") ? ["written"] : [p])))]
             : null;
+        // The passage set. Try again asks for it only while it's still the empty one.
+        const doPassage = Boolean(plan.include?.passage) && (rebuildSet ? rebuildSet.has("passage") : !retryParts || (retryParts.includes("passage") && (!existing || !existing.passage || Boolean(existing.passage.template))));
+        const emptyPassage = () => ({ kind: plan.passage.kind, title: "", text: "", dataset: null, image: null, questions: [], template: true });
         // The cumulative exam: built with the module (after its quiz and bank, which it can draw on), when added,
         // redone, or asked for again by Try again.
         const doExam = Boolean(plan.include?.exam) && (rebuildSet ? rebuildSet.has("exam") : !retryParts || retryParts.includes("exam"));
@@ -4557,6 +4696,7 @@
           wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
           wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
           wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
+          doPassage ? { id: "assess:passage", part: "passage", label: "Passage with " + passageCount(plan) + " questions" + (studio.apiKey ? "" : " (empty, to fill in)") } : null,
           doExam ? { id: "assess:exam", part: "exam", label: "Exam: " + examCountsFor(plan.exam, Boolean(studio.apiKey)).count + " questions covering Module" + (examSpan.from === examSpan.to ? " " + examSpan.to : "s " + examSpan.from + "–" + examSpan.to) } : null,
           bankWanted(plan) ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : (() => { const nO = Math.max(1, getModuleOerCoverageStatus(mod).mappedNodes.length); return "Question bank (" + bankPerOutcomeFor(plan, nO) * nO + " questions)"; })() } : null
         ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
@@ -4858,6 +4998,15 @@
               if (!qs.length && fails.length) throw fails[0].err;
               return { qs, want: list.length, had: had.length, err: fails[0] && fails[0].err };
             };
+            // The passage and its questions, in one request (the questions depend on its details).
+            const passageKind = PASSAGE_KINDS.find((k) => k.id === plan.passage.kind) || PASSAGE_KINDS[0];
+            const pCounts = passageCounts(plan);
+            const passagePromise = !doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + context +
+              passageKind.ask + "\nThen write exactly " + total(pCounts) + " questions about it: " + typeLine(pCounts) + ". Every question must need the passage" + (passageKind.id === "data" ? " or its table" : "") + " to answer, and must go beyond finding a sentence in it: ask students to interpret, infer, compare or apply this module's ideas to it.\n" +
+              qRules + quizShape.replace('Return JSON: { "quiz": [', 'Return JSON: { "title": "...", "text": "the passage, with a blank line between paragraphs", ' + (passageKind.id === "data" ? '"dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, ' : "") + '"quiz": ['),
+              { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => ({ ok: r && r.data }), (e) => { if (e && e.cancelled) throw e; return { err: e }; });
+            passagePromise.catch(() => {}); // a cancel is raised below, where it's awaited
+            let passageBuilt = null;
             const [quizRes, checkRes, wRes] = await Promise.allSettled([
               doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
               doCheck ? aiCall(checkPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null),
@@ -4939,6 +5088,19 @@
               bank = [...bank.filter((q) => !isNew(q)), ...kept, ...replaced];
               const leftOut = dropped.length - replaced.length;
               bankSimilar = { dropped: dropped.length, replaced: replaced.length };
+            }
+            if (doPassage) {
+              const r = await passagePromise;
+              const d = (r && r.ok) || {};
+              const qs = (Array.isArray(d.quiz) ? d.quiz : Array.isArray(d.questions) ? d.questions : []).filter((q) => q && q.question).map(normQ).filter((q) => q && q.type !== "formula").slice(0, passageCount(plan)).map((q) => ({ ...q, needsReview: true }));
+              const ds = passageKind.id === "data" ? normalizeDataset(d.dataset) : null;
+              const text = String(d.text || d.passage || "").trim();
+              if (qs.length && (text || ds) && (passageKind.id !== "data" || ds)) {
+                passageBuilt = { kind: passageKind.id, title: String(d.title || "").trim(), text, dataset: ds, image: null, questions: qs, aiWritten: true, needsReview: true };
+              } else {
+                passageBuilt = prev.passage || emptyPassage();
+                aiMissed.push({ part: "passage", what: "the passage with questions", why: friendlyWhy((r && r.err) || "no usable reply"), rows: ["assess:passage"], kept: Boolean(prev.passage && !prev.passage.template) });
+              }
             }
             // The exam: reused questions from the covered modules, then new ones from the AI, each part focused on
             // one module so the exam spreads across them; new ones too close to anything reused or in the pools go.
@@ -5025,6 +5187,7 @@
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
               freshQuestionKeys: [...freshKeys],
               bank,
+              passage: doPassage ? passageBuilt : prev.passage || null,
               bankCheck: doBank ? { at: Date.now(), ...(bankSimilar || { dropped: 0, replaced: 0 }) } : prev.bankCheck || null
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
@@ -5041,6 +5204,7 @@
                   (m.fromBookCount ? ", so the app filled in " + m.fromBookCount + " simpler question" + (m.fromBookCount === 1 ? "" : "s") + " itself, from the reading's key terms and objectives" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
               } else if (m.part === "checkin") parts.push("The AI didn't answer for the check-in (" + m.why + "), so the app made simpler check-in questions itself, from the reading's key terms and objectives.");
+              else if (m.part === "passage") parts.push("The AI didn't write the passage with questions (" + m.why + "), so " + (m.kept ? "the one you had is still there." : "there's an empty one to fill in."));
               else if (m.part === "exam") parts.push("The AI didn't write " + m.what + " (" + m.why + "), so the exam is that much shorter than planned.");
               else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ")" + (m.fromBookCount ? ", so the app filled in simpler questions itself, from the reading's key terms and objectives" : "") + ".");
               else parts.push("The AI didn't answer for " + m.what + " (" + m.why + "), so " + (m.kept ? "the version you had is still there." : "you have templates to fill in."));
@@ -5054,7 +5218,7 @@
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
-            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : m.kept ? "kept the version you had." : t.id === "assess:exam" ? "the exam is shorter than planned." : "left a template to fill in."); } }));
+            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : m.kept ? "kept the version you had." : t.id === "assess:passage" ? "there's an empty one to fill in." : t.id === "assess:exam" ? "the exam is shorter than planned." : "left a template to fill in."); } }));
           }
 
           if (!built && upd) {
@@ -5138,6 +5302,7 @@
             examBuilt = { questions: r.picked, from: examSpan.from, to: examSpan.to, source: "reuse", count: ex.count, builtAt: new Date().toISOString() };
             if (r.short > 0) built.planNote = (built.planNote ? built.planNote + " " : "") + "The exam has " + r.picked.length + " of " + ex.count + " questions: the quizzes and banks of Modules " + examSpan.from + "–" + examSpan.to + " don't have more" + (studio.apiKey ? "." : ". Build question banks for those modules, or add an AI key to have new questions written.");
           }
+          built.passage = !plan.include.passage ? null : doPassage ? built.passage || (existing && existing.passage) || emptyPassage() : (existing && existing.passage) || null;
           built.exam = doExam ? examBuilt : plan.include.exam ? (existing && existing.exam) || null : null;
           // Every piece of written work has a rubric: the AI's, the one it had, or a default to edit.
           {
@@ -5235,16 +5400,17 @@
 
       const WRITTEN_PIECES = { scenario: "applied case", discussion: "discussion", assignment: "written assignment", skills: "lab or skills activity" };
       const templatePieces = (a) => Object.keys(WRITTEN_PIECES).filter((k) => a && a[k] && a[k].template);
-      // The export check lists unwritten cases and prompts once, as templates to finish, so they're left out here.
+      // The export check lists unwritten cases and prompts once, as templates to finish, and empty passages in
+      // their own step, so they're left out here.
       const unfinishedForExport = () => unfinishedAiWork().map((x) => {
-        const items = x.items.filter((it) => !(it.type === "part" && it.key === "written"));
-        return items.length ? { ...x, items, parts: x.parts.filter((q) => q !== "written"), words: items.map((it) => it.label) } : null;
+        const items = x.items.filter((it) => !(it.type === "part" && (it.key === "written" || it.key === "passage")));
+        return items.length ? { ...x, items, parts: x.parts.filter((q) => q !== "written" && q !== "passage"), words: items.map((it) => it.label) } : null;
       }).filter(Boolean);
       // What the AI didn't finish, per module: assessment parts that came from the book instead, materials built
       // from the book (or only partly) after an AI failure, and planned materials that weren't built.
       const unfinishedAiWork = () => {
         if (!studio.apiKey) return [];
-        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", bank: "question bank", exam: "exam questions" };
+        const PART_WORDS = { quiz: "quiz questions", checkin: "check-in", bank: "question bank", passage: "passage with questions", exam: "exam questions" };
         return modules.map((m) => {
           // Materials count whether or not the module's assessments are built; missing parts need assessments.
           const a = (m.assessmentMode || "build") === "build" ? moduleAssessments[m.moduleNumber] : null;
@@ -5252,7 +5418,7 @@
           const pieces = a ? templatePieces(a) : [];
           const writtenLabel = pieces.map((k) => WRITTEN_PIECES[k]).join(", ");
           const word = (x) => (x === "written" ? writtenLabel : PART_WORDS[x] || x);
-          const parts = ((a && a.aiMissedParts) || []).flatMap((x) => (x === "questions" ? ["quiz", "checkin"] : [x])).filter((x) => x && (x !== "written" || pieces.length));
+          const parts = ((a && a.aiMissedParts) || []).flatMap((x) => (x === "questions" ? ["quiz", "checkin"] : [x])).filter((x) => x && (x !== "written" || pieces.length) && (x !== "passage" || !a.passage || a.passage.template));
           const failedMats = (m.materials || []).filter((x) => x.source === "generated" && x.aiFailed).map((x) => x.type);
           // Planned materials only count once the module was built with that plan.
           const planned = !a ? [] : Object.entries(normalizePlan(m.assessmentPlan).materials || {}).filter(([k, on]) => on && window.CourseExtras.typeInfo(k).generate).map(([k]) => k);
@@ -5261,7 +5427,7 @@
           if (!parts.length && !mats.length) return null;
           const lbl = (k) => window.CourseExtras.typeInfo(k).label.toLowerCase();
           const items = [
-            ...parts.map((x) => ({ type: "part", key: x, label: word(x), why: x === "written" ? "not written by the AI; there's a template to fill in" : x === "exam" ? "the AI didn't write all of them, so the exam is shorter than planned" : "not all written by the AI; the app filled in simpler ones where it could" })),
+            ...parts.map((x) => ({ type: "part", key: x, label: word(x), why: x === "written" ? "not written by the AI; there's a template to fill in" : x === "exam" ? "the AI didn't write all of them, so the exam is shorter than planned" : x === "passage" ? "not written by the AI; there's an empty one to fill in" : "not all written by the AI; the app filled in simpler ones where it could" })),
             ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "a basic version made without AI, because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
             ...missingMats.filter((k) => !failedMats.includes(k)).map((k) => ({ type: "missing", key: k, label: lbl(k), why: "not built" }))
           ];
@@ -5309,6 +5475,8 @@
         const emptyQuiz = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.generatedAt && normalizePlan(m.assessmentPlan).include.quiz && !(a.quiz || []).length; }).map((m) => m.moduleNumber);
         // Each open item is either fixed here (its step in the walkthrough) or somewhere else in the app
         // (goText names the place, shown with an arrow). See the buttons on the Export tab.
+        const passageUnreviewed = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return hasPassage(a) && a.passage.needsReview; }).map((m) => m.moduleNumber);
+        const passageEmpty = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.passage && normalizePlan(m.assessmentPlan).include.passage && !hasPassage(a); }).map((m) => m.moduleNumber);
         const examUnreviewed = needs.filter((m) => { const a = moduleAssessments[m.moduleNumber]; return a && a.exam && normalizePlan(m.assessmentPlan).include.exam && (a.exam.questions || []).some((q) => q.needsReview); }).map((m) => m.moduleNumber);
         const items = [
           { key: "reading", ok: !noReading.length, nums: noReading, text: noReading.length ? "No reading yet in Module" + (noReading.length === 1 ? " " : "s ") + list(noReading) : "Every module has a reading", go: gotoModule, goText: "Go to Module " + noReading[0] },
@@ -5348,6 +5516,14 @@
             here: true, hereText: "Review here",
             ...(unreviewed.length && !skipped ? { dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), reviewSkippedFor: sig }), dismissText: "Skip review" } : {}) };
         })(),
+        ...(passageEmpty.length ? [{ key: "passageEmpty", ok: false, nums: passageEmpty, here: true, text: "Passage with questions not filled in, so it won't be exported: Module" + (passageEmpty.length === 1 ? " " : "s ") + list(passageEmpty) }] : []),
+        ...(passageUnreviewed.length ? [(() => {
+          const sig = passageUnreviewed.join(",");
+          const skipped = studio.generatedModulePlan?.passageReviewSkippedFor === sig;
+          return { key: "passageReview", ok: false, soft: skipped, nums: passageUnreviewed, here: true, hereText: "Review here",
+            text: (skipped ? "Passages not reviewed (you chose to skip): Module" : "Passages the AI wrote, not reviewed yet: Module") + (passageUnreviewed.length === 1 ? " " : "s ") + list(passageUnreviewed),
+            ...(skipped ? {} : { dismiss: () => commitPlan({ ...(studio.generatedModulePlan || {}), passageReviewSkippedFor: sig }), dismissText: "Skip review" }) };
+        })()] : []),
         ...(examUnreviewed.length ? [(() => {
           const sig = examUnreviewed.map((n) => n + ":" + moduleAssessments[n].exam.questions.filter((q) => q.needsReview).length).join(",");
           const skipped = studio.generatedModulePlan?.examReviewSkippedFor === sig;
@@ -5367,6 +5543,13 @@
       const [walkActivityMods, setWalkActivityMods] = useState(null);
       // Template pieces the AI just wrote ("n:key"): they stay in the template step, showing what was written,
       // until marked ready, instead of vanishing as soon as they stop being templates.
+      // The passages step keeps the ones it opened with until each is marked done, so typing isn't cut short.
+      const [walkPassageMods, setWalkPassageMods] = useState(null);
+      useEffect(() => {
+        if (exportWalk !== "passageEmpty") { setWalkPassageMods(null); return; }
+        const it = readinessItems().find((x) => x.key === "passageEmpty");
+        setWalkPassageMods(it ? it.nums : []);
+      }, [exportWalk]);
       // What was tried again from the walkthrough: anything the AI has now written is listed there, with where to see it.
       const [walkTried, setWalkTried] = useState([]); // [{ n, type, key, label }]
       // Set when a check sends the user elsewhere in the app: a bar there says why and leads back.
@@ -5401,7 +5584,7 @@
                                 <span><strong className="capitalize">{it.label}</strong>: {it.why}{it.detail ? <span className="block text-[11px] text-slate-500">{it.detail}</span> : null}</span>
                                 <span className="flex gap-1.5 shrink-0">
                                   <button type="button" data-unfinished-retry-item onClick={() => start([{ mod: x.mod, parts: it.type === "part" ? [it.key] : [], mats: it.type === "part" ? [] : [it.key] }], "Trying again for Module " + x.mod.moduleNumber + ": " + it.label)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold">Try again</button>
-                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : it.key === "exam" || /partly/.test(it.why) ? "Keep what's there" : "Keep the version made without AI"}</button>
+                                  <button type="button" data-unfinished-keep onClick={() => keepAsIs(x.mod.moduleNumber, it)} className="px-2 py-0.5 rounded border border-slate-300 font-semibold text-slate-600">{it.type === "missing" ? "Skip it" : it.key === "exam" || it.key === "passage" || /partly/.test(it.why) ? "Keep what's there" : "Keep the version made without AI"}</button>
                                 </span>
                               </li>
                             ))}
@@ -5444,7 +5627,7 @@
         return next;
       };
       // Where each redoable part lives in a module's built assessments.
-      const PART_FIELD = { quiz: "quiz", checkin: "checkIn", bank: "bank", scenario: "scenario", discussion: "discussion", assignment: "assignment", skills: "skills", exam: "exam" };
+      const PART_FIELD = { quiz: "quiz", checkin: "checkIn", bank: "bank", scenario: "scenario", discussion: "discussion", assignment: "assignment", skills: "skills", passage: "passage", exam: "exam" };
 
       // A title counts as the teacher's own only if the app recorded the one it generated and it differs.
       const titleWasEdited = (m) => Boolean(m.title) && m.autoTitle !== undefined && m.title !== m.autoTitle;
@@ -5563,7 +5746,7 @@
         // The course's own settings (credit hours, meetings, lecture length, student level, ratings, learning design…)
         // stay when its modules are regrouped; only answers about the old arrangement are asked again.
         if (!ctx.fresh) {
-          const aboutOldModules = ["repeatOk", "readingOrderOk", "readingsSettledFor", "reviewSkippedFor", "examReviewSkippedFor"];
+          const aboutOldModules = ["repeatOk", "readingOrderOk", "readingsSettledFor", "reviewSkippedFor", "examReviewSkippedFor", "passageReviewSkippedFor"];
           Object.entries(studio.generatedModulePlan || {}).forEach(([k, v]) => { if (plan[k] === undefined && !aboutOldModules.includes(k)) plan[k] = v; });
         }
         return commitPlan(plan);
@@ -8032,11 +8215,13 @@
         URL.revokeObjectURL(url);
       };
 
+      // A module's quiz with its passage questions, for files without passages of their own (QTI, Moodle).
+      const quizWithPassage = (a) => [...((a && a.quiz) || []), ...(hasPassage(a) && a.include?.passage !== false ? window.CanvasCartridge.passageAsItems(a.passage) : [])];
       const getCombinedCourseQuestions = () => {
         const allQuestions = [];
         modules.forEach((m) => {
           const assess = getOrCreateModuleAssessment(m);
-          (assess?.quiz || []).forEach((q) => {
+          quizWithPassage(assess).forEach((q) => {
             allQuestions.push({
               ...q,
               question: "[Module " + m.moduleNumber + "] " + q.question
@@ -8693,9 +8878,11 @@
 
             // Graded module quiz.
             let modQuiz = null;
-            if (a && (a.quiz || []).length && a.include?.quiz !== false) {
+            const passageQs = a && a.include?.passage !== false && hasPassage(a) ? CC.passageQuestions(a.passage, { feedback: !graded, engine }) : [];
+            const ownQs = a && a.include?.quiz !== false ? a.quiz || [] : [];
+            if (ownQs.length || passageQs.length) {
               modQuiz = pkg.quiz({ id: "quiz_mod_" + n, title: "Module " + n + " Quiz", practice: !graded, published: false,
-                questions: draw ? draw.fixed : canvasQs(a.quiz, { feedback: !graded }), groups: draw ? draw.groups : [],
+                questions: [...(draw ? draw.fixed : canvasQs(ownQs, { feedback: !graded })), ...passageQs], groups: draw ? draw.groups : [],
                 dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
                 description: "<p>Covers this module's readings." + (draw ? " Each student gets their own random set of questions." : "") + "</p>" });
             }
@@ -8774,11 +8961,11 @@
       const handleDownloadModuleQti = (mod) => {
         const assess = getOrCreateModuleAssessment(mod);
         if (!assess) return;
-        if (!(assess.quiz || []).length) {
+        if (!quizWithPassage(assess).length) {
           studio.setStatusBanner("Module " + mod.moduleNumber + " has no quiz questions yet. Build them from its plan or add your own first.");
           return;
         }
-        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, assess.quiz || []);
+        const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " - " + mod.title, quizWithPassage(assess));
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_QTI12.xml", xml, "application/xml;charset=utf-8");
       };
 
@@ -9195,7 +9382,7 @@
               const bp = normalizePlan(d.plan);
               const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
-              const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (bankWanted(bp) ? 2 : 0)) +
+              const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (bankWanted(bp) ? 2 : 0) + (bp.include.passage ? 1 : 0)) +
                 pb.update.reduce((t, it) => t + Math.max(1, (it.u.quizAdd ? 1 : 0) + it.u.add.length + it.u.redo.length + (it.u.bankTopUp ? 1 : 0) + it.u.newMaterials.length), 0);
               // Two run at once at about 20 s each; on a free tier the app paces them at about 10 a minute.
               const free = window.AiProviders && window.AiProviders.isFreeTier();
@@ -9443,7 +9630,7 @@
                                 {!reads.length && <li className="list-none -ml-5 text-amber-700">No readings yet.</li>}
                               </ol>
                             )}
-                            {o.kind === "quiz" && <PreviewQuestions key={previewItem.title} questions={o.questions || []} withFeedback={o.feedback} />}
+                            {o.kind === "quiz" && <PreviewQuestions key={previewItem.title} questions={[...(o.questions || []), ...(o.passage ? o.passage.questions.map((q, k) => (k ? q : { ...q, passageAbove: o.passage })) : [])]} withFeedback={o.feedback} />}
                             {o.kind === "text" && (
                               <>
                                 {o.body.map((t, i) => <p key={i}>{t}</p>)}
@@ -9516,14 +9703,18 @@
 
             {exportWalk && (() => {
               const steps0 = readinessItems().filter((x) => !x.ok);
+              const heldPassages = exportWalk === "passageEmpty" ? walkPassageMods || [] : [];
               // The activity step stays while modules from its list still wait to be confirmed.
               const keptMods = [...new Set(walkTemplateKeep.map((x) => Number(x.split(":")[0])))];
               const steps1 = exportWalk === "activity" && (walkActivityMods || []).length && !steps0.some((x) => x.key === "activity")
                 ? [...steps0, { key: "activity", soft: true, nums: walkActivityMods, text: "" }] : steps0;
-              const steps = !keptMods.length ? steps1
-                : steps1.some((x) => x.key === "templates")
-                  ? steps1.map((x) => (x.key === "templates" ? { ...x, nums: [...new Set([...(x.nums || []), ...keptMods])].sort((p1, p2) => p1 - p2) } : x))
-                  : [...steps1, { key: "templates", nums: keptMods, text: "" }];
+              const steps1b = !heldPassages.length ? steps1
+                : steps1.some((x) => x.key === "passageEmpty") ? steps1.map((x) => (x.key === "passageEmpty" ? { ...x, nums: heldPassages } : x))
+                : [...steps1, { key: "passageEmpty", nums: heldPassages, text: "" }];
+              const steps = !keptMods.length ? steps1b
+                : steps1b.some((x) => x.key === "templates")
+                  ? steps1b.map((x) => (x.key === "templates" ? { ...x, nums: [...new Set([...(x.nums || []), ...keptMods])].sort((p1, p2) => p1 - p2) } : x))
+                  : [...steps1b, { key: "templates", nums: keptMods, text: "" }];
               const cur = steps.find((x) => x.key === exportWalk);
               const idx = cur ? steps.indexOf(cur) : -1;
               const triedDone = walkTried.filter((t) => !unfinishedAiWork().some((x) => x.mod.moduleNumber === t.n && x.items.some((it) => it.key === t.key)));
@@ -9539,7 +9730,7 @@
               const close = () => setExportWalk(null);
               const modOf = (n) => modules.find((m) => m.moduleNumber === n);
               const setPiece = (n, key, patch) => setModuleAssessments((prev) => (prev[n] && prev[n][key] ? { ...prev, [n]: { ...prev[n], [key]: { ...prev[n][key], ...patch } } } : prev));
-              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Template text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", examReview: "Exam questions to review", license: "Licenses", firstDay: "First day of class" };
+              const LABEL = { repeats: "Repeated readings", reading: "Readings", unbuilt: "Assessments to build", data: "Case data", templates: "Template text to finish", emptyQuiz: "Empty quizzes", unfinished: "What the AI didn't finish", activity: "In-class activities", review: "Quiz questions to review", examReview: "Exam questions to review", passageReview: "Passages to review", passageEmpty: "Passages to fill in", license: "Licenses", firstDay: "First day of class" };
               const modRow = (n, action) => (
                 <div key={n} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2" data-walk-row={n}>
                   <span>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</span>
@@ -9553,6 +9744,7 @@
                     <div key={t.n + t.key} className="flex items-center justify-between gap-2" data-walk-tried-item={t.key}>
                       <span>Module {t.n}: {t.label}</span>
                       {t.key === "quiz" && steps.some((x) => x.key === "review") ? <button type="button" onClick={() => setExportWalk("review")} className="px-2.5 py-1 rounded border border-slate-300 bg-white font-semibold">Review here</button>
+                        : t.key === "passage" && steps.some((x) => x.key === "passageReview") ? <button type="button" onClick={() => setExportWalk("passageReview")} className="px-2.5 py-1 rounded border border-slate-300 bg-white font-semibold">Review here</button>
                         : t.key === "exam" && steps.some((x) => x.key === "examReview") ? <button type="button" onClick={() => setExportWalk("examReview")} className="px-2.5 py-1 rounded border border-slate-300 bg-white font-semibold">Review here</button>
                         : goBtn("See it in Module " + t.n, t.type === "part" ? openWork(t.n, "quiz") : () => gotoModuleCard(t.n), { key: "unfinished", text: "Look over the " + t.label + " the AI wrote for Module " + t.n })}
                     </div>
@@ -9580,6 +9772,17 @@
                             {renderUnfinishedList(retryHere, un)}
                           </>
                         ); })()}
+                      </div>
+                    );
+                  case "passageReview":
+                  case "passageEmpty":
+                    return (
+                      <div className="space-y-3" data-walk-passages>
+                        <p className="text-slate-600">{cur.key === "passageReview" ? "Check each passage and its questions: facts, level, and that every question needs the passage. Then mark it reviewed." : "Add the passage and at least one question, or take it out of the module's plan."}</p>
+                        {cur.nums.map((n) => <div key={n}><strong>Module {n}</strong><PassagePanel startOpen passage={(moduleAssessments[n] || {}).passage} moduleNumber={n}
+                          onChange={(passage) => setModuleAssessments((prev) => ({ ...prev, [n]: { ...(prev[n] || {}), passage } }))} />
+                          {cur.key === "passageEmpty" && studio.apiKey && !hasPassage(moduleAssessments[n]) && <button type="button" data-walk-passage-write={n} disabled={Boolean(aiProgress)} onClick={() => { const m = modOf(n); if (m) runModuleBatch([{ mod: m, plan: normalizePlan(m.assessmentPlan), retryParts: ["passage"] }], "Writing Module " + n + "'s passage"); }} className="mt-1 px-2.5 py-1 rounded border border-indigo-300 text-indigo-800 font-semibold disabled:opacity-50">Write it with AI here</button>}
+                          {cur.key === "passageEmpty" && hasPassage(moduleAssessments[n]) && <button type="button" data-walk-passage-done={n} onClick={() => setWalkPassageMods((l) => (l || []).filter((x) => x !== n))} className="mt-1 px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">This is ready</button>}</div>)}
                       </div>
                     );
                   case "examReview":
@@ -11574,6 +11777,21 @@
                                                 </select>
                                               </label>
                                             )}
+                                            <div className="flex flex-wrap items-center gap-2 text-[12px]" data-plan-passage={mod.moduleNumber}>
+                                              <label className="flex items-center gap-1.5 text-slate-800" title="One passage that several questions are about, added to the module quiz. Good for reading, nursing cases and interpreting data.">
+                                                <input type="checkbox" checked={Boolean(modPlan.include.passage)} onChange={(e) => updatePlan({ include: { ...modPlan.include, passage: e.target.checked } })} />
+                                                Passage with questions (in the quiz)
+                                              </label>
+                                              {modPlan.include.passage && (
+                                                <span className="flex flex-wrap items-center gap-1.5 text-slate-700">
+                                                  <select aria-label="Kind of passage" value={modPlan.passage.kind} onChange={(e) => updatePlan({ passage: { ...modPlan.passage, kind: e.target.value } })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                    {PASSAGE_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                                                  </select>
+                                                  with <input type="number" min="2" max="8" aria-label="Passage questions" value={modPlan.passage.count} onChange={(e) => updatePlan({ passage: { ...modPlan.passage, count: e.target.value } })} className="w-12 border border-slate-300 rounded px-1" /> questions
+                                                  {!studio.apiKey && <span className="text-[10px] text-slate-500">(without an AI key, you get an empty one to fill in)</span>}
+                                                </span>
+                                              )}
+                                            </div>
                                             <div className="flex flex-wrap items-center gap-2">
                                               {tick(comp("scenario"))}
                                               {modPlan.include.scenario && (
@@ -11712,6 +11930,7 @@
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
                                             if (mats.length) lines.push("Supporting materials: " + mats.join(", "));
                                             if (!baseActivity(mod) && (modPlan.activity == null || modPlan.activity)) lines.push(meetingsFor(mod) > 1 ? "A plan for each of the " + meetingsFor(mod) + " class meetings" : "An in-class activity");
+                                            if (modPlan.include.passage) lines.push("A passage with " + passageCount(modPlan) + " questions in the quiz (" + (PASSAGE_KINDS.find((k) => k.id === modPlan.passage.kind) || PASSAGE_KINDS[0]).label.toLowerCase().replace(/^a /, "") + ")" + (studio.apiKey ? "" : ", empty for you to fill in"));
                                             if (modPlan.include.exam) {
                                               const sp = examRange(modPlan.exam, mod.moduleNumber), ec = examCountsFor(modPlan.exam, Boolean(studio.apiKey));
                                               lines.push("A cumulative exam: " + ec.count + " questions covering Module" + (sp.from === sp.to ? " " + sp.to : "s " + sp.from + "–" + sp.to) +
@@ -11889,6 +12108,11 @@
                                           onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
                                           redo={redoMenu("bank", "question bank")}
                                         />
+                                        {activeAssessData.passage && (
+                                          <PassagePanel passage={activeAssessData.passage} moduleNumber={mod.moduleNumber}
+                                            onChange={(passage) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, passage })}
+                                            redo={redoMenu("passage", "passage and questions")} />
+                                        )}
                                         {activeAssessData.exam && (
                                           <ExamPanel exam={activeAssessData.exam} moduleNumber={mod.moduleNumber}
                                             onChange={(exam) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, exam })}
@@ -11917,21 +12141,7 @@
                                                   onChange={(e) => {
                                                     const t = e.target.value;
                                                     const nextQuiz = [...activeAssessData.quiz];
-                                                    const noChoices = NO_CHOICE_TYPES.has(t);
-                                                    nextQuiz[qIdx] = {
-                                                      ...q,
-                                                      type: t,
-                                                      options: noChoices ? [] : t === "true_false" ? ["True", "False"] : (q.options && q.options.length > 2 ? q.options : ["Option A", "Option B", "Option C", "Option D"]),
-                                                      correctIndex: noChoices || t === "multiple_answers" ? null : 0,
-                                                      ...(t === "matching" && !(q.pairs || []).length ? { pairs: [{ left: "", right: "" }, { left: "", right: "" }, { left: "", right: "" }] } : {}),
-                                                      ...(t === "numeric" && !Number.isFinite(Number(q.answer)) ? { answer: 0, tolerance: 0 } : {}),
-                                                      ...(t === "formula" && !(q.variables || []).length ? { variables: [{ name: "a", min: 1, max: 10, decimals: 0 }, { name: "b", min: 1, max: 10, decimals: 0 }], formula: "a*b", tolerance: 0, answerDecimals: 2, question: /\[a\]/.test(q.question || "") ? q.question : (q.question || "") + " (uses [a] and [b])" } : {}),
-                                                      ...(t === "ordering" && !(q.items || []).length ? { items: ["", "", ""] } : {}),
-                                                      ...(t === "categorization" && !(q.categories || []).length ? { categories: [{ name: "", items: [] }, { name: "", items: [] }], distractors: [] } : {}),
-                                                      ...(t === "dropdowns" ? { blanks: q.blanks || {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {}),
-                                                      ...(t === "multiple_answers" && !(q.correctIndexes || []).length ? { correctIndexes: [0] } : {}),
-                                                      ...(t === "fill_in_blanks" && !q.blanks ? { blanks: {}, question: /\[b\d+\]/.test(q.question || "") ? q.question : (q.question || "") + " [b1]" } : {})
-                                                    };
+                                                    nextQuiz[qIdx] = asQuestionType(q, t);
                                                     updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                   }}
                                                   className="text-[10px] font-semibold border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-700"
