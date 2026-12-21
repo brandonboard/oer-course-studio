@@ -50,6 +50,11 @@
     matching: "matching_question",
     multiple_answers: "multiple_answers_question",
     fill_in_blanks: "fill_in_multiple_blanks_question",
+    dropdowns: "multiple_dropdowns_question",
+    // New Quizzes only (see quizQuestionsFromItems' engine option).
+    new_dropdowns: "fill_in_multiple_blanks_question",
+    ordering: "ordering_question",
+    categorization: "categorization_question",
     formula: "calculated_question"
   };
   const CC_PROFILE = {
@@ -61,6 +66,7 @@
     matching: "cc.essay.v0p1",
     multiple_answers: "cc.multiple_response.v0p1",
     fill_in_blanks: "cc.essay.v0p1",
+    dropdowns: "cc.essay.v0p1",
     formula: "cc.fib.v0p1"
   };
   const mat = (html) => '<material><mattext texttype="text/html">' + x(html) + "</mattext></material>";
@@ -69,13 +75,43 @@
   const fb = (id, text) => (text ? '<itemfeedback ident="' + id + '"><flow_mat>' + mat(para(text)) + "</flow_mat></itemfeedback>" : "");
   const other = (cont, ref) => '<respcondition continue="' + cont + '"><conditionvar><other/></conditionvar>' + (ref ? '<displayfeedback feedbacktype="Response" linkrefid="' + ref + '"/>' : "") + "</respcondition>";
 
+  // A steady, UUID-shaped id made from a text (New Quizzes names its answers this way).
+  function uuidFor(t) {
+    const h = (seed) => { let v = seed >>> 0; for (const c of String(t)) { v ^= c.codePointAt(0); v = Math.imul(v, 16777619) >>> 0; } v ^= v >>> 13; v = Math.imul(v, 0x5bd1e995) >>> 0; return ((v ^ (v >>> 15)) >>> 0).toString(16).padStart(8, "0"); };
+    const s = h(2166136261) + h(84696351) + h(1540483477) + h(3266489917);
+    return s.slice(0, 8) + "-" + s.slice(8, 12) + "-4" + s.slice(13, 16) + "-a" + s.slice(17, 20) + "-" + s.slice(20, 32);
+  }
+  // The same mixed-up order every time, never the order given (for ordering items and answer lists).
+  function mixed(list) {
+    const out = (list || []).map((v, i) => ({ v, i, k: uuidFor("mix" + i + "|" + (typeof v === "string" ? v : JSON.stringify(v))) })).sort((a, b) => (a.k < b.k ? -1 : 1));
+    if (out.length > 1 && out.every((o, i) => o.i === i)) out.push(out.shift());
+    return out.map((o) => o.v);
+  }
+  const ordinal = (n) => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  // Ordering and categorization as a matching question, for places without those types (Classic Quizzes,
+  // other LMSs, Moodle): each item is matched to its position or its group. Other questions come back as they are.
+  function asMatching(q) {
+    if (q && q.type === "ordering" && (q.items || []).filter(Boolean).length >= 2) {
+      const items = q.items.filter(Boolean);
+      return { ...q, type: "matching", options: [], points: 1, pairs: mixed(items.map((left, i) => ({ left, right: ordinal(i + 1) }))) };
+    }
+    if (q && q.type === "categorization") {
+      const cats = (q.categories || []).filter((c) => c && c.name && (c.items || []).filter(Boolean).length);
+      if (cats.length < 2) return q;
+      const loose = (q.distractors || []).filter(Boolean);
+      return { ...q, type: "matching", options: [], points: 1, distractors: [],
+        pairs: mixed([...cats.flatMap((c) => c.items.filter(Boolean).map((left) => ({ left, right: c.name }))), ...loose.map((left) => ({ left, right: "None of these" }))]) };
+    }
+    return q;
+  }
+
   function questionItem(qIn, ident, forCc) {
     // Common Cartridge has no matching type: other LMSs get the pairs to match as an essay question.
     const q = forCc && qIn.type === "matching"
       ? (() => {
           const pairs = qIn.pairs || [];
           // Answers listed in a shifted order, so no answer sits beside its own item.
-          const answers = [...pairs.map((p) => p.right), ...(qIn.distractors || [])];
+          const answers = [...new Set([...pairs.map((p) => p.right), ...(qIn.distractors || [])])];
           const shown = answers.map((_, i) => answers[(i + 1) % answers.length]);
           return { ...qIn, type: "essay", html: (qIn.html || para(qIn.text)) + "<p>Match each numbered item with a lettered answer (write pairs like 1-C):</p><ol>" +
             pairs.map((p) => "<li>" + x(p.left) + "</li>").join("") + "</ol><ol type='A'>" + shown.map((a) => "<li>" + x(a) + "</li>").join("") + "</ol>" };
@@ -86,19 +122,27 @@
         : forCc && qIn.type === "fill_in_blanks"
         // Common Cartridge has no multi-blank type: other LMSs get it as a question with blanks to fill in by hand.
         ? { ...qIn, type: "essay", html: para(String(qIn.text || "").replace(/\[(b\d+)\]/g, "_____")) }
+        : forCc && qIn.type === "dropdowns"
+        ? { ...qIn, type: "essay", html: para(String(qIn.text || "").replace(/\[(b\d+)\]/g, (m, b) => "_____ (" + mixed((qIn.blanks || {})[b] || []).join(" / ") + ")")) }
         : qIn;
     const type = QTYPE[q.type] ? q.type : "essay";
     const pts = q.points != null ? q.points : 1;
     const choices = type === "true_false" ? ["True", "False"] : (q.choices || []);
-    const answerIds = choices.map((c, i) => ident + "_a" + (i + 1));
+    const answerIds = type === "ordering" ? (q.items || []).map((t, i) => uuidFor(ident + "|item" + i))
+      : type === "new_dropdowns" ? Object.keys(q.blanks || {}).flatMap((b) => (q.blanks[b] || []).map((a, k) => uuidFor(ident + "|" + b + "|" + k)))
+      : choices.map((c, i) => ident + "_a" + (i + 1));
     const header =
       '<item ident="' + ident + '" title="Question">' +
       "<itemmetadata><qtimetadata>" +
-      (forCc ? meta("cc_profile", CC_PROFILE[type]) + meta("cc_weighting", pts) : meta("question_type", QTYPE[type]) + meta("points_possible", pts) + meta("original_answer_ids", answerIds.join(","))) +
+      (forCc ? meta("cc_profile", CC_PROFILE[type]) + meta("cc_weighting", pts) : meta("question_type", QTYPE[type]) + meta("points_possible", pts) + meta("original_answer_ids", type === "new_dropdowns" ? JSON.stringify(answerIds) : answerIds.join(",")) +
+        (type === "categorization" ? meta("score_method", "all_or_nothing") : "")) +
       "</qtimetadata></itemmetadata>";
-    let presentation = "<presentation>" + mat("<div>" + (q.html || para(q.text)) + "</div>");
+    // New Quizzes marks a drop-down in the text by the blank's own id.
+    const stem = type === "new_dropdowns" ? { ...q, html: q.html && q.html.replace(/\[(b\d+)\]/g, (m, b) => "[" + uuidFor(ident + "|" + b) + "]"), text: String(q.text || "").replace(/\[(b\d+)\]/g, (m, b) => "[" + uuidFor(ident + "|" + b) + "]") } : q;
+    let presentation = "<presentation>" + mat("<div>" + (stem.html || para(stem.text)) + "</div>");
     let res = '<resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>';
-    if (q.generalFeedback) res += other("Yes", "general_fb");
+    const newOnly = ["ordering", "categorization", "new_dropdowns"].includes(type);
+    if (q.generalFeedback && !newOnly) res += other("Yes", "general_fb");
     if (type === "multiple_choice" || type === "true_false") {
       presentation += '<response_lid ident="response1" rcardinality="Single"><render_choice>' +
         choices.map((c, i) => '<response_label ident="' + answerIds[i] + '"><material><mattext texttype="text/plain">' + x(c) + "</mattext></material></response_label>").join("") +
@@ -143,6 +187,38 @@
           res += '<respcondition><conditionvar><varequal respident="response_' + x(b) + '">' + ident + "_b" + (bi + 1) + "_" + (k + 1) + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + each + "</setvar></respcondition>";
         });
       });
+    } else if (type === "ordering") {
+      // New Quizzes' ordering: the items in a mixed order, then their ids in the right order.
+      const at = mixed((q.items || []).map((t, i) => i));
+      presentation += '<response_lid ident="response1" rcardinality="Ordered"><render_extension><material position="top"><mattext/></material><ims_render_object shuffle="No"><flow_label>' +
+        at.map((i) => '<response_label ident="' + answerIds[i] + '"><material><mattext texttype="text/html">' + x(x(q.items[i])) + "</mattext></material></response_label>").join("") +
+        '</flow_label></ims_render_object><material position="bottom"><mattext/></material></render_extension></response_lid>';
+      res = '<resprocessing><outcomes><decvar defaultval="1" varname="ORDERSCORE" vartype="Integer"/></outcomes><respcondition continue="No"><conditionvar>' +
+        answerIds.map((id) => '<varequal respident="response1">' + id + "</varequal>").join("") + '</conditionvar><setvar action="Set" varname="SCORE">100</setvar></respcondition>';
+    } else if (type === "categorization") {
+      // New Quizzes' categorization: every category offers every item (extras included); each lists its own as right.
+      const cats = (q.categories || []).filter((c) => c && c.name && (c.items || []).length);
+      const all = mixed([...cats.flatMap((c, ci) => c.items.map((t, k) => ({ t, id: uuidFor(ident + "|c" + ci + "|" + k), ci }))), ...(q.distractors || []).map((t, k) => ({ t, id: uuidFor(ident + "|x" + k), ci: -1 }))]);
+      const each = cats.length ? (Math.floor(10000 / cats.length) / 100).toFixed(2) : "0";
+      cats.forEach((c, ci) => {
+        const cid = uuidFor(ident + "|cat" + ci);
+        presentation += '<response_lid ident="' + cid + '" rcardinality="Multiple"><material><mattext texttype="text/plain">' + x(c.name) + "</mattext></material><render_choice>" +
+          all.map((o) => '<response_label ident="' + o.id + '"><material><mattext texttype="text/plain">' + x(o.t) + "</mattext></material></response_label>").join("") + "</render_choice></response_lid>";
+        res += "<respcondition><conditionvar>" + all.filter((o) => o.ci === ci).map((o) => '<varequal respident="' + cid + '">' + o.id + "</varequal>").join("") +
+          '</conditionvar><setvar action="Add" varname="SCORE">' + each + "</setvar></respcondition>";
+      });
+    } else if (type === "dropdowns" || type === "new_dropdowns") {
+      // A menu in the text for each [b1], [b2]; the first choice listed is the right one, shown in a mixed order.
+      const ids = Object.keys(q.blanks || {});
+      const each = ids.length ? (Math.floor(10000 / ids.length) / 100).toFixed(2) : "0";
+      ids.forEach((b) => {
+        const opts = (q.blanks[b] || []).map((t, k) => ({ t: String(t), k, id: type === "new_dropdowns" ? uuidFor(ident + "|" + b + "|" + k) : ident + "_" + b + "_" + (k + 1) }));
+        const rid = "response_" + (type === "new_dropdowns" ? uuidFor(ident + "|" + b) : b);
+        presentation += '<response_lid ident="' + rid + '"><material><mattext>' + x(type === "new_dropdowns" ? (opts[0] || {}).t : b) + "</mattext></material><render_choice>" +
+          mixed(opts).map((o, pos) => "<response_label" + (type === "new_dropdowns" ? ' scoring_algorithm="Equivalence" answer_type="dropdown" position="' + (pos + 1) + '"' : "") + ' ident="' + o.id + '"><material><mattext texttype="text/plain">' + x(o.t) + "</mattext></material></response_label>").join("") +
+          "</render_choice></response_lid>";
+        if (opts.length) res += '<respcondition><conditionvar><varequal respident="' + rid + '">' + opts[0].id + '</varequal></conditionvar><setvar action="Add" varname="SCORE">' + each + "</setvar></respcondition>";
+      });
     } else if (type === "short_answer") {
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
       res += '<respcondition continue="No"><conditionvar>' + (q.accepted || []).map((a) => '<varequal respident="response1">' + x(a) + "</varequal>").join("") +
@@ -150,14 +226,14 @@
     } else if (type === "matching") {
       // Canvas's matching question: one response per left-hand item, each choosing from every right-hand answer.
       const pairs = (q.pairs || []).filter((p) => p && p.left && p.right);
-      const rights = [...pairs.map((p) => p.right), ...((q.distractors || []).filter(Boolean))];
+      const rights = [...new Set([...pairs.map((p) => p.right), ...((q.distractors || []).filter(Boolean))])]; // a group can be the match of several items
       const rightIds = rights.map((_, i) => ident + "_m" + (i + 1));
       const each = pairs.length ? Math.round((100 / pairs.length) * 100) / 100 : 0;
       pairs.forEach((p, i) => {
         presentation += '<response_lid ident="response_' + ident + "_l" + (i + 1) + '"><material><mattext texttype="text/plain">' + x(p.left) + "</mattext></material><render_choice>" +
           rights.map((r, k) => '<response_label ident="' + rightIds[k] + '"><material><mattext>' + x(r) + "</mattext></material></response_label>").join("") +
           "</render_choice></response_lid>";
-        res += '<respcondition><conditionvar><varequal respident="response_' + ident + "_l" + (i + 1) + '">' + rightIds[i] + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + each + "</setvar></respcondition>";
+        res += '<respcondition><conditionvar><varequal respident="response_' + ident + "_l" + (i + 1) + '">' + rightIds[rights.indexOf(p.right)] + '</varequal></conditionvar><setvar varname="SCORE" action="Add">' + each + "</setvar></respcondition>";
       });
     } else if (type === "numerical") {
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib fibtype="Decimal"><response_label ident="answer1"/></render_fib></response_str>';
@@ -170,6 +246,7 @@
       presentation += '<response_str ident="response1" rcardinality="Single"><render_fib><response_label ident="answer1" rshuffle="No"/></render_fib></response_str>';
       res += other("No");
     }
+    if (q.generalFeedback && newOnly) res += other("Yes", "general_fb");
     if (q.incorrectFeedback && type !== "essay") res += other("Yes", "general_incorrect_fb");
     res += "</resprocessing>";
     presentation += "</presentation>";
@@ -580,14 +657,20 @@
     if (!img || !img.url) return "";
     return "<p><img src='" + x(img.url) + "' alt='" + x(img.alt || "") + "' style='max-width:100%;max-height:420px'></p>" + (img.credit ? "<p><small>" + x(img.credit) + "</small></p>" : "");
   }
-  function quizQuestionsFromItems(items, { feedback = true } = {}) {
-    return (items || []).filter((q) => q && q.question).map((q) => {
+  // engine: "new" writes ordering and categorization as New Quizzes questions (Canvas converts the quiz on import);
+  // otherwise they become matching questions, since Classic Quizzes has neither.
+  function quizQuestionsFromItems(items, { feedback = true, engine = "classic" } = {}) {
+    return (items || []).filter((q) => q && q.question).map((q0) => {
+      const q = engine === "new" ? q0 : asMatching(q0);
       const why = q.rationale ? String(q.rationale) : "";
       const html = q.image && q.image.url ? imageHtml(q.image) + para(q.question) : null;
       if (q.type === "matching" && (q.pairs || []).filter((p) => p && p.left && p.right).length >= 2) {
         const pairs = q.pairs.filter((p) => p && p.left && p.right);
-        return { type: "matching", text: q.question, html, points: pairs.length, pairs, distractors: q.distractors || [], generalFeedback: feedback ? why : "" };
+        return { type: "matching", text: q.question, html, points: q.points || pairs.length, pairs, distractors: q.distractors || [], generalFeedback: feedback ? why : "" };
       }
+      if (q.type === "ordering" && (q.items || []).filter(Boolean).length >= 2) return { type: "ordering", text: q.question, html, points: 1, items: q.items.filter(Boolean), generalFeedback: feedback ? why : "" };
+      if (q.type === "categorization" && (q.categories || []).length >= 2) return { type: "categorization", text: q.question, html, points: 1, categories: q.categories.map((c) => ({ name: c.name, items: (c.items || []).filter(Boolean) })), distractors: (q.distractors || []).filter(Boolean), generalFeedback: feedback ? why : "" };
+      if (q.type === "dropdowns" && q.blanks && Object.keys(q.blanks).length) return { type: engine === "new" ? "new_dropdowns" : "dropdowns", text: q.question, html, points: Object.keys(q.blanks).length, blanks: q.blanks, generalFeedback: feedback ? why : "" };
       if (q.type === "short_answer" || q.type === "essay") return { type: "essay", text: q.question, html, points: 1, generalFeedback: why };
       const right = feedback ? { correctFeedback: "Correct." + (why ? " " + why : ""), incorrectFeedback: "Not quite." + (why ? " " + why : "") } : {};
       if (q.type === "formula" && q.formula && (q.variables || []).length) return { type: "formula", text: q.question, html, points: 1, variables: q.variables, formula: q.formula, tolerance: q.tolerance || 0, answerDecimals: q.answerDecimals ?? 2, generalFeedback: feedback ? why : "" };
@@ -620,6 +703,7 @@
   const mentionsData = (t) => /\b(data ?set|the data|this data|these data|data (?:below|provided|given|from)|table (?:below|provided)|spreadsheet|csv|sample of \d+|the following (?:data|values|observations|table))\b/i.test(String(t || ""));
 
   global.CanvasCartridge = {
+    asMatching, mixed,
     createPackage, pageHtml, qtiXml, quizFiles, questionItem, moduleMetaXml, slugify,
     pageLink, quizLink, assignmentLink, discussionLink, fileLink, imageHtml,
     flashcardsPageBody, flashcardsDeckHtml, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
