@@ -21,10 +21,14 @@
     50: "#F3F7F4", 100: "#E3EDE6", 200: "#C6DACD", 300: "#97BBA3", 400: "#5E9672", 500: "#3B7A52",
     600: "#2F6B45", 700: "#275A3A", 800: "#20492F", 900: "#1A3B27", 950: "#0E2016"
   };
+  // Darker than Tailwind's own, so text in them (and white text on them) meets WCAG AA contrast.
+  const amber = { 600: "#B45309", 700: "#92400E" };
+  const rose = { 600: "#BE123C", 700: "#9F1239" };
+  const orange = { 600: "#C2410C", 700: "#9A3412" };
   const theme = {
     theme: {
       extend: {
-        colors: { indigo: blue, violet: blue, purple: blue, blue, slate: neutral, gray: neutral, emerald: green, teal: green, green },
+        colors: { indigo: blue, violet: blue, purple: blue, blue, slate: neutral, gray: neutral, emerald: green, teal: green, green, amber, rose, orange },
         fontFamily: { sans: ["Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
         borderRadius: { lg: "6px", xl: "8px", "2xl": "8px", "3xl": "10px" },
         // Flat: borders do the work. Overlays (menus, dialogs) keep a soft shadow so they read as on top.

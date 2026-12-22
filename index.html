@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-20" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-21" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-20"></script>
+  <script defer src="assets/theme.js?v=2027-02-21"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-20"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-21"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-20"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-20"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-20"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-20"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-20"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-20"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-20"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-20"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-20"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-20"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-20"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-20"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-20"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-21"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-21"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-21"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-21"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-21"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-21"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-21"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-21"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-21"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-21"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-21"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-21"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-21"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2031,6 +2031,7 @@
                   rows={4}
                   value={(lab.procedureSteps || []).join(NL)}
                   onChange={(e) => onChange({ ...lab, procedureSteps: e.target.value.split(/\r?\n/), template: false })}
+                  aria-label="Student steps, one per line"
                   className="w-full p-2 border border-slate-300 rounded bg-white"
                 />
               </div>
@@ -2146,17 +2147,18 @@
         setOpenId(p.id);
       };
       const moduleOptions = modules.map((m) => <option key={m.moduleNumber} value={m.moduleNumber}>Module {m.moduleNumber}</option>);
+      const none = !projects.length;
       return (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-projects-panel>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div>
+        <div className={none ? "px-1" : "bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3"} data-projects-panel>
+          <div className={"flex items-center gap-x-3 gap-y-1 flex-wrap " + (none ? "" : "justify-between")}>
+            <div className={none ? "flex flex-wrap items-baseline gap-x-2" : ""}>
               <h3 className="text-xs font-semibold text-slate-700">Multi-week projects</h3>
-              <p className="text-[11px] text-slate-500">Assignments that run across modules, with a milestone in each.</p>
+              <p className="text-[11px] text-slate-600">Assignments that run across modules, with a milestone in each.</p>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <button type="button" onClick={add} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">+ Add a project</button>
+              <button type="button" onClick={add} className={none ? "text-xs font-semibold text-indigo-700 underline" : "px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold"}>+ Add a project</button>
               {onAddOpenPedagogy && (
-                <button type="button" data-add-op-project onClick={() => { const pr = onAddOpenPedagogy(); if (pr) setOpenId(pr.id); }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold" title="Students create an openly licensed resource for future students, with milestones for choosing a license, drafting, peer review and publishing.">+ Open pedagogy project</button>
+                <button type="button" data-add-op-project onClick={() => { const pr = onAddOpenPedagogy(); if (pr) setOpenId(pr.id); }} className={none ? "text-xs font-semibold text-indigo-700 underline" : "px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold"} title="Students create an openly licensed resource for future students, with milestones for choosing a license, drafting, peer review and publishing.">+ Open pedagogy project</button>
               )}
             </div>
           </div>
@@ -2186,7 +2188,7 @@
                       })}
                     </div>
                   </div>
-                  <span className="text-slate-400 shrink-0">{isOpen ? "▾" : "▸"}</span>
+                  <span className="text-slate-500 shrink-0">{isOpen ? "▾" : "▸"}</span>
                 </button>
                 {isOpen && (
                   <div className="p-3 pt-0 space-y-3 text-xs">
@@ -2365,7 +2367,7 @@
           <div role="dialog" aria-modal="true" aria-labelledby="slide-style-title" className="bg-white rounded-xl max-w-3xl w-full p-5 shadow-xl space-y-4 text-xs max-h-[92vh] overflow-y-auto" data-slide-style-editor>
             <div className="flex items-center justify-between">
               <h3 id="slide-style-title" className="text-sm font-bold text-slate-900">Slide style for this course</h3>
-              <button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-slate-700 font-bold">×</button>
+              <button type="button" aria-label="Close" onClick={onClose} className="text-slate-500 hover:text-slate-700 font-bold">×</button>
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-500 mb-1.5">Start from a preset</div>
@@ -2431,7 +2433,7 @@
                     placeholder="e.g., Like a TED talk: one idea per slide, very little text, big type. Or: our college colors, navy and gold, friendly for first-year students."
                     className="w-full mt-0.5 p-2 border border-slate-300 rounded" />
                 </label>
-                <label className={"flex items-start gap-1.5 text-[11px] " + (hasAi ? "text-slate-700" : "text-slate-400")}>
+                <label className={"flex items-start gap-1.5 text-[11px] " + (hasAi ? "text-slate-700" : "text-slate-500")}>
                   <input type="checkbox" disabled={!hasAi || !(style.describe || "").trim()} checked={Boolean(style.aiColors)} onChange={(e) => set({ aiColors: e.target.checked })} className="mt-0.5" />
                   <span>Let the AI choose colors and fonts from my description{hasAi ? "" : " (needs an AI key)"}. Text is always checked for readable contrast.</span>
                 </label>
@@ -2504,7 +2506,7 @@
       if (!active && items.every((it) => it.status === "done" && !it.aiFailed)) return null;
       const icon = (st) => st === "done" ? <span className="text-emerald-600 font-bold">✓</span>
         : st === "failed" ? <span className="text-rose-600 font-bold">!</span>
-        : st === "cancelled" ? <span className="text-slate-400 font-bold">–</span>
+        : st === "cancelled" ? <span className="text-slate-500 font-bold">–</span>
         : st === "running" ? <span className="inline-block w-3 h-3 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />
         : <span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-slate-300" />;
       return (
@@ -3627,7 +3629,7 @@
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-xs font-semibold text-slate-500">Add</span>
                   {unbuilt.map((t) => (
-                    <label key={t.id} className={"inline-flex items-center gap-1.5 text-[12px] " + (t.needsAi && !hasAi ? "text-slate-400" : "text-slate-800")}
+                    <label key={t.id} className={"inline-flex items-center gap-1.5 text-[12px] " + (t.needsAi && !hasAi ? "text-slate-500" : "text-slate-800")}
                       title={t.needsAi && !hasAi ? "Practice problems need an AI key; the book's end-of-section exercises are linked in the study guide." : ""}>
                       <input type="checkbox" disabled={t.needsAi && !hasAi} checked={Boolean(wanted[t.id]) && !(t.needsAi && !hasAi)} onChange={(e) => onWant(t.id, e.target.checked)} />
                       {t.label}
@@ -3731,9 +3733,6 @@
       const [aiProgress, setAiProgress] = useState(null);
       const [buildConfirmation, setBuildConfirmation] = useState(null);
       const [undoSnapshot, setUndoSnapshot] = useState(null);
-      const [showQuickStart, setShowQuickStart] = useState(() => {
-        try { return localStorage.getItem("iai_hide_quickstart") !== "true"; } catch (e) { return true; }
-      });
 
       // Associated IAI descriptor code
       const [associatedIaiCode, setAssociatedIaiCode] = useState(() =>
@@ -7571,6 +7570,10 @@
       // Applies suggested readings to the chosen modules; optionally rebuilds their assessments.
       const [readingDialog, setReadingDialog] = useState(null); // { nums }
       const [buildAllDialog, setBuildAllDialog] = useState(null); // { plan, fromMod, skipBuilt, redo }
+      // The AI key prompt appears the first time something it helps with is opened (starting a course, a module's
+      // plan, building several modules), not when the app loads. The shell decides whether to show it.
+      const aiHelpsHere = Boolean(newCourseChooser || buildAllDialog || planOpenModNum != null);
+      useEffect(() => { if (aiHelpsHere && !studio.apiKey) window.dispatchEvent(new Event("oer-ai-could-help")); }, [aiHelpsHere]);
       // What applying one module's plan to every module would do: build the unbuilt ones in full, and update the
       // built ones (keep, add what's new, redo the parts picked for every module, remove what the plan dropped).
       const planBuildAll = (d) => {
@@ -9313,7 +9316,7 @@
                         {selectedNodeFoundations.map((p) => (
                           <div key={p.id} className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-xs">
                             <button onClick={() => studio.setSelectedNodeId(p.id)} className="text-indigo-700 font-medium hover:underline text-left">← {p.label}</button>
-                            <button onClick={() => handleRemoveEdge(p.id, selectedNode.id)} className="text-slate-400 hover:text-rose-600 font-bold px-1" title="Remove concept link">×</button>
+                            <button onClick={() => handleRemoveEdge(p.id, selectedNode.id)} className="text-slate-500 hover:text-rose-600 font-bold px-1" title="Remove concept link">×</button>
                           </div>
                         ))}
                       </div>
@@ -9344,7 +9347,7 @@
                   )}
 
                   <div className="pt-3 border-t border-slate-200 flex justify-between items-center text-[11px]">
-                    <details className="text-slate-400">
+                    <details className="text-slate-500">
                       <summary className="cursor-pointer hover:text-slate-600">Metadata</summary>
                       <div className="mt-1 font-mono text-[10px] text-slate-500 break-all">{selectedNode.skosUri}</div>
                     </details>
@@ -9458,7 +9461,7 @@
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2.5 rounded-lg border border-slate-200" data-build-all-materials>
                       <span className="font-semibold text-slate-900">Supporting materials in every module:</span>
                       {window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate).map((t) => (
-                        <label key={t.id} className={"inline-flex items-center gap-1 " + (t.needsAi && !studio.apiKey ? "text-slate-400" : "")}>
+                        <label key={t.id} className={"inline-flex items-center gap-1 " + (t.needsAi && !studio.apiKey ? "text-slate-500" : "")}>
                           <input type="checkbox" data-all-material={t.id} disabled={t.needsAi && !studio.apiKey}
                             checked={Boolean(bp.materials[t.id]) && !(t.needsAi && !studio.apiKey)}
                             onChange={(e) => setD({ plan: { ...normalizePlan(d.plan), materials: { ...bp.materials, [t.id]: e.target.checked } } })} />
@@ -10257,7 +10260,7 @@
                               onDrop={(e) => { e.preventDefault(); const from = reviewDragRef.current; reviewDragRef.current = null; if (from !== null) move(from, i); }}
                               className={"grid grid-cols-[18px_26px_minmax(0,1fr)_auto] gap-2.5 items-start px-3.5 py-3 " + (joined ? "bg-slate-50" : "")}>
                               <span draggable onDragStart={(e) => { reviewDragRef.current = i; e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { reviewDragRef.current = null; }}
-                                title="Drag to reorder" aria-hidden="true" className="text-slate-400 cursor-grab pt-2 select-none">
+                                title="Drag to reorder" aria-hidden="true" className="text-slate-500 cursor-grab pt-2 select-none">
                                 <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1.4" /><circle cx="9" cy="3" r="1.4" /><circle cx="3" cy="8" r="1.4" /><circle cx="9" cy="8" r="1.4" /><circle cx="3" cy="13" r="1.4" /><circle cx="9" cy="13" r="1.4" /></svg>
                               </span>
                               <span className="text-[13px] text-slate-500 text-right pt-1.5 tabular-nums">{i + 1}</span>
@@ -10415,11 +10418,11 @@
                             <span className="w-4 h-4 mt-0.5 shrink-0 flex items-center justify-center" aria-hidden="true">
                               {t.status === "done" ? <span className="text-emerald-600 font-bold">✓</span>
                                 : t.status === "failed" ? <span className="text-rose-600 font-bold">✕</span>
-                                : t.status === "cancelled" ? <span className="text-slate-400 font-bold">–</span>
+                                : t.status === "cancelled" ? <span className="text-slate-500 font-bold">–</span>
                                 : t.status === "running" ? <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />
                                 : <span className="w-2.5 h-2.5 rounded-full border-2 border-slate-300" />}
                             </span>
-                            <span className={t.status === "pending" ? "text-slate-400" : t.status === "failed" ? "text-rose-700" : "text-slate-800"}>
+                            <span className={t.status === "pending" ? "text-slate-500" : t.status === "failed" ? "text-rose-700" : "text-slate-800"}>
                               {t.label}
                               {t.status === "running" && t.since && t.expect > 2 ? <span className="text-slate-500"> · {Math.round((now - t.since) / 1000)} s</span> : null}
                               {t.status === "running" && t.note ? <span className="block text-[11px] text-slate-500">{t.note}</span> : null}
@@ -10467,7 +10470,7 @@
                                 {items.map((it) => (
                                   <li key={it.kind} className="flex items-start gap-2" data-progress-material={it.kind} data-status={it.status}>
                                     <span className="w-4 shrink-0 text-center" aria-hidden="true">{it.status === "done" ? (it.aiFailed ? "◐" : "✓") : it.status === "failed" ? "!" : it.status === "running" ? "…" : it.status === "cancelled" ? "–" : "○"}</span>
-                                    <span className={it.status === "pending" ? "text-slate-400" : it.status === "failed" ? "text-rose-700" : "text-slate-800"}>
+                                    <span className={it.status === "pending" ? "text-slate-500" : it.status === "failed" ? "text-rose-700" : "text-slate-800"}>
                                       {it.label}
                                       {it.status === "running" && it.step ? <span className="text-slate-500"> · {it.step}</span> : null}
                                       {it.status === "done" && it.aiFailed ? <span className="block text-[11px] text-amber-800">{it.partial ? "Partly built: " : "Basic version made without AI, from the reading's headings and key terms: "}{String(it.aiFailed).replace(/[.\s]+$/, "")}.</span> : null}
@@ -10741,8 +10744,8 @@
 
                     <div className="flex items-center flex-wrap gap-3 text-xs">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-500 mb-1">Modality</label>
-                        <select
+                        <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="course-modality">Modality</label>
+                        <select id="course-modality"
                           value={studio.courseModality || "In-Person"}
                           onChange={(e) => handleUpdateModalityOrCount(e.target.value, modules.length || studio.desiredModuleCount)}
                           className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
@@ -10955,7 +10958,7 @@
                   {isSampleCourse && (
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap">
                       <div className="flex items-center gap-2.5 text-amber-950">
-                        <span className="px-2 py-0.5 rounded bg-amber-500 text-white font-semibold text-xs shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-amber-700 text-white font-semibold text-xs shrink-0">
                           Sample Demo Course
                         </span>
                         <span>
@@ -10971,86 +10974,6 @@
                       </button>
                     </div>
                   )}
-
-                  {/* First-Run Quick Start Banner */}
-                  {/* The Getting started checklist replaces Quick Start while it's showing. */}
-                  {!isSampleCourse && showQuickStart && studio.generatedModulePlan?.gettingStartedDone && (
-                    <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 text-indigo-950">
-                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold text-xs shrink-0">Quick Start</span>
-                        <span>
-                          <strong>1.</strong> Import your syllabus or a course description above (each course saves as its own project in the top switcher) →{" "}
-                          <strong>2.</strong> Attach your OER text in the OER Library →{" "}
-                          <strong>3.</strong> Export a full Canvas <code>.imscc</code> cartridge with live OER hyperlinks from Export &amp; LMS.
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setShowQuickStart(false);
-                          try { localStorage.setItem("iai_hide_quickstart", "true"); } catch (e) {}
-                        }}
-                        className="text-indigo-700 hover:text-indigo-950 font-bold shrink-0 px-1.5"
-                      >
-                        Got it ×
-                      </button>
-                    </div>
-                  )}
-
-                  {/* The same reading in more than one module: split it, keep it in one, or leave it. */}
-                  {(() => {
-                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
-                    if (!reps.length) return null;
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-2" data-repeat-note>
-                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
-                        {reps.slice(0, 6).map((r) => (
-                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
-                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
-                            <span className="flex gap-1.5">
-                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
-                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
-                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
-                            </span>
-                          </div>
-                        ))}
-                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Readings that go backwards through a book, so a module may come before its groundwork. */}
-                  {(() => {
-                    const issues = readingOrderIssues();
-                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
-                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5" data-reading-order-note>
-                        <div className="text-slate-700">
-                          <strong>Reading order:</strong>{" "}
-                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
-                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
-                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
-                        </div>
-                        <div className="flex gap-2 flex-wrap">
-                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
-                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Outcomes with no matching section in the course's books: a plain note, not a warning. */}
-                  {safeOerSources.length > 0 && unaddressedCount > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs flex-wrap" data-uncovered-note>
-                      <div className="text-slate-700">
-                        {unaddressedCount} outcome{unaddressedCount === 1 ? " has" : "s have"} no matching section in your books yet. You can pick a reading by hand, add another resource, or leave {unaddressedCount === 1 ? "it" : "them"} to class time.
-                      </div>
-                      <button type="button" data-show-uncovered onClick={() => { setCoverageFilter("attention"); setActiveTab("oer"); }} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700 shrink-0">
-                        See which
-                      </button>
-                    </div>
-                  )}
-
 
                   {/* First-run guide for a new course; ticks itself off and can be hidden. */}
                   {!isSampleCourse && !studio.generatedModulePlan?.gettingStartedDone && modules.length > 0 && (() => {
@@ -11089,8 +11012,8 @@
                     );
                   })()}
 
-                  {/* Where the course stands, with the next useful step. */}
-                  {modules.length > 0 && (() => {
+                  {/* The course at a glance: its basics (they live in Course settings), where it stands, and the next useful step. */}
+                  {(() => {
                     const n = modules.length;
                     const hasReading = (m) => getResolvedRemixItems(m.moduleNumber).some((i) => i.type === "oer") || (m.oerReadings || []).some((r) => !isGenericReading(r));
                     const withReading = modules.filter(hasReading).length;
@@ -11106,12 +11029,21 @@
                       </div>
                     );
                     return (
-                      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4" data-progress-strip>
-                        <div className="flex flex-wrap items-center gap-5">
-                          <div className="text-[11px] font-semibold text-slate-500">Course progress</div>
+                      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-progress-strip>
+                        <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600" data-settings-summary>
+                          <span className="font-semibold text-slate-900">{studio.courseCode}: {studio.courseTitle}</span>
+                          <span>{studio.courseModality || "In-Person"}</span>
+                          <span>{modules.length} modules{studio.generatedModulePlan?.courseWeeks && studio.generatedModulePlan.courseWeeks !== modules.length ? " over " + studio.generatedModulePlan.courseWeeks + " weeks" : ""}</span>
+                          <span>{creditHours()} credit hour{creditHours() === 1 ? "" : "s"}</span>
+                          <span>{lmsSchedule.firstDay ? "Starts " + new Date(lmsSchedule.firstDay + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "No first day set"}</span>
+                          <button type="button" data-open-settings onClick={() => setActiveTab("settings")} className="text-indigo-700 underline font-medium">Course settings</button>
+                        </div>
+                        {n > 0 && <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                           {stat("modules with readings", withReading, n, "readings")}
                           {stat("with assessments", built, needs.length, "assessments")}
                           {stat(mats === 1 ? "supporting material" : "supporting materials", mats, null, "materials")}
+                        </div>}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {firstUnbuilt && (
@@ -11120,11 +11052,72 @@
                               Build the rest ({needs.length - built})…
                             </button>
                           )}
-                          {!firstUnbuilt && withReading === n && (
+                          {!firstUnbuilt && n > 0 && withReading === n && (
                             <button type="button" onClick={() => setActiveTab("export")} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Ready to export →</button>
                           )}
                         </div>
                       </div>
+                    );
+                  })()}
+
+                  {/* Notes about the readings, folded into one line: repeated sections, reading order, outcomes with no section. */}
+                  {(() => {
+                    const repeats = (() => {
+                    const reps = repeatedReadings().filter((r) => !((studio.generatedModulePlan?.repeatOk || []).includes(r.key + "@" + r.nums.join(","))));
+                    if (!reps.length) return null;
+                    return (
+                      <div className="px-3.5 py-2.5 border-t border-slate-200 text-xs space-y-2" data-repeat-note>
+                        <div className="text-slate-700"><strong>Same reading in more than one module:</strong> students would read {reps.length === 1 ? "it" : "these"} twice unless you split or move {reps.length === 1 ? "it" : "them"}.</div>
+                        {reps.slice(0, 6).map((r) => (
+                          <div key={r.key} className="flex items-center justify-between gap-2 flex-wrap" data-repeat={r.key}>
+                            <span>{r.label}: Modules {r.nums.join(", ")}</span>
+                            <span className="flex gap-1.5">
+                              <button type="button" data-repeat-split onClick={() => splitRepeatedReading(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold" title="Each module reads a different part, with a note saying which">Split it between them</button>
+                              <button type="button" data-repeat-keep onClick={() => keepReadingInFirst(r)} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold">Keep it in Module {r.nums[0]} only</button>
+                              <button type="button" data-repeat-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), repeatOk: [...(studio.generatedModulePlan?.repeatOk || []), r.key + "@" + r.nums.join(",")] })} className="px-2 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-600">Fine as is</button>
+                            </span>
+                          </div>
+                        ))}
+                        {reps.length > 6 && <div className="text-slate-500">and {reps.length - 6} more.</div>}
+                      </div>
+                    );
+                  })();
+                    const order = (() => {
+                    const issues = readingOrderIssues();
+                    const sig = issues.map((x) => x.mod.moduleNumber + ":" + x.at).join(",");
+                    if (!issues.length || studio.generatedModulePlan?.readingOrderOk === sig) return null;
+                    return (
+                      <div className="px-3.5 py-2.5 border-t border-slate-200 text-xs space-y-1.5" data-reading-order-note>
+                        <div className="text-slate-700">
+                          <strong>Reading order:</strong>{" "}
+                          {issues.slice(0, 3).map((x, i) => <span key={i}>{i ? "; " : ""}Module {x.mod.moduleNumber}&rsquo;s reading ({x.at}) comes earlier in the book than Module {x.prev.moduleNumber}&rsquo;s ({x.prevAt})</span>)}
+                          {issues.length > 3 ? "; and " + (issues.length - 3) + " more" : ""}.
+                          {" "}Books usually build on earlier sections, so students may meet an idea before its groundwork. That can be on purpose.
+                        </div>
+                        <div className="flex gap-2 flex-wrap">
+                          {textbookOrderKeys().size >= 2 && <button type="button" data-reading-order-fix onClick={handleTextbookOrder} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">Follow the textbook&rsquo;s chapter order</button>}
+                          <button type="button" data-reading-order-ok onClick={() => commitPlan({ ...(studio.generatedModulePlan || {}), readingOrderOk: sig })} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-600">Fine as is</button>
+                        </div>
+                      </div>
+                    );
+                  })();
+                    const uncovered = safeOerSources.length > 0 && unaddressedCount > 0 && (
+                    <div className="px-3.5 py-2.5 border-t border-slate-200 flex items-center justify-between gap-3 text-xs flex-wrap" data-uncovered-note>
+                      <div className="text-slate-700">
+                        {unaddressedCount} outcome{unaddressedCount === 1 ? " has" : "s have"} no matching section in your books yet. You can pick a reading by hand, add another resource, or leave {unaddressedCount === 1 ? "it" : "them"} to class time.
+                      </div>
+                      <button type="button" data-show-uncovered onClick={() => { setCoverageFilter("attention"); setActiveTab("oer"); }} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700 shrink-0">
+                        See which
+                      </button>
+                    </div>
+                  );
+                    const kinds = [repeats && "the same reading in more than one module", order && "reading order", uncovered && "outcomes with no matching section"].filter(Boolean);
+                    if (!kinds.length) return null;
+                    return (
+                      <details data-fold data-reading-notes className="bg-white border border-slate-200 rounded-xl text-xs">
+                        <summary className="cursor-pointer px-3.5 py-2 text-slate-700"><strong>{kinds.length} thing{kinds.length === 1 ? "" : "s"} to check in the readings:</strong> {kinds.join(", ")}</summary>
+                        {repeats}{order}{uncovered}
+                      </details>
                     );
                   })()}
 
@@ -11190,16 +11183,6 @@
                     );
                   })()}
                   {renderReadingProposals(true)}
-
-                  {/* Course settings live on their own tab; a one-line summary here links to them. */}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600" data-settings-summary>
-                    <span className="font-semibold text-slate-900">{studio.courseCode}: {studio.courseTitle}</span>
-                    <span>{studio.courseModality || "In-Person"}</span>
-                    <span>{modules.length} modules{studio.generatedModulePlan?.courseWeeks && studio.generatedModulePlan.courseWeeks !== modules.length ? " over " + studio.generatedModulePlan.courseWeeks + " weeks" : ""}</span>
-                    <span>{creditHours()} credit hour{creditHours() === 1 ? "" : "s"}</span>
-                    <span>{lmsSchedule.firstDay ? "Starts " + new Date(lmsSchedule.firstDay + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "No first day set"}</span>
-                    <button type="button" data-open-settings onClick={() => setActiveTab("settings")} className="text-indigo-700 underline font-medium">Course settings</button>
-                  </div>
 
                   {/* Module Accordion Cards (start collapsed) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]" data-module-list-controls>
@@ -11335,7 +11318,7 @@
                                         <>
                                           <span className="font-semibold text-slate-700">{outs.length} outcome{outs.length === 1 ? "" : "s"}:</span>{" "}
                                           {outs.length ? outs.map((o) => o.label).join("; ") : "none assigned"}
-                                          <span className="text-slate-400"> • </span>
+                                          <span className="text-slate-500"> • </span>
                                           <span className="text-slate-600">{assessText}</span>
                                         </>
                                       );
@@ -11381,7 +11364,7 @@
                                 const done = items.filter((it) => it.status === "done").length;
                                 return <span data-material-job-chip className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">Materials {done}/{items.length}</span>;
                               })()}
-                              {!oneView && <span className="text-slate-400 font-bold text-sm" aria-hidden="true">{isExpanded ? "▾" : "▸"}</span>}
+                              {!oneView && <span className="text-slate-500 font-bold text-sm" aria-hidden="true">{isExpanded ? "▾" : "▸"}</span>}
                             </div>
                           </ModHeaderTag>
 
@@ -11407,16 +11390,16 @@
                               </div>
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                                 <div className="md:col-span-2">
-                                  <label className="block text-xs font-semibold text-slate-500 mb-1">Module title</label>
-                                  <input
+                                  <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor={"mod-title-" + mod.moduleNumber}>Module title</label>
+                                  <input id={"mod-title-" + mod.moduleNumber}
                                     value={mod.title}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { title: e.target.value })}
                                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white font-semibold"
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-xs font-semibold text-slate-500 mb-1">Pacing / Week</label>
-                                  <input
+                                  <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor={"mod-pacing-" + mod.moduleNumber}>Pacing / Week</label>
+                                  <input id={"mod-pacing-" + mod.moduleNumber}
                                     value={mod.pacing || ""}
                                     onChange={(e) => handleUpdateSingleModule(mod.moduleNumber, { pacing: e.target.value })}
                                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
@@ -11606,7 +11589,7 @@
                                                   <span className="flex items-start justify-between gap-1">
                                                     <button type="button" data-work-edit={it.edit || "preview"} onClick={() => openWorkItem(mod, it)} title={it.edit ? "Open it to edit" : "See it as a student"}
                                                       className="text-left text-[11px] text-blue-800 hover:underline">{it.title}</button>
-                                                    <button type="button" data-work-preview onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} aria-label={"See " + it.title + " as a student"} title="See it as a student"
+                                                    <button type="button" data-work-preview onClick={() => { setPreviewModNum(mod.moduleNumber); setPreviewItem(it); }} aria-label={"Preview " + it.title + " as a student"} title="See it as a student"
                                                       className="shrink-0 text-[11px] text-slate-500 hover:text-indigo-700 hover:underline">Preview</button>
                                                   </span>
                                                 </li>
@@ -11929,7 +11912,7 @@
                                                 const built = builtKinds.has(t.id);
                                                 const noKey = t.needsAi && !studio.apiKey;
                                                 return (
-                                                  <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (noKey ? "text-slate-400" : "text-slate-800")}
+                                                  <label key={t.id} className={"flex items-center gap-1.5 text-[12px] " + (noKey ? "text-slate-500" : "text-slate-800")}
                                                     title={built ? "Already built: rewrite it with its Redo button in Supporting materials." : noKey ? "Needs an AI key" : ""}>
                                                     <input type="checkbox" disabled={built || noKey} checked={built || (Boolean(modPlan.materials[t.id]) && !noKey)}
                                                       onChange={(e) => updatePlan({ materials: { ...modPlan.materials, [t.id]: e.target.checked } })} />
@@ -12234,6 +12217,7 @@
                                                 nextQuiz[qIdx] = { ...q, question: e.target.value, needsReview: false };
                                                 updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                               }}
+                                              aria-label={"Question " + (qIdx + 1)}
                                               className="w-full p-2 border border-slate-300 rounded bg-white font-medium"
                                             />
                                             {(q.type === "short_answer" || q.type === "essay") && (
@@ -12247,6 +12231,7 @@
                                                     nextQuiz[qIdx] = { ...q, rationale: e.target.value };
                                                     updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                   }}
+                                                  aria-label={"Grading notes for question " + (qIdx + 1)}
                                                   className="w-full p-2 border border-slate-300 rounded bg-white"
                                                 />
                                               </div>
@@ -12276,6 +12261,7 @@
                                                       nextQuiz[qIdx] = { ...q, options: nextOpts };
                                                       updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, quiz: nextQuiz });
                                                     }}
+                                                    aria-label={"Question " + (qIdx + 1) + ", choice " + (oIdx + 1)}
                                                     className="flex-1 px-2 py-1 border border-slate-300 rounded bg-white"
                                                   />
                                                 </div>
@@ -12318,6 +12304,7 @@
                                                   scenario: { ...activeAssessData.scenario, context: e.target.value }
                                                 })
                                               }
+                                              aria-label="Applied case: situation"
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
@@ -12332,6 +12319,7 @@
                                                   scenario: { ...activeAssessData.scenario, studentPrompt: e.target.value }
                                                 })
                                               }
+                                              aria-label="Applied case: what students do"
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                           </div>
@@ -12365,6 +12353,7 @@
                                               rows={5}
                                               value={activeAssessData.discussion.prompt || ""}
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, prompt: e.target.value, template: false } })}
+                                              aria-label="Discussion prompt"
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                             <div className="flex justify-end">{redoMenu("discussion", "discussion prompt")}</div>
@@ -12377,12 +12366,14 @@
                                             <input
                                               value={activeAssessData.assignment.title || ""}
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, title: e.target.value, template: false } })}
+                                              aria-label="Assignment title"
                                               className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold"
                                             />
                                             <textarea
                                               rows={4}
                                               value={activeAssessData.assignment.prompt || ""}
                                               onChange={(e) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, prompt: e.target.value, template: false } })}
+                                              aria-label="Assignment instructions"
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                             <div className="flex justify-end">{redoMenu("assignment", "written assignment")}</div>
@@ -12600,7 +12591,7 @@
                     <ul className="mt-1 space-y-0.5 list-disc pl-5">
                       <li>Read it like a path: left to right, then down and back. Arrows point from a concept to what it leads to.</li>
                       <li><span className="px-1 rounded bg-slate-800 text-white text-[9px] font-bold">OUTCOME</span> a course learning outcome; <span className="px-1 rounded bg-violet-100 text-violet-800 text-[9px] font-bold">TOPIC</span> a lesson topic inside one (dashed border).</li>
-                      <li><span className="px-1 rounded bg-emerald-600 text-white text-[9px] font-bold">OER FULL</span> your books match it strongly; <span className="px-1 rounded bg-amber-500 text-white text-[9px] font-bold">OER PART</span> partly; no badge, no match yet.</li>
+                      <li><span className="px-1 rounded bg-emerald-600 text-white text-[9px] font-bold">OER FULL</span> your books match it strongly; <span className="px-1 rounded bg-amber-700 text-white text-[9px] font-bold">OER PART</span> partly; no badge, no match yet.</li>
                       <li>Card colors follow the &ldquo;Color by&rdquo; choice above: the unit it belongs to, or its thinking level (Bloom&rsquo;s).</li>
                     </ul>
                   </details>
@@ -12674,7 +12665,7 @@
                           {b}
                         </span>
                       ))}
-                      <span className="text-slate-400">(simpler → more demanding)</span>
+                      <span className="text-slate-500">(simpler → more demanding)</span>
                     </span>
                   )}
                 </div>
@@ -12843,7 +12834,7 @@
                     <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200 space-y-3 text-xs text-slate-700">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-slate-900">How coverage is checked</h3>
-                        <button type="button" onClick={() => setShowAuditMethodology(false)} className="text-slate-400 hover:text-slate-700 font-bold">Hide ×</button>
+                        <button type="button" onClick={() => setShowAuditMethodology(false)} className="text-slate-500 hover:text-slate-700 font-bold">Hide ×</button>
                       </div>
                       <p className="text-sm text-slate-800 font-semibold">There are two separate checks. The first runs on its own; the second is optional.</p>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-methodology>
@@ -13234,7 +13225,7 @@
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                       <span className="text-xs font-semibold text-slate-500">{i === 0 ? "Best word match" : "Also has the words"}</span>
                                       <span className="font-bold text-slate-800">{m.sourceTitle || m.title || "OER source"}</span>
-                                      <span className="text-slate-400">›</span>
+                                      <span className="text-slate-500">›</span>
                                       {m.url ? <a href={m.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{m.sectionLabel || "Open source"} ↗</a> : <span className="font-semibold text-slate-700">{m.sectionLabel || ""}</span>}
                                       {m.evidenceLevel === "titles" && <span className="text-[10px] text-amber-700">(chapter title only)</span>}
                                     </div>
@@ -13265,7 +13256,7 @@
                                   <div className="shrink-0 flex flex-col items-end gap-1">
                                     {r ? <span className={badge(r.verdict)} data-primary-verdict>AI: {word[r.verdict]}</span> : <span className={badge(kw)} data-primary-verdict>{audit.label}</span>}
                                     {r && kw && <span className="text-[10px] text-slate-500">{differs ? "⚠ " : ""}Keyword check: {audit.label}</span>}
-                                    <span className="text-slate-400 text-sm" aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                    <span className="text-slate-500 text-sm" aria-hidden="true">{open ? "▾" : "▸"}</span>
                                   </div>
                                 </button>
                                 {open && (
@@ -13433,7 +13424,7 @@
                         <ul className="divide-y divide-slate-100">
                           {checks.map((c) => (
                             <li key={c.key} className="py-2 flex items-start gap-3" data-design-check={c.key} data-ok={String(c.ok)}>
-                              <span aria-hidden="true" className={"mt-0.5 w-5 text-center font-bold " + (c.ok === true ? "text-emerald-600" : c.ok === false ? "text-amber-600" : "text-slate-400")}>{c.ok === true ? "✓" : c.ok === false ? "!" : "○"}</span>
+                              <span aria-hidden="true" className={"mt-0.5 w-5 text-center font-bold " + (c.ok === true ? "text-emerald-600" : c.ok === false ? "text-amber-600" : "text-slate-500")}>{c.ok === true ? "✓" : c.ok === false ? "!" : "○"}</span>
                               <div className="flex-1 min-w-0">
                                 <span className="sr-only">{c.ok === true ? "Met: " : c.ok === false ? "To look at: " : "Check by hand: "}</span>
                                 <span className="text-xs font-semibold text-slate-500 mr-1.5">{c.area}</span>
@@ -13611,7 +13602,7 @@
                                       ))}
                                     </div>
                                   ) : (
-                                    <span className="text-slate-400 italic">Integrated</span>
+                                    <span className="text-slate-500 italic">Integrated</span>
                                   )}
                                 </td>
                               </tr>
@@ -13882,7 +13873,7 @@
                         <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { handleRestoreCourseBackup(e.target.files && e.target.files[0]); e.target.value = ""; }} />
                       </label>
                     </div>
-                    <button onClick={() => { setShowProjectManager(false); setConfirmDeleteProjectId(""); }} className="text-slate-400 hover:text-slate-700 font-bold text-base px-1">×</button>
+                    <button onClick={() => { setShowProjectManager(false); setConfirmDeleteProjectId(""); }} className="text-slate-500 hover:text-slate-700 font-bold text-base px-1">×</button>
                   </div>
 
                   <div className="space-y-2.5">
@@ -14111,7 +14102,7 @@
                         </button>
                       </p>
                     </div>
-                    <button onClick={() => { setShowImportModal(false); setImportAsNewProject(false); setPendingIdentityReview(null); }} className="text-slate-400 hover:text-slate-700 font-bold text-sm px-1">×</button>
+                    <button onClick={() => { setShowImportModal(false); setImportAsNewProject(false); setPendingIdentityReview(null); }} className="text-slate-500 hover:text-slate-700 font-bold text-sm px-1">×</button>
                   </div>
 
                   {importError && (

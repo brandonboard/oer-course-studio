@@ -23,7 +23,7 @@
 
   function pageHtml(title, identifier, body, { published = true } = {}) {
     return [
-      "<html>",
+      "<html lang=\"en\">",
       "<head>",
       '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">',
       "<title>" + x(title) + "</title>",
@@ -590,12 +590,12 @@
     flipped = false;
     $("card").classList.remove("flipped");
     $("front").innerHTML = "";
-    $("front").appendChild(document.createTextNode(c.f));
+    $("front").appendChild(document.createTextNode(c.f + " "));
     var h = document.createElement("span"); h.className = "hint"; h.textContent = "Click to see the answer"; $("front").appendChild(h);
     $("back").textContent = c.b;
     $("back").setAttribute("aria-hidden", "true");
     $("front").removeAttribute("aria-hidden");
-    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + c.f + ". Not flipped.");
+    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + c.f + ". Click to see the answer.");
     $("pos").textContent = "Card " + (i + 1) + " of " + order.length;
     $("piles").textContent = Object.keys(got).length + " got it · " + Object.keys(again).length + " to review";
     $("prev").disabled = i === 0;
@@ -606,7 +606,7 @@
     $("card").classList.toggle("flipped", flipped);
     $("back").setAttribute("aria-hidden", flipped ? "false" : "true");
     $("front").setAttribute("aria-hidden", flipped ? "true" : "false");
-    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + (flipped ? c.b : c.f) + (flipped ? ". Showing the answer." : ". Not flipped."));
+    $("card").setAttribute("aria-label", "Card " + (i + 1) + " of " + order.length + ": " + (flipped ? c.b : c.f) + (flipped ? ". Showing the answer." : ". Click to see the answer."));
     say(flipped ? c.b : c.f);
   }
   function go(d) { var n = i + d; if (n < 0) return; if (n >= order.length) return finish(); i = n; show(); }

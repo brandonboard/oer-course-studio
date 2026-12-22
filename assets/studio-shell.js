@@ -1,5 +1,5 @@
 (function () {
-  const { useState, useEffect, createElement: h } = React;
+  const { useState, useEffect, useRef, createElement: h } = React;
 
   function StudioShell({
     activePage,
@@ -18,18 +18,26 @@
   }) {
     const [showApiModal, setShowApiModal] = useState(false);
 
-    // First-run prompt to set up AI. "Not now" hides it until the next visit;
-    // "Don't show again" hides it for good. It never shows once any key is saved.
+    // Prompt to set up AI, shown the first time in a visit that something AI helps with is opened (the page
+    // sends "oer-ai-could-help"). "Not now" hides it until the next visit; "Don't show again" hides it for
+    // good. It never shows once any key is saved.
     const WELCOME_DISMISSED = "iai_ai_welcome_dismissed_v1";
     const WELCOME_SNOOZED = "iai_ai_welcome_snoozed";
-    const [showWelcome, setShowWelcome] = useState(() => {
-      try {
-        if (window.AiProviders.hasAnyKey()) return false;
-        if (localStorage.getItem(WELCOME_DISMISSED)) return false;
-        if (sessionStorage.getItem(WELCOME_SNOOZED)) return false;
-      } catch (e) {}
-      return true;
-    });
+    const [showWelcome, setShowWelcome] = useState(false);
+    const welcomeBox = useRef(null);
+    useEffect(() => {
+      const offer = () => {
+        try {
+          if (window.AiProviders.hasAnyKey()) return;
+          if (localStorage.getItem(WELCOME_DISMISSED)) return;
+          if (sessionStorage.getItem(WELCOME_SNOOZED)) return;
+        } catch (e) {}
+        setShowWelcome(true);
+      };
+      window.addEventListener("oer-ai-could-help", offer);
+      return () => window.removeEventListener("oer-ai-could-help", offer);
+    }, []);
+    useEffect(() => { if (showWelcome && welcomeBox.current) welcomeBox.current.focus(); }, [showWelcome]);
     const [welcomeKey, setWelcomeKey] = useState("");
     const [welcomeNever, setWelcomeNever] = useState(false);
     const [welcomeState, setWelcomeState] = useState(null); // { busy } | { ok:false, text }
@@ -134,7 +142,7 @@
               "span",
               {
                 className:
-                  "text-[12px] font-medium " + (isActive ? "text-slate-500" : "text-slate-400")
+                  "text-[12px] font-medium " + (isActive ? "text-slate-500" : "text-slate-500")
               },
               tab.step
             )
@@ -382,19 +390,23 @@
       showWelcome && !showApiModal
         ? h(
             "div",
-            { className: "fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4", "data-ai-welcome": "" },
+            { className: "fixed inset-0 bg-slate-900/60 flex items-center justify-center z-[90] p-4", "data-ai-welcome": "" },
             h(
               "div",
-              { role: "dialog", "aria-modal": "true", "aria-labelledby": "ai-welcome-title", className: "bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 text-sm max-h-[92vh] overflow-y-auto" },
-              h("h2", { id: "ai-welcome-title", className: "text-lg font-bold text-slate-900" }, "Get the most out of OER Course Studio: add an AI key"),
+              { role: "dialog", "aria-modal": "true", "aria-labelledby": "ai-welcome-title", ref: welcomeBox, tabIndex: -1, onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); closeWelcome(); } }, className: "outline-none bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 text-sm max-h-[92vh] overflow-y-auto" },
+              h("h2", { id: "ai-welcome-title", className: "text-lg font-bold text-slate-900" }, "Want AI to draft this for you?"),
               h(
                 "p",
                 { className: "text-slate-700 leading-relaxed" },
-                "You can build a whole course without AI; an AI key does more of the drafting for you."
+                "It's optional: you can build a whole course without it. With an AI key, the app does more of the drafting, and you check it."
               ),
               h(
+                "details",
+                { "data-fold": "", "data-ai-what": "" },
+                h("summary", { className: "cursor-pointer text-[13px] font-semibold text-indigo-700" }, "What works without AI, and what a key adds"),
+                h(
                 "div",
-                { className: "grid sm:grid-cols-2 gap-3 text-[12px]", "data-ai-compare": "" },
+                { className: "mt-2 grid sm:grid-cols-2 gap-3 text-[12px]", "data-ai-compare": "" },
                 h(
                   "div",
                   { className: "rounded-lg border border-slate-200 p-3" },
@@ -424,6 +436,7 @@
                     h("li", null, "Practice problems, project drafts and activity ideas")
                   )
                 )
+              )
               ),
               h(
                 "p",
@@ -439,6 +452,12 @@
                   { className: "rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900", "data-personal-account-note": "" },
                   h("strong", null, "Use a personal Google account. "),
                   "Gemini keys can't be created with a Waubonsee account. Sign in to Google AI Studio with a personal Gmail or Google account instead."
+                ),
+                h(
+                  "p",
+                  { className: "text-xs text-slate-800", "data-free-tier-privacy": "" },
+                  h("strong", null, "Leave out private information. "),
+                  "On the free tier, Google may use what you send to improve its products, and people there may read it. Don't include student information or anything confidential."
                 ),
                 h(
                   "ol",
@@ -538,7 +557,7 @@
                   {
                     type: "button",
                     onClick: () => setShowApiModal(false),
-                    className: "text-slate-400 hover:text-slate-700 font-bold text-sm"
+                    className: "text-slate-500 hover:text-slate-700 font-bold text-sm"
                   },
                   "×"
                 )
