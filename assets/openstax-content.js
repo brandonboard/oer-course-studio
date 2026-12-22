@@ -115,7 +115,7 @@
             const key = imageKeyFor(img.getAttribute("src"));
             const entry = images.find((i) => i.key === key);
             if (entry && !entry.alt) entry.alt = alt;
-            return '<img data-oer-img="' + escAttr(key) + '" alt="' + escAttr(alt) + '"/>';
+            return '<img data-oer-img="' + escAttr(key) + '"' + (el.hasAttribute("alt") ? ' alt="' + escAttr(alt) + '"' : "") + "/>";
           }
           const frame = Array.from(el.children).find((x) => name(x) === "iframe");
           if (frame && frame.getAttribute("src")) {

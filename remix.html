@@ -4,20 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Remix &amp; Publish — OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-21" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-22" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-21"></script>
+  <script defer src="assets/theme.js?v=2027-02-22"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-21"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-22"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
   <script defer src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script defer src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-21"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-22"></script>
   <script defer src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-21"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-21"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-21"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-22"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-22"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-22"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-22"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -276,6 +277,7 @@
       const [building, setBuilding] = useState("");
       const [warnings, setWarnings] = useState([]);
       const [a11yReport, setA11yReport] = useState(null);
+      const [imageAsk, setImageAsk] = useState(null); // { images, resolve } while an export waits for descriptions
       const [editorState, setEditorState] = useState(null);
       const [changesState, setChangesState] = useState(null);
 
@@ -687,7 +689,7 @@
             items: await withEdits(((r.remixPlan || {})[m.moduleNumber] || []).map((i) => C.resolveRemixItem(i, srcs)))
           }))),
           sources: srcs,
-          settings
+          settings: { ...settings, ...((r && r.remixSettings) || {}) }
         });
       };
       // Before any export, bring in the text of assigned OpenStax sections that aren't in this browser yet.
@@ -721,7 +723,18 @@
             (pulled.notes.length ? " " + pulled.notes.join(" ") : "");
           const setBannerBase = setBanner;
           const setBanner2 = (msg) => setBannerBase(msg + extra);
-          const book = await assemble(pulled.current);
+          let book = await assemble(pulled.current);
+          // Images with no description: ask before exporting (the answers are saved with the reader).
+          if (book.a11y.images.length) {
+            const alts = await new Promise((resolve) => setImageAsk({ images: book.a11y.images, resolve }));
+            setImageAsk(null);
+            if (!alts) { setBanner("Export cancelled. Nothing was downloaded."); return; }
+            if (Object.keys(alts).length) {
+              const imageAlts = { ...((pulled.current.remixSettings || {}).imageAlts || {}), ...alts };
+              setSettings({ imageAlts });
+              book = await assemble({ ...pulled.current, remixSettings: { ...(pulled.current.remixSettings || {}), imageAlts } });
+            }
+          }
           setWarnings(book.warnings);
           setA11yReport(book.a11y || null);
           if (kind === "pressbooks") {
@@ -1269,6 +1282,7 @@
               onCancel={() => setEditorState(null)}
             />
           )}
+          {imageAsk && <window.ImageDescriptions.Dialog images={imageAsk.images} onDone={(alts) => imageAsk.resolve(alts)} onCancel={() => imageAsk.resolve(null)} />}
           {changesState && <ChangesModal title={changesState.title} stats={changesState.stats} onClose={() => setChangesState(null)} />}
         </div>
       );

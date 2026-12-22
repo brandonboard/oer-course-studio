@@ -351,18 +351,23 @@
     const slides = (deck || []).map(normalizeSlide);
     const total = slides.length;
 
+    // Every slide has one title box, named so markForReaders can make it the slide's real title: screen readers
+    // use it to name slides and move between them.
+    const titled = (slide, text, o) => slide.addText(text, { align: "left", ...o, objectName: "Title" });
+    // Background shapes go in first; the footer and slide number last, so they're read after the slide's content.
+    const footer = (slide, i) => {
+      if (!t.footer) return;
+      if (meta.footer) slide.addText(meta.footer, { x: 0.6, y: H - 0.45, w: 9, h: 0.3, fontSize: 10, color: t.muted, fontFace: B_FONT });
+      slide.addText(String(i + 1) + " / " + total, { x: W - 1.6, y: H - 0.45, w: 1.0, h: 0.3, fontSize: 10, color: t.muted, fontFace: B_FONT, align: "right" });
+    };
     const frame = (slide, i, opts = {}) => {
       slide.background = { color: opts.bg || t.bg };
       if (opts.plain) return;
       if (t.look === "bold") slide.addShape("rect", { x: 0, y: 0, w: 0.28, h: H, fill: { color: t.primary }, line: { color: t.primary } });
       else slide.addShape("rect", { x: 0, y: 0, w: W, h: 0.12, fill: { color: t.primary }, line: { color: t.primary } });
-      if (t.footer) {
-        slide.addText((meta.footer || "") , { x: 0.6, y: H - 0.45, w: 9, h: 0.3, fontSize: 10, color: t.muted, fontFace: B_FONT });
-        slide.addText(String(i + 1) + " / " + total, { x: W - 1.6, y: H - 0.45, w: 1.0, h: 0.3, fontSize: 10, color: t.muted, fontFace: B_FONT, align: "right" });
-      }
     };
     const heading = (slide, text, y = 0.45) =>
-      slide.addText(text || "", { x: 0.7, y, w: W - 1.4, h: 0.9, fontSize: fit(text, 32, 45, 22), bold: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
+      titled(slide, text || "Slide", { x: 0.7, y, w: W - 1.4, h: 0.9, fontSize: fit(text, 32, 45, 22), bold: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
     const bulletList = (slide, items, box) =>
       slide.addText(items.map((b) => ({ text: b, options: { bullet: { code: "25A0" }, breakLine: true } })), {
         ...box, fontSize: items.join(" ").length > 420 ? 17 : items.join(" ").length > 260 ? 20 : items.length > 4 ? 22 : 26, color: t.text, fontFace: B_FONT, valign: "top", paraSpaceAfter: 10
@@ -374,7 +379,7 @@
         case "title": {
           frame(slide, i, { bg: t.primary, plain: true });
           slide.addShape("rect", { x: 0, y: H - 1.6, w: W, h: 1.6, fill: { color: t.accent }, line: { color: t.accent } });
-          slide.addText(s.title, { x: 0.9, y: 1.6, w: W - 1.8, h: 2.4, fontSize: fit(s.title, 46, 40, 30), bold: true, color: t.onPrimary, fontFace: H_FONT, valign: "bottom" });
+          titled(slide, s.title, { x: 0.9, y: 1.6, w: W - 1.8, h: 2.4, fontSize: fit(s.title, 46, 40, 30), bold: true, color: t.onPrimary, fontFace: H_FONT, valign: "bottom" });
           if (s.subtitle) slide.addText(s.subtitle, { x: 0.9, y: H - 1.35, w: W - 1.8, h: 1.1, fontSize: 20, color: t.onAccent, fontFace: B_FONT, valign: "middle" });
           break;
         }
@@ -384,7 +389,7 @@
           const num = (s.title.match(/^(\d+(?:\.\d+)?)/) || [])[1] || String(i + 1).padStart(2, "0");
           slide.addText(num, { x: 0.4, y: 2.2, w: 3.8, h: 2.2, fontSize: 80, bold: true, color: t.onPrimary, fontFace: H_FONT, align: "center" });
           const rest = s.title.replace(/^\d+(?:\.\d+)?\s*/, "") || s.title;
-          slide.addText(rest, { x: 5.2, y: 2.3, w: 7.4, h: 1.8, fontSize: fit(rest, 38, 35, 26), bold: true, color: t.heading, fontFace: H_FONT, valign: "bottom" });
+          titled(slide, rest, { x: 5.2, y: 2.3, w: 7.4, h: 1.8, fontSize: fit(rest, 38, 35, 26), bold: true, color: t.heading, fontFace: H_FONT, valign: "bottom" });
           if (s.subtitle) slide.addText(s.subtitle, { x: 5.2, y: 4.2, w: 7.4, h: 0.8, fontSize: 18, color: t.muted, fontFace: B_FONT, valign: "top" });
           break;
         }
@@ -418,7 +423,7 @@
         case "key_term": {
           frame(slide, i);
           slide.addText("KEY TERM", { x: 0.7, y: 0.55, w: 6, h: 0.5, fontSize: 14, bold: true, color: t.accentText, fontFace: B_FONT, charSpacing: 4 });
-          slide.addText(s.term, { x: 0.7, y: 1.05, w: W - 1.4, h: 1.3, fontSize: fit(s.term, 48, 25, 32), bold: true, color: t.heading, fontFace: H_FONT });
+          titled(slide, s.term, { x: 0.7, y: 1.05, w: W - 1.4, h: 1.3, fontSize: fit(s.term, 48, 25, 32), bold: true, color: t.heading, fontFace: H_FONT });
           slide.addShape("roundRect", { x: 0.7, y: 2.6, w: W - 1.4, h: s.example ? 2.3 : 3.6, fill: { color: t.card }, line: { color: t.card }, rectRadius: 0.1 });
           slide.addShape("rect", { x: 0.7, y: 2.6, w: 0.14, h: s.example ? 2.3 : 3.6, fill: { color: t.accent }, line: { color: t.accent } });
           slide.addText(s.definition, { x: 1.1, y: 2.75, w: W - 2.2, h: s.example ? 2.0 : 3.3, fontSize: fit(s.definition, 26, 90, 18), color: t.cardText, fontFace: B_FONT, valign: "middle" });
@@ -428,14 +433,15 @@
         case "quote": {
           frame(slide, i);
           slide.addText("“", { x: 0.6, y: 0.6, w: 2, h: 2, fontSize: 140, color: t.accentText, fontFace: "Georgia" });
-          slide.addText(s.text, { x: 1.6, y: 1.8, w: W - 3.2, h: 3.4, fontSize: fit(s.text, 32, 70, 22), italic: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
+          titled(slide, s.text, { x: 1.6, y: 1.8, w: W - 3.2, h: 3.4, fontSize: fit(s.text, 32, 70, 22), italic: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
           if (s.attribution) slide.addText("— " + s.attribution, { x: 1.6, y: 5.3, w: W - 3.2, h: 0.6, fontSize: 18, color: t.muted, fontFace: B_FONT });
           break;
         }
         case "big_number": {
           frame(slide, i);
           if (s.title) heading(slide, s.title);
-          slide.addText(s.value, { x: 0.7, y: 1.6, w: W - 1.4, h: 2.4, fontSize: fit(s.value, 110, 8, 54), bold: true, color: readableOn(t.bg, [t.primary, t.heading], 3), fontFace: H_FONT, align: "center", valign: "middle" });
+          const big = (o) => (s.title ? slide.addText(s.value, o) : titled(slide, s.value, o));
+          big({ x: 0.7, y: 1.6, w: W - 1.4, h: 2.4, fontSize: fit(s.value, 110, 8, 54), bold: true, color: readableOn(t.bg, [t.primary, t.heading], 3), fontFace: H_FONT, align: "center", valign: "middle" });
           if (s.label) slide.addText(s.label, { x: 1.5, y: 4.1, w: W - 3, h: 0.8, fontSize: 26, bold: true, color: t.text, fontFace: B_FONT, align: "center" });
           if (s.context) slide.addText(s.context, { x: 2, y: 4.9, w: W - 4, h: 1.4, fontSize: 18, color: t.muted, fontFace: B_FONT, align: "center", valign: "top" });
           break;
@@ -453,7 +459,7 @@
         case "question": {
           frame(slide, i);
           slide.addText("CHECK YOUR UNDERSTANDING", { x: 0.7, y: 0.45, w: 9, h: 0.5, fontSize: 14, bold: true, color: t.accentText, fontFace: B_FONT, charSpacing: 3 });
-          slide.addText(s.question, { x: 0.7, y: 0.95, w: W - 1.4, h: 1.7, fontSize: fit(s.question, 28, 80, 18), bold: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
+          titled(slide, s.question, { x: 0.7, y: 0.95, w: W - 1.4, h: 1.7, fontSize: fit(s.question, 28, 80, 18), bold: true, color: t.heading, fontFace: H_FONT, valign: "middle" });
           s.options.forEach((o, k) => {
             const col = k % 2, row = Math.floor(k / 2);
             const x = 0.7 + col * 6.1, y = 2.95 + row * 1.85;
@@ -481,9 +487,36 @@
           bulletList(slide, s.bullets || [], { x: 0.8, y: 1.55, w: W - 1.6, h: 5.2 });
         }
       }
+      if (s.layout !== "title" && s.layout !== "section") footer(slide, i);
       if (s.notes) slide.addNotes(s.notes);
     });
-    return pptx.write({ outputType: "blob" });
+    return markForReaders(await pptx.write({ outputType: "blob" }));
+  }
+
+  // What the PowerPoint writer can't set: the title box becomes the slide's title (a title placeholder, which the
+  // layout and master get too); shapes with no text are marked decorative (so they're skipped, not
+  // announced), and a comparison table's first row is its header row.
+  async function markForReaders(blob) {
+    if (global.needLib) { try { await global.needLib("jszip"); } catch (e) { return blob; } }
+    if (!global.JSZip) return blob;
+    const zip = await global.JSZip.loadAsync(blob);
+    const PH = '<p:nvPr><p:ph type="title"/></p:nvPr>';
+    const BASE_TITLE = '<p:sp><p:nvSpPr><p:cNvPr id="900" name="Title"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>' + PH + '</p:nvSpPr><p:spPr><a:xfrm><a:off x="640080" y="411480"/><a:ext cx="10911840" cy="822960"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Click to edit the title</a:t></a:r></a:p></p:txBody></p:sp>';
+    for (const name of Object.keys(zip.files).filter((n) => /^ppt\/(slideLayouts|slideMasters)\/slide(Layout|Master)\d+\.xml$/.test(n))) {
+      const xml = await zip.file(name).async("string");
+      if (!/<p:ph[^>]*type="title"/.test(xml)) zip.file(name, xml.replace("</p:spTree>", BASE_TITLE + "</p:spTree>"));
+    }
+    const DECOR = '<a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst>';
+    for (const name of Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))) {
+      let xml = await zip.file(name).async("string");
+      xml = xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (sp) => (/<a:t>[^<]/.test(sp)
+        ? (/<p:cNvPr[^>]*name="Title"/.test(sp) ? sp.replace(/<p:nvPr>\s*<\/p:nvPr>|<p:nvPr\s*\/>/, PH).replace(/<p:cNvSpPr[^>]*?(\/>|>\s*<\/p:cNvSpPr>)/, '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>') : sp)
+        : sp.replace(/<p:cNvPr([^>]*?)\s*\/>/, "<p:cNvPr$1>" + DECOR + "</p:cNvPr>").replace(/<p:cNvPr([^>]*?)>\s*<\/p:cNvPr>/, "<p:cNvPr$1>" + DECOR + "</p:cNvPr>")));
+      xml = xml.replace(/<a:tblPr\s*\/>/g, '<a:tblPr firstRow="1"/>').replace(/<a:tblPr>/g, '<a:tblPr firstRow="1">');
+      zip.file(name, xml);
+    }
+    return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
   }
 
   // ---------- HTML preview (same layouts, drawn with CSS at 16:9) ----------

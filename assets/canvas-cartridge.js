@@ -677,7 +677,7 @@
   // A question's image (q.image: { url, alt, credit }), shown above the question text.
   function imageHtml(img) {
     if (!img || !img.url) return "";
-    return "<p><img src='" + x(img.url) + "' alt='" + x(img.alt || "") + "' style='max-width:100%;max-height:420px'></p>" + (img.credit ? "<p><small>" + x(img.credit) + "</small></p>" : "");
+    return "<p><img src='" + x(img.url) + "'" + (String(img.alt || "").trim() ? " alt='" + x(img.alt) + "'" : "") + " style='max-width:100%;max-height:420px'></p>" + (img.credit ? "<p><small>" + x(img.credit) + "</small></p>" : "");
   }
   // engine: "new" writes ordering and categorization as New Quizzes questions (Canvas converts the quiz on import);
   // otherwise they become matching questions, since Classic Quizzes has neither.

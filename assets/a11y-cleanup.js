@@ -14,6 +14,7 @@
   const VAGUE_LINK = /^(click here|here|this link|link|read more|more|this)$/i;
 
   const textOf = (el) => (el.textContent || "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+  const isPlaceholderAlt = (alt) => /\.(png|jpe?g|gif|svg|webp)$/i.test(alt.trim()) || /^(image|picture|photo|graphic)\s*\d*$/i.test(alt.trim());
   const isBold = (el) => el && el.nodeType === 1 && (/^(STRONG|B)$/.test(el.tagName) || /font-weight:\s*(bold|[6-9]00)/i.test(el.getAttribute("style") || ""));
 
   // A paragraph whose whole text sits in bold (allowing nested italics), short, and not a full sentence.
@@ -181,15 +182,41 @@
     // Report what needs a person.
     root.querySelectorAll("img").forEach((img) => {
       const alt = img.getAttribute("alt");
-      if (alt === null) { img.setAttribute("alt", ""); issues.push({ kind: "alt", text: "an image has no alt text" }); }
-      else if (!alt.trim() && !img.closest("figure")) issues.push({ kind: "alt", text: "an image has empty alt text" });
-      else if (/\.(png|jpe?g|gif|svg|webp)$/i.test(alt.trim()) || /^(image|picture|photo|graphic)\s*\d*$/i.test(alt.trim())) issues.push({ kind: "alt", text: "an image's alt text is a file name or placeholder (“" + alt.trim().slice(0, 40) + "”)" });
+      // Left without alt text: an empty one would call the image decorative and hide the problem from checkers.
+      if (alt === null) issues.push({ kind: "alt", text: "an image has no alt text" });
+      else if (img.getAttribute("role") === "presentation") return; // an instructor said it's decorative
+      else if (!alt.trim()) issues.push({ kind: "alt", text: "an image has empty alt text" });
+      else if (isPlaceholderAlt(alt)) issues.push({ kind: "alt", text: "an image's alt text is a file name or placeholder (“" + alt.trim().slice(0, 40) + "”)" });
     });
     root.querySelectorAll("a").forEach((a) => {
       if (VAGUE_LINK.test(textOf(a))) issues.push({ kind: "link", text: "a link's text is “" + textOf(a) + "”, which doesn't say where it goes" });
     });
 
     return { html: root.innerHTML, fixes, issues };
+  }
+
+  // Puts in the descriptions an instructor wrote for images that had none ({ key: { alt } | { decorative } },
+  // keyed by the image's data-oer-img key or its address) and lists the ones that still need one.
+  function describe(html, alts = {}) {
+    if (!/<img\b/i.test(html)) return { html, todo: [] };
+    const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body><div id='root'>" + html + "</div></body></html>", "text/html");
+    const root = doc.getElementById("root");
+    const todo = [];
+    root.querySelectorAll("img").forEach((img) => {
+      const alt = img.getAttribute("alt");
+      const status = alt === null ? "missing" : !alt.trim() ? "empty" : isPlaceholderAlt(alt) ? "placeholder" : "";
+      if (!status) return;
+      const key = img.getAttribute("data-oer-img") || img.getAttribute("src") || "";
+      const own = key && Object.prototype.hasOwnProperty.call(alts, key) ? alts[key] : null;
+      if (own && own.decorative) { img.setAttribute("alt", ""); img.setAttribute("role", "presentation"); return; }
+      if (own && String(own.alt || "").trim()) { img.setAttribute("alt", String(own.alt).trim()); return; }
+      const fig = img.closest("figure");
+      const cap = fig && fig.querySelector("figcaption");
+      const p = img.closest("p, li, td") || (fig || img).previousElementSibling;
+      todo.push({ key, alt: alt || "", status, src: /^https?:/i.test(img.getAttribute("src") || "") ? img.getAttribute("src") : "",
+        caption: cap ? textOf(cap).slice(0, 200) : "", near: p ? textOf(p).slice(0, 160) : "" });
+    });
+    return { html: root.innerHTML, todo };
   }
 
   const FIX_LABELS = {
@@ -209,5 +236,5 @@
     return total;
   }
 
-  global.OerA11y = { clean, summarize, addFixes };
+  global.OerA11y = { clean, describe, summarize, addFixes };
 })(window);
