@@ -540,52 +540,6 @@
     return { items, shortfall };
   }
 
-  // ---- Simulations: suggest only real, published PhET sims (assets/simulations/phet.json) ----
-  let simCatalog = null;
-  function loadSimCatalog() {
-    if (!simCatalog) {
-      simCatalog = fetch("assets/simulations/phet.json")
-        .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-        .catch((err) => { simCatalog = null; throw err; });
-    }
-    return simCatalog;
-  }
-
-  // text: the module's outcomes, section titles and key terms. Returns up to `limit`
-  // sims whose title, screens or on-screen words share distinctive words with it.
-  async function suggestSimulations(text, limit = 3) {
-    let cat;
-    try { cat = await loadSimCatalog(); } catch (_) { return []; }
-    const SIM_STOP = new Set(["form", "forms", "statement", "statements", "show", "value", "values", "custom", "reset", "net", "unit", "units", "rate", "rates", "line", "lines", "mean", "number", "numbers", "data", "time", "model", "models", "lab", "basics", "intro"]);
-    const want = Array.from(new Set(tokens(text, OUTCOME_STOP))).filter((t) => !SIM_STOP.has(t));
-    if (!want.length) return [];
-    const prepared = cat.sims.map((sim) => ({
-      sim,
-      title: new Set(tokens(sim.title + " " + (sim.screens || []).join(" "))),
-      words: new Set(tokens((sim.words || []).join(" ")))
-    }));
-    const df = {};
-    prepared.forEach((p) => new Set([...p.title, ...p.words]).forEach((t) => { df[t] = (df[t] || 0) + 1; }));
-    const idf = (t) => Math.log(1 + prepared.length / (1 + (df[t] || 0)));
-    const surface = {};
-    String(text).toLowerCase().split(/[^a-z0-9]+/).forEach((w) => { if (w.length >= 3) { const st = stem(w); if (!surface[st]) surface[st] = w; } });
-    return prepared
-      .map((p) => {
-        let score = 0;
-        const matched = [];
-        want.forEach((t) => {
-          if (p.title.has(t)) { score += 3 * idf(t); matched.push(t); }
-          else if (p.words.has(t)) { score += idf(t); matched.push(t); }
-        });
-        const titleHit = want.some((t) => p.title.has(t));
-        return { ...p.sim, score, matched: matched.map((t) => surface[t] || t), titleHit };
-      })
-      // Needs a match in the sim's title or screens, or several distinctive matches in its interface.
-      .filter((r) => (r.titleHit && r.matched.length >= 2 && r.score >= 5) || r.matched.length >= 4)
-      .sort((x, y) => y.score - x.score)
-      .slice(0, limit);
-  }
-
   // ---- Book suggestions: which bundled OpenStax books fit a course (assets/openstax/keywords.json) ----
   let keywordIndex = null;
   function loadKeywordIndex() {
@@ -654,5 +608,5 @@
     });
   }
 
-  global.OerCoverage = { crosswalk, MIN_READING_WORDS, openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestSimulations, suggestBooks, BUNDLED_OPENSTAX, tokens };
+  global.OerCoverage = { crosswalk, MIN_READING_WORDS, openStaxIndexReady, openStaxSlugFromUrl, auditCourse, sectionsForSource, buildReviewOutline, catalogSlugForSource, loadOpenStaxBook, sectionsForLabels, buildQuestions, suggestBooks, BUNDLED_OPENSTAX, tokens };
 })(window);

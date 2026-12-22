@@ -280,6 +280,75 @@
       "</tbody></table>";
   }
 
+  // ---- Student choice on one module's discussion or written assignment (off unless an instructor turns it on) ----
+  // Smaller than a project's formats: each is about the work of a 2-page paper, or of a 150-250 word post.
+  const MODULE_FORMATS = {
+    assignment: [
+      { id: "paper", label: "Written paper", deliverable: "The length given in the instructions, with sources cited", access: "" },
+      { id: "video", label: "Recorded video", deliverable: "4–5 minutes, with sources listed", access: "Add captions or a transcript" },
+      { id: "audio", label: "Audio recording", deliverable: "5–6 minutes, with sources listed", access: "Include a transcript" },
+      { id: "visual", label: "Infographic or short slide deck", deliverable: "One page, or 5–6 slides with speaker notes; sources listed", access: "Describe every image (alt text)" },
+      { id: "solutions", label: "Worked problems", deliverable: "3–4 original problems with complete worked solutions", access: "" }
+    ],
+    discussion: [
+      { id: "text", label: "Written post", deliverable: "150–250 words", access: "" },
+      { id: "video", label: "Short video", deliverable: "1–2 minutes", access: "Add captions, or a written summary of what you say" },
+      { id: "audio", label: "Audio recording", deliverable: "1–2 minutes", access: "Add a transcript, or a written summary of what you say" },
+      { id: "visual", label: "Annotated image or diagram", deliverable: "One image, with about 100 words explaining it", access: "Describe the image (alt text)" }
+    ]
+  };
+  function withModuleFormats(piece, kind, on, courseText) {
+    const formats = (piece.choice && piece.choice.formats) || {};
+    const quant = /\b(math|mth|calculus|statistic|physics|chem|accounting|finance|economics|engineering)/i.test(String(courseText || ""));
+    const start = MODULE_FORMATS[kind].filter((f) => f.id !== "solutions" || quant).map((f) => (f.id === "paper" && piece.deliverable ? { ...f, deliverable: piece.deliverable } : { ...f }));
+    const next = { ...piece, choice: { ...(piece.choice || {}), formats: { on, list: (formats.list || []).length ? formats.list : start } } };
+    return kind === "assignment" ? { ...next, rubric: withCommunication(piece.rubric, on) } : next;
+  }
+  // The criterion for communicating in the chosen format, so the other criteria grade the thinking.
+  function withCommunication(rows, on) {
+    const rubric = (rows || []).filter((r) => r.criterion !== COMMUNICATION_CRITERION);
+    if (!on || !rubric.length) return rubric.length || rows ? rubric : rows;
+    const kept = (rows || []).find((r) => r.criterion === COMMUNICATION_CRITERION);
+    return [...rubric, kept || { id: uid("rb"), criterion: COMMUNICATION_CRITERION, description: "Clear and well organized in the chosen format; meets that format's length and accessibility requirements.", points: Math.max(2, Math.round(rubricTotal(rubric) * 0.15)) }];
+  }
+  // What students actually see: at least two formats, and at least two topics (or one, if they can propose their own).
+  function choiceOf(piece) {
+    const c = (piece && piece.choice) || {}, f = c.formats || {}, t = c.topics || {};
+    const formats = f.on ? (f.list || []).filter((x) => String(x.label || "").trim()) : [];
+    const topics = t.on ? (t.list || []).map((x) => String(x || "").trim()).filter(Boolean) : [];
+    return { formats: formats.length >= 2 ? formats : [], topics: topics.length >= (t.own ? 1 : 2) ? topics : [], own: Boolean(t.own) };
+  }
+  const hasChoice = (piece) => { const c = choiceOf(piece); return Boolean(c.formats.length || c.topics.length); };
+  const OWN_TOPIC = "Your own topic: get your instructor's approval before you start";
+  function choiceHtml(piece) {
+    const c = choiceOf(piece);
+    return (c.topics.length ? "<h2>Choose your topic</h2><p>Pick one:</p><ul>" + [...c.topics, ...(c.own ? [OWN_TOPIC] : [])].map((t) => "<li>" + esc(t) + "</li>").join("") + "</ul>" : "") +
+      (c.formats.length ? "<h2>Choose your format</h2><p>Pick the format that suits you best. They're all graded on the same criteria and take about the same amount of work.</p>" +
+        "<table border='1' cellpadding='6' style='border-collapse:collapse'><thead><tr><th scope='col'>Format</th><th scope='col'>What to submit</th><th scope='col'>Accessibility</th></tr></thead><tbody>" +
+        c.formats.map((f) => "<tr><td>" + esc(f.label) + "</td><td>" + esc(f.deliverable) + "</td><td>" + esc(f.access || "None needed") + "</td></tr>").join("") + "</tbody></table>" : "");
+  }
+  // The same, as lines of text for the student preview.
+  function choiceText(piece) {
+    const c = choiceOf(piece);
+    return [
+      c.topics.length ? "Choose your topic: " + [...c.topics, ...(c.own ? [OWN_TOPIC] : [])].join("; ") + "." : "",
+      c.formats.length ? "Choose your format (same criteria for every format): " + c.formats.map((f) => f.label + " (" + [f.deliverable, f.access].filter(Boolean).join("; ") + ")").join("; ") + "." : ""
+    ].filter(Boolean);
+  }
+  // For rewriting a piece that has choices, so the new wording fits every one of them.
+  function choicePrompt(kind, piece) {
+    const c = choiceOf(piece), noun = kind === "discussion" ? "discussion" : "written assignment";
+    return (c.formats.length ? "For the " + noun + ", each student chooses a format (" + c.formats.map((f) => f.label).join(", ") + "): word the prompt so it fits every format, and don't call it a paper or essay or give a length.\n" : "") +
+      (c.topics.length ? "For the " + noun + ", each student chooses one of these topics: " + c.topics.join("; ") + ". Word the prompt so it works with any of them, and don't list them.\n" : "");
+  }
+  function keepChoice(prev, next) {
+    if (!prev || !prev.choice || !next || next === prev || next.choice) return next;
+    const on = Boolean(prev.choice.formats && prev.choice.formats.on);
+    const comm = (prev.rubric || []).find((r) => r.criterion === COMMUNICATION_CRITERION);
+    const rubric = on && comm && (next.rubric || []).length && !next.rubric.some((r) => r.criterion === COMMUNICATION_CRITERION) ? [...next.rubric, comm] : next.rubric;
+    return { ...next, choice: prev.choice, ...(rubric ? { rubric } : {}) };
+  }
+
   function rubricHtml(project) {
     const rows = project.rubric || [];
     if (!rows.length) return "";
@@ -793,6 +862,7 @@
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
     FORMAT_LIBRARY, COMMUNICATION_CRITERION, formatsFor, withFormatChoice, formatChoiceHtml,
+    MODULE_FORMATS, withModuleFormats, choiceOf, hasChoice, choiceHtml, choiceText, choicePrompt, keepChoice,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
     parseFormula, formulaInstance, checkFormulaQuestion, seededRandom,
     readableHtml, loadKatex, hasMath, mathHtml, mathInHtml, latexToText, plainMath, answerVariants,
