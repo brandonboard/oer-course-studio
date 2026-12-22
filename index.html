@@ -4827,7 +4827,7 @@
         const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
         // One row per thing being built. The assessments are written in one AI request, so their rows
         // run and finish together; each material is its own request.
-        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer + c.matching; })();
+        const nQuiz = Object.values(questionCountsForPlan(plan)).reduce((t, n) => t + n, 0); // every question type
         // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
         // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
         // opts.rebuildParts: the instructor rebuilds just these from scratch and keeps the rest as it is:
@@ -9685,7 +9685,7 @@
               // Requests per module: the quiz in parts of up to 5, the check-in, the case/discussion/assignment,
               // and each material (slides take a plan plus about 3 parts; practice problems two parts). An update counts as a full build (an upper bound).
               const bp = normalizePlan(d.plan);
-              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
+              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return Object.values(c).reduce((t, n) => t + n, 0) || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
               const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (bankWanted(bp) ? 2 : 0) + (bp.include.passage ? 1 : 0)) +
                 pb.update.reduce((t, it) => t + Math.max(1, (it.u.quizAdd ? 1 : 0) + it.u.add.length + it.u.redo.length + (it.u.bankTopUp ? 1 : 0) + it.u.newMaterials.length), 0);
