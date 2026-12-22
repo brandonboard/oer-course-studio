@@ -277,7 +277,13 @@
           const cand = d?.candidates?.[0];
           const text = (cand?.content?.parts || []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
           if (cand && cand.finishReason === "MAX_TOKENS") throw truncatedError(m);
-          if (!text) throw new Error(m + ": empty response" + (cand && cand.finishReason ? " (" + cand.finishReason + ")" : ""));
+          if (!text) {
+            // Google answered but withheld the text: too close to published text (RECITATION), a safety filter, and so on.
+            const reason = String((cand && cand.finishReason) || (d.promptFeedback && d.promptFeedback.blockReason) || "").toUpperCase();
+            const e = new Error(m + ": empty response" + (reason ? " (" + reason + ")" : ""));
+            e.withheld = reason && reason !== "STOP" ? reason : "EMPTY";
+            throw e;
+          }
           try { return { data: parseJsonReply(text), modelUsed: m }; }
           catch (e) { const bad = new Error(m + ": the reply wasn't valid JSON; it was probably cut off partway."); bad.badJson = true; throw bad; }
         }
