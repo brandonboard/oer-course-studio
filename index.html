@@ -7,30 +7,30 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-03-03" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-04" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-03-03"></script>
+  <script defer src="assets/theme.js?v=2027-03-04"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-03-03"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-04"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-03-03"></script>
-  <script defer src="assets/ai-providers.js?v=2027-03-03"></script>
-  <script defer src="assets/studio-store.js?v=2027-03-03"></script>
-  <script defer src="assets/studio-shell.js?v=2027-03-03"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-03-03"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-03-03"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-03-03"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-03-03"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-03-03"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-03-03"></script>
-  <script defer src="assets/reading-text.js?v=2027-03-03"></script>
-  <script defer src="assets/openstax-content.js?v=2027-03-03"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-03-03"></script>
-  <script defer src="assets/slide-design.js?v=2027-03-03"></script>
-  <script defer src="assets/course-extras.js?v=2027-03-03"></script>
-  <script defer src="assets/student-questions.js?v=2027-03-03"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-03-03"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-03-04"></script>
+  <script defer src="assets/ai-providers.js?v=2027-03-04"></script>
+  <script defer src="assets/studio-store.js?v=2027-03-04"></script>
+  <script defer src="assets/studio-shell.js?v=2027-03-04"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-03-04"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-04"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-04"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-04"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-03-04"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-03-04"></script>
+  <script defer src="assets/reading-text.js?v=2027-03-04"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-04"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-04"></script>
+  <script defer src="assets/slide-design.js?v=2027-03-04"></script>
+  <script defer src="assets/course-extras.js?v=2027-03-04"></script>
+  <script defer src="assets/student-questions.js?v=2027-03-04"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-03-04"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -708,24 +708,9 @@
       };
     }
 
-    // Open Pedagogy is a display-time layer: the stored activeLearning text stays the faculty's own
-    // words, and the co-creation activity is added when rendering or exporting while the mode is on.
-    // baseActivity() also strips the marker text that older saved projects stored inline.
+    // The in-class activity, without the marker text that older saved projects stored inline.
     function baseActivity(mod) {
       return String(mod?.activeLearning || "").replace(/\s*\[Open Pedagogy\][\s\S]*$/, "").trim();
-    }
-
-    function openPedagogyActivity(mod, oerSources = []) {
-      const readingTarget = (mod?.oerReadings && mod.oerReadings[0]) || oerSources?.[0]?.title || "aligned OER chapter";
-      return "Collaborative Social Annotation (Hypothes.is / Perusall) on " + readingTarget +
-        " + Student-Authored Quiz Item: each student drafts 1 multiple-choice question grounded strictly in " +
-        readingTarget + " for the shared cohort bank.";
-    }
-
-    function activityWithOpenPedagogy(mod, enabled, oerSources = []) {
-      const base = baseActivity(mod);
-      if (!enabled) return base;
-      return (base || "Guided inquiry seminar.") + " [Open Pedagogy] " + openPedagogyActivity(mod, oerSources);
     }
 
     function readActiveProjectSnapshot() {
@@ -3071,6 +3056,32 @@
       );
     }
 
+    // Social annotation for one module (optional): a graded assignment to mark up the reading together.
+    function AnnotationPanel({ mod, onChange }) {
+      const CE = window.CourseExtras;
+      const on = CE.annotationOn(mod);
+      const a = { ...CE.ANNOTATION_DEFAULT, ...(mod.annotation || {}) };
+      const set = (patch) => onChange({ ...a, ...patch });
+      const n = mod.moduleNumber;
+      return (
+        <div className="mt-2 rounded-lg border border-slate-200 p-2.5 space-y-2 text-[12px]" data-annotation={n}>
+          <label className="flex items-start gap-2 text-slate-800"><input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => set({ on: e.target.checked })} />
+            <span><strong>Social annotation</strong> (optional)<span className="block text-[11px] text-slate-600">Students mark up the reading together. Becomes an assignment in Canvas.</span></span></label>
+          {on && (
+            <div className="space-y-2 pl-6">
+              <textarea rows={3} aria-label={"Annotation instructions for Module " + n} value={a.instructions} onChange={(e) => set({ instructions: e.target.value })} className="w-full p-2 border border-slate-300 rounded-md" />
+              <div className="flex items-center gap-3 flex-wrap">
+                <label className="flex items-center gap-1">Tool <select value={a.tool} onChange={(e) => set({ tool: e.target.value })} className="px-1.5 py-1 border border-slate-300 rounded bg-white">{CE.ANNOTATION_TOOLS.map((t) => <option key={t}>{t}</option>)}</select></label>
+                <label className="flex items-center gap-1"><input type="number" min="0" value={a.points} onChange={(e) => set({ points: e.target.value })} className="w-16 px-1.5 py-1 border border-slate-300 rounded" /> points</label>
+                <label className="flex items-center gap-1">about <input type="number" min="0" step="5" value={a.minutes} onChange={(e) => set({ minutes: e.target.value })} className="w-16 px-1.5 py-1 border border-slate-300 rounded" /> minutes</label>
+              </div>
+              <p className="text-[11px] text-slate-600">Students submit a link or a short note. If your college has the tool set up in Canvas, open the assignment there and change its submission type to External Tool.</p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     // The course's broad outcomes (when it has them apart from the learning objectives modules teach): their
     // wording, which objectives support each, and whether those are assessed.
     function CourseOutcomesPanel({ goals, rows, onGoals, onSupports }) {
@@ -3930,7 +3941,6 @@
     function StandaloneCourseWorkbench() {
       const studio = window.useStudioWorkspace(1080);
       const canvasContainerRef = useRef(null);
-      const openPedTipAnchor = useRef(null);
       const scaffoldTipAnchor = useRef(null);
       const syllabusFileRef = useRef(null);
 
@@ -3983,11 +3993,10 @@
         initialSnapshot ? initialSnapshot.associatedIaiCode || "" : readLegacyKey("iai_associated_code_v1") || (E.IAI_PRESETS["M1 900-1"]?.iaiCode || "")
       );
 
-      // Open Pedagogy Mode & Hover Tooltip state
+      // True only in older courses that still have weekly open assignments (the switch itself is retired)
       const [openPedagogyMode, setOpenPedagogyMode] = useState(() =>
         initialSnapshot ? Boolean(initialSnapshot.openPedagogyMode) : readLegacyKey("iai_open_pedagogy_mode") === "true"
       );
-      const [showOpenPedTooltip, setShowOpenPedTooltip] = useState(false);
       const [showAutoScaffoldTooltip, setShowAutoScaffoldTooltip] = useState(false);
 
       // Per-Module Assessment & Open Pedagogy Map
@@ -4374,6 +4383,7 @@
             gradedItems.push({ title: p.title + ": " + ms.title, open: { kind: "text", body: [ms.description || ms.deliverable || "", p.description || "",
               ...(fc.length ? ["Choose your format (same rubric for every format): " + fc.map((f) => f.label + " (" + f.deliverable + (f.access ? "; " + f.access.charAt(0).toLowerCase() + f.access.slice(1) : "") + ")").join("; ") + "."] : [])].filter(Boolean) } });
           }));
+          if (window.CourseExtras.annotationOn(mod)) gradedItems.push({ title: "Module " + n + ": Annotate the reading together", open: { kind: "text", body: window.CourseExtras.annotationText(mod) } });
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
           if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, ...window.CourseExtras.choiceText(a.assignment), a.assignment.deliverable && !window.CourseExtras.choiceOf(a.assignment).formats.length ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
           if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
@@ -4517,7 +4527,6 @@
       useEffect(() => {
         const onKeyDown = (e) => {
           if (e.key === "Escape") {
-            setShowOpenPedTooltip(false);
             setShowAutoScaffoldTooltip(false);
             if (!isImporting) {
               if (showImportModal) { setShowImportModal(false); setImportAsNewProject(false); setPendingIdentityReview(null); }
@@ -4757,7 +4766,8 @@
       const lectureTimeItems = (mod) => (isAsyncCourse()
         ? [{ label: "Lecture (recorded)", minutes: lectureMinutesFor(mod), basis: "The lecture length (" + lectureMinutesFor(mod) + " min); there are no class meetings, so students watch it on their own." }]
         : []);
-      const extraTimeItems = (mod) => [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod), ...lectureTimeItems(mod), ...reviewTimeItems(mod)];
+      const extraTimeItems = (mod) => [...projectTimeItems(mod.moduleNumber), ...materialTimeItems(mod), ...lectureTimeItems(mod), ...reviewTimeItems(mod), ...annotationTimeItems(mod)];
+      const annotationTimeItems = (mod) => (window.CourseExtras.annotationOn(mod) && parseFloat(mod.annotation.minutes) > 0 ? [{ label: "Social annotation", minutes: parseFloat(mod.annotation.minutes), basis: "your estimate" }] : []);
       const reviewTimeItems = (mod) => { const k = reviewQuestionsFor(mod.moduleNumber).length; return k ? [{ label: "Spaced review", minutes: k * TIME_ASSUMPTIONS.objectiveQuestionMin, basis: k + " questions from earlier modules × " + TIME_ASSUMPTIONS.objectiveQuestionMin + " min (app assumption)" }] : []; };
       const timeWord = () => (isAsyncCourse() ? "of student work" : "outside class");
       const overBudget = (minutes) => minutes > moduleTimeBudget() * 1.1;
@@ -5173,7 +5183,7 @@
                     "; " + (studio.apiKey || aiFailed ? "add your own" : "add your own, or set an AI key to have them written") + "."
                   : "")
               : "";
-          const wantsWritten = wantW("scenario") || wantW("discussion") || wantW("assignment") || wantW("skills") || (openPedagogyMode && !writtenOnly);
+          const wantsWritten = wantW("scenario") || wantW("discussion") || wantW("assignment") || wantW("skills") ;
 
           let built = null;
           let note = "";
@@ -5342,7 +5352,6 @@
                   " Make it specific to this module: name its actual ideas and give the concrete claim, situation, options or viewpoints in the prompt itself. Don't ask students to pick a concept, idea or passage from the reading and explain, summarize or reflect on it; the prompt must need a judgment that restating the reading can't answer. Say how long the first post should be (150-250 words) and what replies should do.\n" : "") +
                 (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
                 ["discussion", "assignment"].filter((k) => wantW(k)).map((k) => window.CourseExtras.choicePrompt(k, prev[k])).join("") +
-                (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
                 ["scenario", "discussion", "assignment"].filter((k) => wantW(k)).map((k) => levelGuidance(opts.levelFeedback || levelFeedback, k)).join("") + oneOffLine +
                 "Give each piece (case, discussion, assignment) a grading rubric of 3-5 criteria, each with a short description of what earns full credit and its points; points total 10 for the case, 10 for the discussion and 20 for the assignment.\n" +
@@ -5350,8 +5359,7 @@
                 [wantW("scenario") ? ' "scenario": { "context": "...", "studentPrompt": "...", "deliverable": "...", "dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, "rubric": [{ "criterion": "...", "description": "...", "points": 4 }] }' : "",
                  wantW("discussion") ? ' "discussion": { "prompt": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
                  wantW("assignment") ? ' "assignment": { "title": "...", "prompt": "...", "deliverable": "...", "rubric": [{ "criterion": "...", "description": "...", "points": 5 }] }' : "",
-                 wantW("skills") ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : "",
-                 openPedagogyMode && !writtenOnly ? ' "renewableAssignment": { "artifactType": "...", "prompt": "...", "publicValue": "..." }' : ""].filter(Boolean).join(",") +
+                 wantW("skills") ? ' "skills": { "title": "...", "purpose": "...", "equipment": ["..."], "safety": ["..."], "steps": ["..."], "checklist": ["..."], "submit": "..." }' : ""].filter(Boolean).join(",") +
                 " }."
               : "";
             const bankCounts = questionCountsForPlan({ ...plan, quizCount: perOutcome, include: { ...plan.include, quiz: true } });
@@ -5594,7 +5602,7 @@
               discussion: plan.include.discussion ? (writtenOnly && !wantW("discussion") ? prev.discussion || templates.discussion : (wd && wd.discussion ? { ...wd.discussion, design: discDesign.id } : (writtenOnly && prev.discussion) || templates.discussion)) : null,
               assignment: plan.include.assignment ? (writtenOnly && !wantW("assignment") ? prev.assignment || templates.assignment : (wd && wd.assignment) || (writtenOnly && prev.assignment) || templates.assignment) : null,
               skills: plan.include.skills ? (writtenOnly && !wantW("skills") ? prev.skills || templates.skills : normalizeSkills(wd && wd.skills) || (wd && wd.kept && wd.skills) || (writtenOnly && prev.skills) || templates.skills) : null,
-              renewableAssignment: { ...base.renewableAssignment, ...((wd && wd.renewableAssignment) || {}), enabled: openPedagogyMode, studentAgencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT },
+              renewableAssignment: prev.renewableAssignment || { ...base.renewableAssignment, enabled: false },
               aiWritten: Boolean(wroteSomething || prev.aiWritten),
               freshQuestionKeys: [...freshKeys],
               bank,
@@ -5686,7 +5694,7 @@
               skills: templates.skills,
               bank: bookBank(),
               // Open pedagogy now runs as a multi-week project (see Projects); keep legacy data off by default.
-              renewableAssignment: { ...base.renewableAssignment, enabled: false }
+              renewableAssignment: (existing && existing.renewableAssignment) || { ...base.renewableAssignment, enabled: false }
             };
           }
 
@@ -5761,7 +5769,7 @@
           if (!batch) {
             studio.setGeneratedAssessment(built);
             // A first build opens on the quiz. After a redo or an update, the tab being worked on stays open.
-            const has = { quiz: true, scenario: built.scenario, writing: built.discussion || built.assignment || built.skills, open_pedagogy: openPedagogyMode };
+            const has = { quiz: true, scenario: built.scenario, writing: built.discussion || built.assignment || built.skills, open_pedagogy: Boolean(oldOpenAssignment(mod.moduleNumber)) };
             setInlineAssessTab((t) => (isBuiltNow && has[t] ? t : plan.include.quiz ? "quiz" : "scenario"));
           }
 
@@ -6130,7 +6138,7 @@
           if (!old) return m;
           moved[m.moduleNumber] = old.moduleNumber;
           const keep = {};
-          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials", "meetings", "lectureMinutes", ...(ctx.keepReadings ? ["oerReadings"] : [])].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
+          ["assessmentMode", "ownAssessment", "assessmentPlan", "materials", "meetings", "lectureMinutes", "annotation", ...(ctx.keepReadings ? ["oerReadings"] : [])].forEach((k) => { if (old[k] !== undefined) keep[k] = old[k]; });
           if (titleWasEdited(old)) keep.title = old.title;
           if (old.activeLearning && old.activeLearning !== old.autoActivity) keep.activeLearning = old.activeLearning;
           if (old.formativeCheck && old.formativeCheck !== old.autoCheck) keep.formativeCheck = old.formativeCheck;
@@ -6439,22 +6447,23 @@
         setBuildConfirmation(null);
       };
 
-      // --- Toggle Open Pedagogy Mode ---
-      const handleToggleOpenPedagogy = () => {
-        const nextVal = !openPedagogyMode;
-        setOpenPedagogyMode(nextVal);
-        let added = false;
-        if (nextVal && modules.length && !courseProjects.some((p) => p.openPedagogy)) {
-          addOpenPedagogyProject();
-          added = true;
-        }
-        studio.setStatusBanner(
-          nextVal
-            ? "Co-Creation ON: added OER-grounded annotation and peer-authored question prompts across modules" +
-              (added ? ", and an open pedagogy project (students make an openly licensed resource for future students). Edit it under Projects." : ".")
-            : "Co-Creation OFF: restored standard active learning activities. Your open pedagogy project stays under Projects; delete it there if you don't want it."
-        );
+      // --- Weekly open assignments from the retired course-wide switch ---
+      // Nothing adds these any more. A course that has them keeps them until they're deleted or made into a project.
+      const oldOpenAssignment = (n) => (openPedagogyMode && moduleAssessments[n] && moduleAssessments[n].renewableAssignment && moduleAssessments[n].renewableAssignment.enabled ? moduleAssessments[n].renewableAssignment : null);
+      const oldOpenModules = () => modules.filter((m) => oldOpenAssignment(m.moduleNumber));
+      const removeOldOpen = (nums) => {
+        setModuleAssessments((prev) => Object.fromEntries(Object.entries(prev).map(([n, a]) => [n, a && a.renewableAssignment && nums.includes(Number(n)) ? { ...a, renewableAssignment: { ...a.renewableAssignment, enabled: false } } : a])));
+        if (oldOpenModules().every((m) => nums.includes(m.moduleNumber))) setOpenPedagogyMode(false);
       };
+      const oldOpenToProject = (n) => {
+        const old = oldOpenAssignment(n);
+        if (!old) return;
+        const proj = addOpenPedagogyProject(courseProjects, { start: n, due: Math.min(modules.length, n + 3), title: "Open pedagogy project: " + (old.artifactType || "a resource for future students"),
+          description: [old.prompt, old.publicValue, old.studentAgencyClause || OPEN_PEDAGOGY_AGENCY_DEFAULT].filter(Boolean).join("\n\n") });
+        removeOldOpen([n]);
+        studio.setStatusBanner("Made Module " + n + "'s open assignment into a project, Modules " + proj.startModule + "–" + proj.dueModule + ". Edit it under Projects.");
+      };
+      const goToProjects = () => { setActiveTab("modules"); scrollToEl("[data-projects-panel]"); };
 
       // --- Syllabus & IAI Import + Identity Confirmation Step ---
       const openImportModal = (tab = "syllabus") => {
@@ -7062,14 +7071,15 @@
       const setLmsSchedule = (patch) => commitPlan({ ...(studio.generatedModulePlan || {}), lmsSchedule: { ...lmsSchedule, ...patch } });
 
       // One open pedagogy project spanning the back half of the course.
-      const addOpenPedagogyProject = (list = courseProjects) => {
+      const addOpenPedagogyProject = (list = courseProjects, from = null) => {
         const CE = window.CourseExtras;
         const n = modules.length || 1;
-        const start = Math.max(1, Math.ceil(n / 2));
-        const due = Math.max(start, n - 1 || n);
+        const start = from ? from.start : Math.max(1, Math.ceil(n / 2));
+        const due = from ? from.due : Math.max(start, n - 1 || n);
         const inSpan = modules.filter((m) => m.moduleNumber >= start && m.moduleNumber <= due).flatMap((m) => m.conceptIds || []);
         const outs = (studio.graph.nodes || []).filter((x) => inSpan.includes(x.id));
         const proj = CE.newOpenPedagogyProject({ outcomes: outs.slice(0, 3), start, due, agencyClause: OPEN_PEDAGOGY_AGENCY_DEFAULT });
+        if (from) { proj.title = from.title; proj.description = from.description; }
         setCourseProjects([...list, proj]);
         return proj;
       };
@@ -8849,7 +8859,7 @@
           lines.push("<h2>Project work this module</h2><ul>" + msThisWeek.map(({ project, milestone }) =>
             "<li>" + escapeXml(project.title) + ": " + escapeXml(milestone.title) + (milestone.deliverable ? " — " + escapeXml(milestone.deliverable) : "") + "</li>").join("") + "</ul>");
         }
-        if (activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) lines.push("<h2>In class</h2><p>" + escapeXml(activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)) + "</p>");
+        if (baseActivity(mod)) lines.push("<h2>In class</h2><p>" + escapeXml(baseActivity(mod)) + "</p>");
         if (mod.assessmentMode === "own" && mod.ownAssessment?.description) {
           lines.push("<h2>Assessment</h2><p>" + escapeXml(mod.ownAssessment.description) + "</p>");
         }
@@ -8860,7 +8870,7 @@
               escapeXml(est.items.filter((i) => !i.unknown).map((i) => i.label.toLowerCase() + " " + formatHours(i.minutes)).join(", ")) + ").</p>");
           }
         }
-        if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
+        if (openPedagogyMode && assess?.renewableAssignment?.enabled) { // from the retired switch
           lines.push("<h2>Renewable open pedagogy assignment: " + escapeXml(assess.renewableAssignment.artifactType) + "</h2>");
           lines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
           lines.push("<p><em>" + escapeXml(assess.renewableAssignment.studentAgencyClause) + "</em></p>");
@@ -9307,6 +9317,11 @@
             });
           }
           for (const m of modules) {
+            if (graded && CE.annotationOn(m)) {
+              const pts = parseFloat(m.annotation.points);
+              addGraded(m.moduleNumber, { kind: "assignment", id: "asg_annotate_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Annotate the reading together", html: CE.annotationHtml(m, CC.pageLink("module-" + m.moduleNumber + "-readings")),
+                points: Number.isFinite(pts) ? Math.max(0, pts) : 5, dueAt: CE.dueDateFor(m, lmsSchedule), submissionTypes: ["online_url", "online_text_entry"] });
+            }
             if (m.assessmentMode === "own" || m.assessmentMode === "none") continue;
             const a = moduleAssessments[m.moduleNumber];
             if (!a || !graded) continue;
@@ -9603,7 +9618,7 @@
           "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</title>",
           "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#0f172a}h1{border-bottom:2px solid #4f46e5;padding-bottom:.5rem}h2{color:#1e1b4b;margin-top:2rem}a{color:#2563eb;font-weight:600;text-decoration:underline}.oer-banner{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}.op-box{border:1px solid #0d9488;padding:12px 16px;background:#f0fdfa;border-radius:8px;margin-top:10px}.oer-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:12px 0}@media print{body{max-width:100%;margin:0}}</style></head><body>",
           "<h1>" + escapeXml(studio.courseCode + ": " + studio.courseTitle) + "</h1>",
-          "<p>" + (associatedIaiCode ? "<strong>IAI Descriptor:</strong> " + escapeXml(associatedIaiCode) + " | " : "") + "<strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + (openPedagogyMode ? " | <strong>Open Pedagogy Enabled</strong>" : "") + "</p>"
+          "<p>" + (associatedIaiCode ? "<strong>IAI Descriptor:</strong> " + escapeXml(associatedIaiCode) + " | " : "") + "<strong>Modality:</strong> " + escapeXml(studio.courseModality || "In-Person") + " | <strong>Modules:</strong> " + modules.length + "</p>"
         ];
 
         if (safeOerSources.length) {
@@ -9645,9 +9660,10 @@
           htmlLines.push("</p>");
           }
 
-          if (activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) htmlLines.push("<p><strong>In-class activity:</strong> " + escapeXml(activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) + "</p>");
+          if (baseActivity(m)) htmlLines.push("<p><strong>In-class activity:</strong> " + escapeXml(baseActivity(m)) + "</p>");
+          if (window.CourseExtras.annotationOn(m)) htmlLines.push("<p><strong>Social annotation:</strong> " + escapeXml(window.CourseExtras.annotationText(m)[0]) + "</p>");
           if (m.formativeCheck) htmlLines.push("<p><strong>Check-in:</strong> " + escapeXml(m.formativeCheck) + "</p>");
-          if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
+          if (openPedagogyMode && assess?.renewableAssignment?.enabled) { // from the retired switch
             htmlLines.push("<div class='op-box'>");
             htmlLines.push("<strong>Renewable Open Pedagogy Assignment (" + escapeXml(assess.renewableAssignment.artifactType) + "):</strong> ");
             htmlLines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
@@ -9667,7 +9683,7 @@
       const handleDownloadSyllabusMarkdown = () => {
         const lines = [
           "# " + studio.courseCode + ": " + studio.courseTitle,
-          (associatedIaiCode ? "**IAI Descriptor Code:** " + associatedIaiCode + " | " : "") + "**Modality:** " + (studio.courseModality || "In-Person") + " | **Modules:** " + modules.length + (openPedagogyMode ? " | **Open Pedagogy Enabled**" : ""),
+          (associatedIaiCode ? "**IAI Descriptor Code:** " + associatedIaiCode + " | " : "") + "**Modality:** " + (studio.courseModality || "In-Person") + " | **Modules:** " + modules.length,
           "",
           ...(courseOutcomes.length ? ["## Course Outcomes", ...courseOutcomes.map((g, i) => (i + 1) + ". " + g.text), "", "## Course Learning Objectives"] : ["## Course Learning Outcomes"]),
           ...studio.graph.nodes.filter((n) => n.origin !== "subconcept").map((n, i) => (i + 1) + ". [" + n.bloom + "] " + (n.description || n.label) + (goalsFor([n]).length ? " (supports course outcome " + goalsFor([n]).map((g) => courseOutcomes.indexOf(g) + 1).join(", ") + ")" : "")),
@@ -9698,16 +9714,18 @@
           } else {
             lines.push("- **OER Readings:** " + ((m.oerReadings || []).join("; ") || "Aligned OER chapters"));
           }
-          if (activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources)) lines.push("- **In-class activity:** " + activityWithOpenPedagogy(m, openPedagogyMode, safeOerSources));
+          if (baseActivity(m)) lines.push("- **In-class activity:** " + baseActivity(m));
+          if (window.CourseExtras.annotationOn(m)) lines.push("- **Social annotation:** " + window.CourseExtras.annotationText(m)[0]);
           if (m.formativeCheck) lines.push("- **Check-in:** " + m.formativeCheck);
-          if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
+          if (openPedagogyMode && assess?.renewableAssignment?.enabled) { // from the retired switch
             lines.push("- **Renewable Open Pedagogy Artifact (" + assess.renewableAssignment.artifactType + "):** " + assess.renewableAssignment.prompt);
           }
           lines.push("");
         });
-        lines.push("## Open Pedagogy & Student Intellectual Property Policy");
-        lines.push(OPEN_PEDAGOGY_AGENCY_DEFAULT);
-        lines.push("");
+        // Only for courses where students make or share open work.
+        if (courseProjects.some((p) => p.openPedagogy) || oldOpenModules().length || modules.some((m) => moduleAssessments[m.moduleNumber]?.studentQuestions?.on)) {
+          lines.push("## Open Pedagogy & Student Intellectual Property Policy", OPEN_PEDAGOGY_AGENCY_DEFAULT, "");
+        }
         downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Syllabus_and_Schedule.md", lines.join(NL), "text/markdown;charset=utf-8");
       };
 
@@ -10283,7 +10301,7 @@
                             : <li key={i}>{r.url ? <a href={r.url} target="_blank" rel="noopener" className="text-blue-700 underline">{r.section || r.title}</a> : (r.section || r.title)} <span className="text-slate-500">— {r.title}</span></li>)}
                           {!reads.length && <li className="list-none -ml-5 text-amber-700">No readings yet.</li>}
                         </ol>
-                        {baseActivity(mod) && <><h4 className="font-bold">In class</h4><p className="whitespace-pre-line">{activityWithOpenPedagogy(mod, openPedagogyMode, safeOerSources)}</p></>}
+                        {baseActivity(mod) && <><h4 className="font-bold">In class</h4><p className="whitespace-pre-line">{baseActivity(mod)}</p></>}
                       </div>
                       )}
                     </div>
@@ -11546,62 +11564,46 @@
                         </span>
                       </div>
 
-                      {/* Open Pedagogy Toggle with Hover/Focus Explanation Popover */}
-                      <div
-                        className="relative"
-                        ref={openPedTipAnchor}
-                        onMouseEnter={() => setShowOpenPedTooltip(true)}
-                        onMouseLeave={() => setShowOpenPedTooltip(false)}
-                      >
-                        <div className="flex items-center gap-1 mb-1">
-                          <span className="text-xs font-semibold text-teal-700">Open Pedagogy</span>
-                          <button
-                            type="button"
-                            aria-label="What is Open Pedagogy?"
-                            onFocus={() => setShowOpenPedTooltip(true)}
-                            onBlur={() => setShowOpenPedTooltip(false)}
-                            onClick={() => setShowOpenPedTooltip((prev) => !prev)}
-                            className="w-3.5 h-3.5 rounded-full bg-teal-100 text-teal-800 hover:bg-teal-200 text-[9px] font-extrabold inline-flex items-center justify-center leading-none"
-                          >
-                            i
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleToggleOpenPedagogy}
-                          className={
-                            "px-3 py-1.5 rounded-lg border font-bold transition flex items-center gap-1.5 " +
-                            (openPedagogyMode
-                              ? "bg-teal-600 text-white border-teal-700 shadow-sm"
-                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-teal-50")
-                          }
-                        >
-                          <span>{openPedagogyMode ? "Student co-creation: On" : "Student co-creation: Off"}</span>
-                        </button>
-
-                        {showOpenPedTooltip && (
-                          <ClampedTooltip
-                            anchorRef={openPedTipAnchor}
-                            className="p-3.5 rounded-xl bg-slate-900 text-white shadow-2xl border border-slate-700 z-30 text-left space-y-2 pointer-events-none"
-                          >
-                            <div className="flex items-center gap-1.5 text-teal-300 font-bold text-xs">
-                              <span>What is Open Pedagogy (Co-Creation)?</span>
-                            </div>
-                            <p className="text-[11px] text-slate-200 leading-relaxed">
-                              <strong>Open Pedagogy</strong> invites students to move from passive textbook consumers to active co-creators of knowledge—producing <em>renewable assignments</em> (like worked examples, study guides, or quiz items) grounded in the assigned OER reading.
-                            </p>
-                            <div className="pt-1.5 border-t border-slate-700 text-[11px] text-slate-300 leading-relaxed">
-                              <strong className="text-white">Turning this ON will:</strong>
-                              <ul className="list-disc pl-4 mt-1 space-y-0.5">
-                                <li>Add collaborative OER social annotation (Hypothes.is / Perusall) &amp; student-authored quiz prompts to all modules.</li>
-                                <li>Protect student agency: students retain copyright, choose their CC license, and always have a private opt-out.</li>
-                              </ul>
-                            </div>
-                          </ClampedTooltip>
-                        )}
-                      </div>
                     </div>
                   </div>
+                  <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-open-pedagogy aria-labelledby="open-ped-title">
+                    <div>
+                      <h2 id="open-ped-title" className="text-sm font-bold text-slate-900">Open pedagogy (optional)</h2>
+                      <p className="text-[12px] text-slate-600 max-w-3xl">Students help make the course: work that lasts beyond the grade, choices in how they show learning, and conversation around the readings. Use any of these, in as many or as few modules as you like. Students keep the rights to their work and can always keep it private.</p>
+                    </div>
+                    <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg text-[12px]">
+                      {(() => {
+                        const count = (f) => modules.filter(f).length;
+                        const inUse = (n, one, many) => (n ? n + " " + (n === 1 ? one : many) : "Not used yet");
+                        const ops = courseProjects.filter((p) => p.openPedagogy).length;
+                        const toModules = () => setActiveTab("modules");
+                        const rows = [
+                          { k: "project", name: "A resource for future students", text: "A multi-week project: students choose a license, draft, review each other's work, then publish or keep it private.", use: inUse(ops, "project", "projects"),
+                            act: ops ? "Open Projects" : "Add the project", run: () => { if (!ops) addOpenPedagogyProject(); goToProjects(); } },
+                          { k: "questions", name: "Student-written questions", text: "Students write quiz questions. You review them into the module's question bank, with credit if they want it.", use: inUse(count((m) => moduleAssessments[m.moduleNumber]?.studentQuestions?.on), "module", "modules"),
+                            where: "In a module's Quiz tab", act: "Go to modules", run: toModules },
+                          { k: "choice", name: "Choice of format or topic", text: "Students choose how to show what they've learned, or what to write about.", use: inUse(count((m) => { const a = moduleAssessments[m.moduleNumber]; return a && [a.discussion, a.assignment].some((x) => x && window.CourseExtras.hasChoice(x)); }) + courseProjects.filter((p) => p.formatChoice && p.formatChoice.on).length, "place", "places"),
+                            where: "In a discussion, written assignment or project", act: "Go to modules", run: toModules },
+                          { k: "annotation", name: "Social annotation", text: "Students mark up the reading together, with questions and replies, in a tool such as Hypothesis or Perusall.", use: inUse(count(window.CourseExtras.annotationOn), "module", "modules"),
+                            where: "Under a module's in-class activity", act: "Go to modules", run: toModules }
+                        ];
+                        return rows.map((x) => (
+                          <li key={x.k} className="flex items-start gap-3 p-3 flex-wrap" data-open-pedagogy-option={x.k}>
+                            <div className="flex-1 min-w-[16rem]"><strong className="text-slate-900">{x.name}</strong>
+                              <span className="block text-slate-600">{x.text}{x.where ? <span className="text-slate-500"> Turn it on: {x.where.charAt(0).toLowerCase() + x.where.slice(1)}.</span> : null}</span></div>
+                            <span className="text-slate-600 pt-0.5" data-open-pedagogy-use>{x.use}</span>
+                            <button type="button" onClick={x.run} className="font-semibold text-indigo-700 underline pt-0.5">{x.act}</button>
+                          </li>
+                        ));
+                      })()}
+                    </ul>
+                    {oldOpenModules().length > 0 && (
+                      <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-[12px] text-amber-950 flex items-start gap-3 flex-wrap" data-old-open>
+                        <span className="flex-1 min-w-[16rem]"><strong>{oldOpenModules().length} module{oldOpenModules().length === 1 ? " has" : "s have"} a weekly open assignment</strong> from the student co-creation switch, which has been retired: Module{oldOpenModules().length === 1 ? "" : "s"} {oldOpenModules().map((m) => m.moduleNumber).join(", ")}. They're kept until you delete them or make them into a project (each module's Weekly open assignment tab).</span>
+                        <button type="button" data-old-open-remove-all onClick={() => { if (window.confirm("Delete the weekly open assignment from " + oldOpenModules().length + " module" + (oldOpenModules().length === 1 ? "" : "s") + "? Projects aren't affected.")) removeOldOpen(modules.map((m) => m.moduleNumber)); }} className="font-semibold underline text-rose-800">Delete them all</button>
+                      </div>
+                    )}
+                  </section>
                 </div>
               </div>
             )}
@@ -12200,11 +12202,7 @@
                                     value={baseActivity(mod)}
                                     placeholder="What students do together in class (or live online) this week."
                                     onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: v })} />
-                                  {openPedagogyMode && (
-                                    <p className="mt-1 p-2 rounded-md bg-teal-50 border border-teal-200 text-[11px] text-teal-900 leading-relaxed">
-                                      <strong>Added by Open Pedagogy:</strong> {openPedagogyActivity(mod, safeOerSources)}
-                                    </p>
-                                  )}
+                                  <AnnotationPanel mod={mod} onChange={(annotation) => handleUpdateSingleModule(mod.moduleNumber, { annotation })} />
                                 </div>
                               </div>
 
@@ -12556,7 +12554,6 @@
                                                 );
                                               })()}
                                             </div>
-                                            {openPedagogyMode && <div className="text-[11px] text-teal-800">Includes an open pedagogy assignment (Co-Creation is on).</div>}
                                           </div>
 
                                           <H n="2">Supporting materials</H>
@@ -12781,12 +12778,12 @@
                                             {activeAssessData.skills ? "Discussion, Assignment & Lab" : "Discussion & Assignment"}
                                           </button>
                                         )}
-                                        {openPedagogyMode && (<button
+                                        {oldOpenAssignment(mod.moduleNumber) && (<button
                                           type="button"
                                           onClick={() => setInlineAssessTab("open_pedagogy")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "open_pedagogy" ? "bg-white text-teal-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          Renewable Open Pedagogy
+                                          Weekly open assignment (older)
                                         </button>)}
                                       </div>
 
@@ -13062,13 +13059,15 @@
                                       </div>
                                     )}
 
-                                    {openPedagogyMode && inlineAssessTab === "open_pedagogy" && (
+                                    {oldOpenAssignment(mod.moduleNumber) && inlineAssessTab === "open_pedagogy" && (
                                       <div className="p-3.5 rounded-lg border border-teal-200 bg-teal-50/50 space-y-2.5">
                                         <p className="text-[11px] text-teal-900 bg-white border border-teal-200 rounded p-2" data-op-project-note>
-                                          {courseProjects.some((p) => p.openPedagogy)
-                                            ? "Your course has an open pedagogy project that runs across several modules (see Projects on the plan). Use this one-week version only if you also want a smaller task in this module."
-                                            : "Tip: open pedagogy usually works best as a multi-week project (choose a license, draft, peer review, publish). Add one with \"+ Open pedagogy project\" under Projects on the plan."}
+                                          This came from the older course-wide open pedagogy setting. It shows on the module's overview page, with nowhere for students to submit it. A project gives it due dates, points and a place to submit.
                                         </p>
+                                        <div className="flex gap-2 flex-wrap">
+                                          <button type="button" data-old-open-project onClick={() => { oldOpenToProject(mod.moduleNumber); setInlineAssessTab("quiz"); }} className="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs">Make it a project</button>
+                                          <button type="button" data-old-open-delete onClick={() => { removeOldOpen([mod.moduleNumber]); setInlineAssessTab("quiz"); }} className="px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold text-xs text-rose-700">Delete it</button>
+                                        </div>
                                         <div className="flex items-center justify-between flex-wrap gap-2">
                                           <span className="text-[11px] font-bold text-teal-900">
                                             Student-Authored Renewable Artifact (Scoped to Assigned OER)
