@@ -115,11 +115,12 @@
     });
     bodyEl.querySelectorAll("img").forEach((img) => {
       const key = resolveImage(img.getAttribute("src") || "");
+      const hadAlt = img.hasAttribute("alt");
       const alt = img.getAttribute("alt") || "";
       [...img.attributes].forEach((a) => img.removeAttribute(a.name));
       if (key) {
         img.setAttribute("data-oer-img", key);
-        img.setAttribute("alt", alt);
+        if (hadAlt) img.setAttribute("alt", alt); // none stays none, so it can be described later
       } else {
         const span = bodyEl.ownerDocument.createElement("span");
         span.textContent = alt ? "[Image: " + alt + "]" : "";
@@ -350,6 +351,7 @@
     const a11yFixes = {};
     const firstReading = new Map(); // reading → { moduleNumber, itemId } where it first appears
     const a11yIssues = [];
+    const undescribed = new Map(); // images that still need a description, by key
     const title = (settings.bookTitle || "").trim() || defaultBookTitle(courseCode, courseTitle);
     const notesLicense = OerRemixCore.parseOerLicense(settings.notesLicense || "CC BY 4.0");
     const records = new Map();
@@ -440,10 +442,17 @@
           chapter = record && (record.chapters || []).find((c) => c.id === item.contentChapterId);
           if (chapter) {
             const sourceHtml = typeof item.editedHtml === "string" ? item.editedHtml : chapter.html;
-            const stripped = stripRepeatedTitle(sourceHtml, [label, fullLabel, chapter.title, OerRemixCore.stripSectionNumber(chapter.title)]);
+            const text0 = stripRepeatedTitle(sourceHtml, [label, fullLabel, chapter.title, OerRemixCore.stripSectionNumber(chapter.title)]);
             // Accessibility cleanup: in a Pressbooks chapter the text starts at h2 (the chapter title is h1);
             // in the EPUB and website it sits under the module (h1) and reading (h2) headings.
             const A = global.OerA11y;
+            const described = A ? A.describe(text0, settings.imageAlts || {}) : { html: text0, todo: [] };
+            const stripped = described.html;
+            described.todo.forEach((im) => {
+              if (undescribed.has(im.key)) return;
+              const rec = record.images && record.images[im.key];
+              undescribed.set(im.key, { ...im, blob: (rec && rec.blob) || null, where: "Module " + m.moduleNumber + ", “" + label + "”" });
+            });
             const forPb = A ? A.clean(stripped, { base: 2 }) : { html: demoteHeadings(stripped, 2), fixes: {}, issues: [] };
             const forBook = A ? A.clean(stripped, { base: 3 }) : { html: demoteHeadings(stripped, 2) };
             rawHtml = forPb.html;
@@ -530,7 +539,7 @@
       grouped.set(k, { ...iss, n: (grouped.get(k)?.n || 0) + 1 });
     });
     const a11yWarnings = [...grouped.values()].map((g) => "Accessibility, " + g.where + ": " + (g.n > 1 ? g.n + "× " : "") + g.text + ".");
-    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], a11y: { fixes: a11yFixes, warnings: a11yWarnings, summary: global.OerA11y ? global.OerA11y.summarize(a11yFixes) : "" }, compiler: settings.compiler || "", notesStatement, notesLicense, pbModules, courseCode, courseTitle };
+    return { title, pages, images: imageFiles, warnings: [...new Set(warnings)], a11y: { fixes: a11yFixes, images: [...undescribed.values()], warnings: a11yWarnings, summary: global.OerA11y ? global.OerA11y.summarize(a11yFixes) : "" }, compiler: settings.compiler || "", notesStatement, notesLicense, pbModules, courseCode, courseTitle };
   }
 
   // ---------- Pressbooks export (WordPress WXR, the format Pressbooks imports) ----------
@@ -733,7 +742,7 @@
 
   const linkPages = (html, toHref) => html.replace(/href='page:([a-z0-9-]+)(#[^']*)?'/g, (m, slug, hash) => "href='" + toHref(slug) + (hash || "") + "'");
 
-  // HTML → well-formed XHTML (EPUB 2 content documents must be XML).
+  // HTML → well-formed XHTML (EPUB content documents must be XML).
   function toXhtmlFragment(html) {
     const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body>" + html + "</body></html>", "text/html");
     const ser = new XMLSerializer();
@@ -766,9 +775,10 @@
     });
   }
 
-  // EPUB 2.0.1 (also opens in EPUB 3 readers). Layout matches what Pressbooks' EPUB importer
-  // reads: META-INF/container.xml → OEBPS/content.opf, a <title> in every page, and JPG/PNG/GIF
-  // images referenced relative to the page.
+  // EPUB 3, with an EPUB 2 table of contents (toc.ncx) for older readers. The layout keeps to what Pressbooks'
+  // EPUB importer reads: META-INF/container.xml → OEBPS/content.opf, a <title> in every page, and JPG/PNG/GIF
+  // images referenced relative to the page. The metadata tells libraries and reading apps what accessibility
+  // features the book has; it claims only what the app can see, and no conformance level.
   async function buildEpub(book) {
     await global.needLib("jszip");
     const zip = new JSZip();
@@ -779,35 +789,56 @@
       "  <rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n</container>\n");
     zip.file("OEBPS/styles.css", READER_CSS);
 
+    const page = (title, body, type) =>
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n" +
+      "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"en\" xml:lang=\"en\">\n<head>\n<title>" + x(title) + "</title>\n" +
+      "<link rel=\"stylesheet\" type=\"text/css\" href=\"styles.css\"/>\n</head>\n<body" + (type ? " epub:type=\"" + type + "\"" : "") + ">\n<main>\n" + body + "\n</main>\n</body>\n</html>\n";
+    const matter = { front: "frontmatter", chapter: "bodymatter", back: "backmatter" };
+    const props = {};
     book.pages.forEach((pg) => {
       const body = toXhtmlFragment(linkPages(pg.bodyHtml, (slug) => slug + ".xhtml"));
-      zip.file("OEBPS/" + pg.slug + ".xhtml",
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-        "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">\n" +
-        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\">\n<head>\n<title>" + x(pg.title) + "</title>\n" +
-        "<link rel=\"stylesheet\" type=\"text/css\" href=\"styles.css\"/>\n</head>\n<body>\n" + body + "\n</body>\n</html>\n");
+      const has = [/<math[\s>]/.test(body) && "mathml", /<svg[\s>]/.test(body) && "svg"].filter(Boolean);
+      if (has.length) props[pg.slug] = has.join(" ");
+      zip.file("OEBPS/" + pg.slug + ".xhtml", page(pg.title, body, matter[pg.kind]));
     });
+    zip.file("OEBPS/nav.xhtml", page("Contents",
+      "<nav epub:type=\"toc\" id=\"toc\" role=\"doc-toc\"><h1>Contents</h1>\n<ol>\n" +
+      book.pages.map((pg) => "<li><a href=\"" + pg.slug + ".xhtml\">" + x(pg.title) + "</a></li>").join("\n") + "\n</ol></nav>"));
     book.images.forEach((im) => zip.file("OEBPS/" + im.path, im.blob));
 
     const uid = "urn:uuid:" + makeUuid();
     const mediaType = (p) => ({ png: "image/png", jpg: "image/jpeg", gif: "image/gif" })[p.split(".").pop()];
     const manifest = [
+      "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>",
       "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>",
       "<item id=\"css\" href=\"styles.css\" media-type=\"text/css\"/>"
     ]
-      .concat(book.pages.map((pg, i) => "<item id=\"p" + (i + 1) + "\" href=\"" + pg.slug + ".xhtml\" media-type=\"application/xhtml+xml\"/>"))
+      .concat(book.pages.map((pg, i) => "<item id=\"p" + (i + 1) + "\" href=\"" + pg.slug + ".xhtml\" media-type=\"application/xhtml+xml\"" + (props[pg.slug] ? " properties=\"" + props[pg.slug] + "\"" : "") + "/>"))
       .concat(book.images.map((im, i) => "<item id=\"img" + (i + 1) + "\" href=\"" + im.path + "\" media-type=\"" + mediaType(im.path) + "\"/>"));
     const spine = book.pages.map((pg, i) => "<itemref idref=\"p" + (i + 1) + "\"/>");
+    const hasImages = book.images.length > 0;
+    const missing = ((book.a11y && book.a11y.images) || []).length;
+    const hasMath = Object.values(props).some((v) => /mathml/.test(v));
+    const meta = (name, value) => "    <meta property=\"" + name + "\">" + x(value) + "</meta>\n";
+    const a11yMeta =
+      meta("schema:accessMode", "textual") + (hasImages ? meta("schema:accessMode", "visual") : "") +
+      (missing ? "" : meta("schema:accessModeSufficient", "textual")) + (hasImages ? meta("schema:accessModeSufficient", "textual,visual") : "") +
+      ["structuralNavigation", "tableOfContents", "readingOrder", hasImages && !missing && "alternativeText", hasMath && "MathML"].filter(Boolean).map((f) => meta("schema:accessibilityFeature", f)).join("") +
+      meta("schema:accessibilityHazard", "unknown") +
+      meta("schema:accessibilitySummary", "The text has headings and a table of contents" + (hasMath ? ", and math is MathML" : "") + ". " +
+        (!hasImages ? "There are no images." : missing ? missing + " image" + (missing === 1 ? " has" : "s have") + " no description." : "Images have text descriptions or are marked decorative.") +
+        " The book has not been evaluated against an accessibility standard.");
     zip.file("OEBPS/content.opf",
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-      "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"bookid\">\n" +
-      "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\">\n" +
-      "    <dc:title>" + x(book.title) + "</dc:title>\n" +
-      (book.compiler ? "    <dc:creator opf:role=\"edt\">" + x(book.compiler) + "</dc:creator>\n" : "") +
-      "    <dc:language>en</dc:language>\n" +
+      "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"bookid\" xml:lang=\"en\">\n" +
+      "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n" +
       "    <dc:identifier id=\"bookid\">" + uid + "</dc:identifier>\n" +
+      "    <dc:title>" + x(book.title) + "</dc:title>\n" +
+      (book.compiler ? "    <dc:creator id=\"compiler\">" + x(book.compiler) + "</dc:creator>\n    <meta refines=\"#compiler\" property=\"role\" scheme=\"marc:relators\">edt</meta>\n" : "") +
+      "    <dc:language>en</dc:language>\n" +
       "    <dc:date>" + new Date().toISOString().slice(0, 10) + "</dc:date>\n" +
       "    <dc:rights>A collection of openly licensed readings; each keeps its own license (see Attributions).</dc:rights>\n" +
+      meta("dcterms:modified", new Date().toISOString().slice(0, 19) + "Z") + a11yMeta +
       "  </metadata>\n  <manifest>\n    " + manifest.join("\n    ") + "\n  </manifest>\n" +
       "  <spine toc=\"ncx\">\n    " + spine.join("\n    ") + "\n  </spine>\n</package>\n");
     zip.file("OEBPS/toc.ncx",

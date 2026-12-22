@@ -192,7 +192,7 @@
   const rubricTotal = (rows) => (rows || []).reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
   function rubricTableHtml(rows, heading = "Rubric") {
     if (!(rows || []).length) return "";
-    return "<h3>" + esc(heading) + " (" + rubricTotal(rows) + " points)</h3><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Criterion</th><th>What earns full credit</th><th>Points</th></tr>" +
+    return "<h2>" + esc(heading) + " (" + rubricTotal(rows) + " points)</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th scope='col'>Criterion</th><th scope='col'>What earns full credit</th><th scope='col'>Points</th></tr>" +
       rows.map((r) => "<tr><td>" + esc(r.criterion) + "</td><td>" + esc(r.description) + "</td><td>" + esc(r.points) + "</td></tr>").join("") + "</table>";
   }
   // Canvas's course_settings/rubrics.xml. rubrics: [{ id, title, rows }]. Each row gets Full / Partial / No credit.
@@ -284,7 +284,7 @@
     const rows = project.rubric || [];
     if (!rows.length) return "";
     const total = rows.reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
-    return "<h3>Rubric (" + total + " points)</h3><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th>Criterion</th><th>Description</th><th>Points</th></tr>" +
+    return "<h2>Rubric (" + total + " points)</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><th scope='col'>Criterion</th><th scope='col'>Description</th><th scope='col'>Points</th></tr>" +
       rows.map((r) => "<tr><td>" + esc(r.criterion) + "</td><td>" + esc(r.description) + "</td><td>" + esc(r.points) + "</td></tr>").join("") + "</table>";
   }
 
