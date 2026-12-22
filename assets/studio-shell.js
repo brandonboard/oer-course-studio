@@ -72,6 +72,28 @@
     const [apiKeyDraft, setApiKeyDraft] = useState(studio?.apiKey || "");
     const [modelDraft, setModelDraft] = useState(studio?.aiModel || "");
     const [testState, setTestState] = useState(null); // { busy } | { ok, text }
+    // The AI provider's daily limit (or credit) running out: said once, plainly, for as long as it lasts.
+    const [aiLimit, setAiLimit] = useState(() => (window.AiProviders && window.AiProviders.limit ? window.AiProviders.limit() : null));
+    const [limitCheck, setLimitCheck] = useState("");
+    useEffect(() => {
+      if (!window.AiProviders || !window.AiProviders.limit) return undefined;
+      const read = () => { setAiLimit(window.AiProviders.limit()); };
+      read();
+      window.addEventListener("oer-ai-limit", read);
+      window.addEventListener("storage", read);
+      const t = setInterval(read, 60000);
+      return () => { window.removeEventListener("oer-ai-limit", read); window.removeEventListener("storage", read); clearInterval(t); };
+    }, [studio && studio.apiKey, studio && studio.aiProviderLabel]);
+    const checkLimitAgain = async () => {
+      setLimitCheck("Checking…");
+      try {
+        window.AiProviders.allowRetry();
+        await window.AiProviders.testKey(window.AiProviders.getProvider(), window.AiProviders.getKey(), window.AiProviders.getModel());
+        window.AiProviders.clearLimit();
+        setLimitCheck("");
+        if (studio && studio.setStatusBanner) studio.setStatusBanner("The AI is answering again.");
+      } catch (e) { setLimitCheck(e && e.limit ? "Checked just now: still at the limit." : "Checked just now: " + String((e && e.message) || "no answer").slice(0, 160)); }
+    };
     const openAiSettings = () => {
       const p = studio?.aiProvider || AI.getProvider();
       setProviderDraft(p);
@@ -277,9 +299,9 @@
                 "px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 flex items-center gap-1.5"
             },
             h("span", {
-              className: "w-2 h-2 rounded-sm " + (studio?.apiKey ? "bg-emerald-600" : "bg-slate-400")
+              className: "w-2 h-2 rounded-sm " + (studio?.apiKey ? (aiLimit ? "bg-amber-600" : "bg-emerald-600") : "bg-slate-400")
             }),
-            h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + " ready" : "Set up AI (optional)")
+            h("span", null, studio?.apiKey ? (studio.aiProviderLabel || "AI") + (aiLimit ? (aiLimit.kind === "credit" ? ": out of credit" : ": daily limit reached") : " ready") : "Set up AI (optional)")
           ),
           studio?.lastSavedTime
             ? h("span", { className: "hidden sm:inline text-xs text-slate-500", "data-saved": "", title: "Your courses are saved only in this browser (not online). Clearing the browser's data, a private window, or another computer won't have them: use Back up to keep a copy." }, "Saved in this browser " + studio.lastSavedTime)
@@ -329,6 +351,16 @@
         ),
         advancedOpen ? advancedTabs.map((tab) => renderTab(tab, true)) : null
       ),
+
+      studio && studio.apiKey && aiLimit
+        ? h(
+            "div",
+            { className: "bg-amber-50 border-b-2 border-amber-500 text-amber-950 px-4 py-2 text-[13px] shrink-0 flex items-center gap-3 flex-wrap", role: "alert", "data-ai-limit": aiLimit.kind },
+            h("span", { className: "flex-1 min-w-[16rem]" }, h("strong", null, aiLimit.title + ". "), (aiLimit.kind === "credit" ? "The AI can't write anything for now. " : "The AI can't write anything more today. ") + aiLimit.help, limitCheck ? h("span", { className: "block text-[12px]", "data-ai-limit-check": "" }, limitCheck) : null),
+            h("button", { type: "button", onClick: openAiSettings, className: "px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs", "data-ai-limit-settings": "" }, "Change AI settings"),
+            h("button", { type: "button", onClick: checkLimitAgain, disabled: limitCheck === "Checking…", className: "px-3 py-1.5 rounded-md border border-amber-700 font-semibold text-xs bg-white disabled:opacity-50", "data-ai-limit-again": "" }, "Check again")
+          )
+        : null,
 
       // Status: problems with a button (Try again…) stay listed until handled; an ordinary message sits below them.
       studio && (studio.statusIssues || []).length

@@ -7,30 +7,30 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-03-01" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-02" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-03-01"></script>
+  <script defer src="assets/theme.js?v=2027-03-02"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-03-01"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-02"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-03-01"></script>
-  <script defer src="assets/ai-providers.js?v=2027-03-01"></script>
-  <script defer src="assets/studio-store.js?v=2027-03-01"></script>
-  <script defer src="assets/studio-shell.js?v=2027-03-01"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-03-01"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-03-01"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-03-01"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-03-01"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-03-01"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-03-01"></script>
-  <script defer src="assets/reading-text.js?v=2027-03-01"></script>
-  <script defer src="assets/openstax-content.js?v=2027-03-01"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-03-01"></script>
-  <script defer src="assets/slide-design.js?v=2027-03-01"></script>
-  <script defer src="assets/course-extras.js?v=2027-03-01"></script>
-  <script defer src="assets/student-questions.js?v=2027-03-01"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-03-01"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-03-02"></script>
+  <script defer src="assets/ai-providers.js?v=2027-03-02"></script>
+  <script defer src="assets/studio-store.js?v=2027-03-02"></script>
+  <script defer src="assets/studio-shell.js?v=2027-03-02"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-03-02"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-02"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-02"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-02"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-03-02"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-03-02"></script>
+  <script defer src="assets/reading-text.js?v=2027-03-02"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-02"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-02"></script>
+  <script defer src="assets/slide-design.js?v=2027-03-02"></script>
+  <script defer src="assets/course-extras.js?v=2027-03-02"></script>
+  <script defer src="assets/student-questions.js?v=2027-03-02"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-03-02"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -4907,6 +4907,7 @@
         if (!mod) return null;
         const batch = opts.batch || null;
         if (!batch && await busyElsewhere("Build Module " + mod.moduleNumber, () => handleGenerateModuleAssessment(mod, planArg, opts))) return null;
+        if (!batch && !aiLimitOk("Module " + mod.moduleNumber)) return null;
         const plan = normalizePlan(planArg || mod.assessmentPlan);
         const existing = moduleAssessments[mod.moduleNumber];
         // Steps of this build, shown as a checklist (or as notes on the module's row in a batch).
@@ -5200,7 +5201,7 @@
             // Short, plain reasons for the module note.
             const friendlyWhy = (err) => {
               const m = String((err && err.message) || err || "");
-              if (err && err.daily) return "today's free AI limit is used up; it resets at midnight Pacific time";
+              if (err && err.limit) return err.limit;
               if ((err && (err.truncated || err.badJson)) || /cut off|valid JSON/i.test(m)) return "the reply was cut off";
               if ((err && err.rateLimited) || /429|rate|limit/i.test(m)) return "the AI service's rate limit";
               if (/503|busy|overloaded/i.test(m)) return "the AI service was busy";
@@ -5819,7 +5820,7 @@
           const lbl = (k) => window.CourseExtras.typeInfo(k).label.toLowerCase();
           const items = [
             ...parts.map((x) => ({ type: "part", key: x, label: word(x), why: x === "written" ? "not written by the AI; there's a template to fill in" : x === "exam" ? "the AI didn't write all of them, so the exam is shorter than planned" : x === "passage" ? "not written by the AI; there's an empty one to fill in" : "not all written by the AI; the app filled in simpler ones where it could" })),
-            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "a basic version made without AI, because the AI didn't answer", detail: mat ? mat.aiFailed : "" }; }),
+            ...failedMats.map((k) => { const mat = (m.materials || []).find((x) => x.type === k && x.aiFailed); return { type: "material", key: k, label: lbl(k), why: mat && mat.partial ? "only partly built" : "a basic version made without AI, because " + (mat && /limit is used up|out of credit/.test(mat.aiFailed) ? mat.aiFailed.split(";")[0] : "the AI didn't answer"), detail: mat ? mat.aiFailed : "" }; }),
             ...missingMats.filter((k) => !failedMats.includes(k)).map((k) => ({ type: "missing", key: k, label: lbl(k), why: "not built" }))
           ];
           return { mod: m, parts, mats, items, words: [...parts.map(word), ...mats.map(lbl)] };
@@ -7022,6 +7023,7 @@
       // only: "milestones" rewrites just those, keeping the description and rubric.
       const handleAiDraftProject = async (p, only = "") => {
         if (await busyElsewhere("Drafting the project", () => handleAiDraftProject(p, only))) return null;
+        if (!aiLimitOk("The project draft")) return null;
         const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
         const cur = (p.milestones || []).map((m) => "Module " + m.module + ": " + m.title + " (" + m.deliverable + ")").join("; ");
         const prompt =
@@ -7228,7 +7230,7 @@
           } catch (err) {
             if (err && err.cancelled) throw err;
             console.warn("AI material generation failed; building from the book instead:", err);
-            aiFailed = String(err?.message || "the AI didn't answer").slice(0, 200);
+            aiFailed = err?.limit || String(err?.message || "the AI didn't answer").slice(0, 200);
           }
         }
         const item = CE.generateMaterial(kind, { ...mod, cleanTitle }, sections, outs);
@@ -7334,13 +7336,13 @@
               }
               const label = CE.typeInfo(kind).label.toLowerCase();
               if (!items.length) { notBuilt.push({ label, why: note || "" }); if (studio.apiKey) redo.push(kind); }
-              else if (aiFailed) { partly.push({ label, why: partial ? "only partly built" : "a basic version made without AI, because the AI didn't answer" }); redo.push(kind); }
+              else if (aiFailed) { partly.push({ label, why: partial ? "only partly built" : "a basic version made without AI, because " + (/limit is used up|out of credit/.test(aiFailed) ? aiFailed : "the AI didn't answer") }); redo.push(kind); }
               else made.push(label);
               setJobItem(n, kind, { status: items.length ? "done" : "failed", retry: null, step: "", note: items.length ? "" : (note || ""), aiFailed: aiFailed || "", partial: Boolean(partial) });
             } catch (err) {
               const cancelled = (err && err.cancelled) || ctl.signal.aborted;
-              setJobItem(n, kind, { status: cancelled ? "cancelled" : "failed", retry: null, step: "", note: cancelled ? "" : String(err?.message || "didn't work") });
-              if (!cancelled) { notBuilt.push({ label: CE.typeInfo(kind).label.toLowerCase(), why: String(err?.message || "") }); redo.push(kind); }
+              setJobItem(n, kind, { status: cancelled ? "cancelled" : "failed", retry: null, step: "", note: cancelled ? "" : String(err?.limit || err?.message || "didn't work") });
+              if (!cancelled) { notBuilt.push({ label: CE.typeInfo(kind).label.toLowerCase(), why: String(err?.limit || err?.message || "") }); redo.push(kind); }
             }
           }
         } finally {
@@ -7497,7 +7499,16 @@
         return true;
       };
       // For smaller AI requests: true to go ahead.
+      // Asked before starting AI work when the day's limit (or the account's credit) is known to be used up.
+      const aiLimitOk = (what) => {
+        const l = studio.apiKey && window.AiProviders.limit ? window.AiProviders.limit() : null;
+        if (!l) return true;
+        if (!window.confirm(l.title + ".\n\n" + l.help + "\n\nStart anyway? " + what + " will probably come back empty.")) return false;
+        window.AiProviders.allowRetry();
+        return true;
+      };
       const okToStartAi = async (what) => {
+        if (!aiLimitOk(what)) return false;
         const p = aiProgressRef.current;
         const running = p && !p.done ? (p.title || "An AI job") : runningMaterialWork();
         if (!running) return true;
@@ -8170,6 +8181,8 @@
       const answerBatchEnd = (v) => { const r = batchEndRef.current; batchEndRef.current = null; if (r) r(v); };
       const runModuleBatch = async (items, title, extraMaterials = []) => {
         if (await busyElsewhere(title, () => runModuleBatch(items, title, extraMaterials))) return [];
+        if (!aiLimitOk("This work")) return [];
+        const batchStart = Date.now();
         const tasks = items.map(({ mod }) => ({ id: "m" + mod.moduleNumber, label: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), status: "pending" }));
         const render = () => setAiProgress((p) => ({ title, tasks: tasks.map((t) => ({ ...t })), cancelling: p && p.cancelling,
           step: studio.apiKey ? "Two modules are built at a time; each usually takes a minute or two. This window stays open at the end with what happened to each module." : "Building from the book's section data.",
@@ -8181,6 +8194,9 @@
           const id = "m" + mod.moduleNumber;
           setTask(id, { status: "running", since: Date.now(), expect: studio.apiKey ? 60 : 3 });
           try {
+            // The day's limit ran out partway: leave the remaining modules as they are instead of emptying them.
+            const l = studio.apiKey ? window.AiProviders.limit() : null;
+            if (l && l.at > batchStart) throw new Error(l.short);
             const batch = { report: (step, prog) => setTask(id, { note: step, prog: prog || null }) };
             const r = await handleGenerateModuleAssessment(mod, plan, retryParts && retryParts.length ? { retryParts, batch } : update ? { update, batch } : { batch });
             const partly = r && r.aiMissed && r.aiMissed.length;
@@ -8550,6 +8566,7 @@
       const handleAiCoverageReview = async (onlySourceIds = null, baseAudit = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
         if (await busyElsewhere("The coverage check", () => handleAiCoverageReview(onlySourceIds, baseAudit))) return;
+        if (!aiLimitOk("The AI review")) return;
         const outs = studio.graph.nodes;
         const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
         if (!sources.length) return;
