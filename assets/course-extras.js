@@ -282,6 +282,17 @@
       rubric: [...rubric, { id: uid("rb"), criterion: COMMUNICATION_CRITERION, description: "Clear, well organized and suited to its audience in the chosen format; meets that format's length and accessibility requirements.", points: pts }]
     };
   }
+  // ---- Social annotation (off unless an instructor turns it on for a module): students mark up the reading together ----
+  const ANNOTATION_TOOLS = ["Hypothesis", "Perusall", "Another tool"];
+  const ANNOTATION_DEFAULT = { on: true, tool: "Hypothesis", points: 5, minutes: 30, instructions:
+    "As you read, add at least three annotations for your classmates: one question you have, one connection to something else you know, and one place where the reading surprised you or could be clearer. Then reply to at least two classmates' annotations." };
+  const annotationOn = (mod) => Boolean(mod && mod.annotation && mod.annotation.on);
+  function annotationText(mod) {
+    const a = { ...ANNOTATION_DEFAULT, ...(mod.annotation || {}) };
+    return [a.instructions, a.tool && a.tool !== "Another tool" ? "Use " + a.tool + "." : "", "Submit a link to one of your annotations, or a sentence or two on what you added."].filter(Boolean);
+  }
+  const annotationHtml = (mod, readingsLink) => (readingsLink ? "<p><strong>Reading:</strong> <a href='" + readingsLink + "'>Module " + mod.moduleNumber + " Readings</a></p>" : "") + annotationText(mod).map((t) => "<p>" + esc(t) + "</p>").join("");
+
   // A project description as HTML: blank lines between paragraphs, "- " lines as a list, "Heading:" lines bold.
   function descriptionHtml(text) {
     return String(text || "").split(/\n\s*\n/).map((block) => {
@@ -915,6 +926,7 @@
     uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
+    ANNOTATION_TOOLS, ANNOTATION_DEFAULT, annotationOn, annotationText, annotationHtml,
     milestonePrompt, projectPrompt, descriptionFromAi, descriptionHtml, FORMAT_LIBRARY, COMMUNICATION_CRITERION, formatsFor, withFormatChoice, formatChoiceHtml,
     MODULE_FORMATS, withModuleFormats, choiceOf, hasChoice, choiceHtml, choiceText, choicePrompt, keepChoice,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
