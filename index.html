@@ -4,27 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-22" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-23" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-22"></script>
+  <script defer src="assets/theme.js?v=2027-02-23"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-22"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-23"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-22"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-22"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-22"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-22"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-22"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-22"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-22"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-22"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-22"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-22"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-22"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-22"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-22"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-22"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-23"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-23"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-23"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-23"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-23"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-23"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-23"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-23"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-23"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-23"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-23"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-23"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-23"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-23"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -694,17 +694,6 @@
           studentPrompt: "Using the methods and terminology introduced in " + oerRef + ", analyze the situation and write an evidence-based justification addressing: " + desc,
           deliverable: "2-page structured analysis referencing specific sections of " + oerRef + "."
         },
-        virtualLab: {
-          enabled: false,
-          toolName: "",
-          simUrl: "",
-          objective: "Explore parameters of " + label + " as presented in " + oerRef + " and compare empirical observations with OER theory.",
-          procedureSteps: [
-            "Review the key definitions in " + oerRef + " and open the simulation workspace.",
-            "Conduct 3 controlled trials varying only the primary parameter discussed in the reading.",
-            "Summarize how your trial observations confirm the principles of " + label + "."
-          ]
-        },
         renewableAssignment: buildDefaultRenewableAssignment(targetNode, oerSources, oerRef),
         rubric: [
           { criterion: "OER Conceptual Fidelity", exemplary: "Accurately applies concepts from " + oerRef + " with zero errors.", proficient: "Applies OER concepts with minor errors.", developing: "Partial understanding or relies on unaddressed concepts." },
@@ -1068,8 +1057,7 @@
       { id: "scenario", label: "Applied case / problem" },
       { id: "discussion", label: "Discussion prompt" },
       { id: "assignment", label: "Written assignment" },
-      { id: "skills", label: "Lab or skills activity", hint: "Hands-on, with a check-off list" },
-      { id: "lab", label: "Simulation lab", hint: "You'll pick a real simulation" }
+      { id: "skills", label: "Lab or skills activity", hint: "Hands-on, with a check-off list" }
     ];
     // Discussion designs: each asks students for a position, decision, prediction or application, never
     // "pick an idea from the reading and explain it". "Mix" gives each module a different one in turn.
@@ -1198,7 +1186,7 @@
       bankSize: null,
       bankPerOutcome: 0,
       types: { multiple_choice: true, true_false: false, short_answer: false },
-      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, lab: false, exam: false, passage: false },
+      include: { quiz: true, checkin: true, scenario: true, discussion: false, assignment: false, skills: false, exam: false, passage: false },
       // One passage with its own questions, added to the module quiz: a short reading, a case, or a table of data.
       passage: { kind: "reading", count: 4 },
       // In Canvas: the quiz gives everyone the same questions ("same"), or each student a random draw from the
@@ -1462,7 +1450,6 @@
       essayMin: 20,                // app assumption: a paragraph-length answer
       argumentPageMin: 120,        // Rice/WFU: argument, minimal drafting, 250-word page
       discussionMin: 108,          // 250-word post + two 100-word replies at 250 words/hour of composed discussion writing
-      labMin: 45,                  // app assumption
       equationSec: 20              // app assumption: working through one equation in the reading
     };
     function estimateModuleTime({ plan, assess, readingWords: reading, mode = "build", own = null, extraItems = [] }) {
@@ -1516,7 +1503,6 @@
       if (p.include.scenario) items.push({ label: "Applied case / problem", minutes: (parseFloat(p.scenarioPages) || 1) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.scenarioPages) || 1) + " page(s) of argument writing × 2 h (Rice estimator)" });
       if (p.include.assignment) items.push({ label: "Written assignment", minutes: (parseFloat(p.assignmentPages) || 2) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.assignmentPages) || 2) + " page(s) × 2 h (Rice estimator)" });
       if (p.include.discussion) items.push({ label: "Discussion", minutes: TIME_ASSUMPTIONS.discussionMin, basis: "250-word post + two 100-word replies at 250 words/hour" });
-      if (p.include.lab) items.push({ label: "Simulation lab", minutes: TIME_ASSUMPTIONS.labMin, basis: TIME_ASSUMPTIONS.labMin + " min (app assumption)" });
       if (p.include.exam) {
         const eq = (assess && assess.exam && assess.exam.questions) || [];
         const n = eq.length || Math.max(5, Math.min(100, parseInt(p.exam.count, 10) || 30));
@@ -1743,8 +1729,6 @@
       );
     }
 
-    // Simulation lab: suggests only published PhET simulations that match the module,
-    // lets faculty preview them, and nothing is exported until one is chosen.
     // A module's readings, in order, with instructor notes between them. This is the course reader's list
     // for the module, the same one Remix & Publish shows.
     function ModuleReadingsEditor({ moduleNumber, items, sources, suggestions, onChange, remixUrl, weakNote = () => "" }) {
@@ -1965,125 +1949,6 @@
                 <thead><tr>{dataset.columns.map((c, i) => <th key={i} scope="col" className="px-1.5 py-0.5 bg-slate-50 text-left">{c}</th>)}</tr></thead>
                 <tbody>{dataset.rows.slice(0, 8).map((r, i) => <tr key={i}>{r.map((v, k) => <td key={k} className="px-1.5 py-0.5 border-t border-slate-100">{v}</td>)}</tr>)}</tbody>
               </table>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    function SimulationPicker({ lab, contextText, outcomeLabel, readingLabel, onChange }) {
-      const [suggestions, setSuggestions] = useState(null);
-      const [preview, setPreview] = useState("");
-      const [manual, setManual] = useState({ name: "", url: "" });
-      useEffect(() => {
-        let live = true;
-        setSuggestions(null);
-        if (window.OerCoverage) window.OerCoverage.suggestSimulations(contextText, 3).then((r) => { if (live) setSuggestions(r); });
-        return () => { live = false; };
-      }, [contextText]);
-      const choose = (name, url, embed, verified) => {
-        onChange({
-          ...lab,
-          enabled: true,
-          toolName: name,
-          simUrl: url,
-          embedUrl: embed || "",
-          verified: Boolean(verified),
-          objective: "Use the " + name + " simulation to explore " + outcomeLabel + ".",
-          procedureSteps: [
-            "Open " + name + ": " + url,
-            "Spend a few minutes exploring the controls and what each one changes.",
-            "[Add the specific things students should set up, change and record.]",
-            "Explain how what you observed connects to " + (readingLabel || "this module's reading") + "."
-          ],
-          template: true
-        });
-        setPreview("");
-      };
-      const isHttps = /^https:\/\/[^\s]+\.[^\s]+/.test(manual.url.trim());
-      return (
-        <div className="p-3 rounded-lg border border-purple-200 bg-purple-50/40 space-y-2.5" data-sim-picker>
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-purple-800">Simulation lab</div>
-            {lab.simUrl && (
-              <label className="flex items-center gap-1 text-[10px] font-bold text-purple-900 cursor-pointer">
-                <input type="checkbox" checked={lab.enabled !== false} onChange={(e) => onChange({ ...lab, enabled: e.target.checked })} />
-                Include in exports
-              </label>
-            )}
-          </div>
-
-          {lab.simUrl ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap bg-white border border-purple-200 rounded-md p-2">
-                <div className="text-[12px]">
-                  <strong>{lab.toolName || "Simulation"}</strong>{" "}
-                  <a href={lab.simUrl} target="_blank" rel="noreferrer" className="text-indigo-700 font-semibold hover:underline">open ↗</a>
-                  <div className="text-[10px] text-slate-500">{lab.verified ? "From PhET's published simulations." : "A link you added. Make sure it works before you assign it."}</div>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => setPreview(preview ? "" : (lab.embedUrl || lab.simUrl))} className="text-[11px] font-semibold text-purple-800 hover:underline">{preview ? "Hide preview" : "Preview"}</button>
-                  <button type="button" onClick={() => onChange({ ...lab, simUrl: "", embedUrl: "", toolName: "", verified: false })} className="text-[11px] font-semibold text-rose-700 hover:underline">Change</button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">Student steps{lab.template ? " · template, edit before using" : ""}</label>
-                <textarea
-                  rows={4}
-                  value={(lab.procedureSteps || []).join(NL)}
-                  onChange={(e) => onChange({ ...lab, procedureSteps: e.target.value.split(/\r?\n/), template: false })}
-                  aria-label="Student steps, one per line"
-                  className="w-full p-2 border border-slate-300 rounded bg-white"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                Pair this module with a free simulation students open in their browser. Suggestions come only from PhET&rsquo;s list of published simulations, matched on words in your outcomes and readings; preview one to check it fits.
-                <strong> No lab is exported until you choose a simulation.</strong>
-              </p>
-              {suggestions === null ? (
-                <div className="text-[11px] text-slate-500">Looking for matching simulations…</div>
-              ) : suggestions.length ? (
-                <ul className="space-y-1.5">
-                  {suggestions.map((sim) => (
-                    <li key={sim.slug} className="bg-white border border-purple-200 rounded-md p-2 flex items-center justify-between gap-2 flex-wrap" data-sim-suggestion={sim.slug}>
-                      <div className="text-[12px]">
-                        <strong>PhET: {sim.title}</strong>{" "}
-                        <a href={sim.page} target="_blank" rel="noreferrer" className="text-indigo-700 font-semibold hover:underline text-[11px]">about ↗</a>
-                        <div className="text-[10px] text-slate-500">Matched: {sim.matched.join(", ")}</div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button type="button" onClick={() => setPreview(preview === sim.embed ? "" : sim.embed)} className="text-[11px] font-semibold text-purple-800 hover:underline">{preview === sim.embed ? "Hide preview" : "Preview"}</button>
-                        <button type="button" onClick={() => choose("PhET: " + sim.title, sim.page, sim.embed, true)} className="px-2 py-1 rounded bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold">Use this simulation</button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="text-[11px] text-slate-700 bg-white border border-slate-200 rounded-md p-2">
-                  No PhET simulation matches this module&rsquo;s topics. A simulation lab may not suit this module: you can leave it out of the plan, or add one you&rsquo;ve already checked below.
-                </div>
-              )}
-              <details className="text-[11px]">
-                <summary className="cursor-pointer font-semibold text-purple-800">Add a simulation you&rsquo;ve found yourself</summary>
-                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} placeholder="Name, e.g. GeoGebra: Riemann Sums" className="px-2 py-1 border border-slate-300 rounded bg-white" />
-                  <input type="url" value={manual.url} onChange={(e) => setManual({ ...manual, url: e.target.value })} placeholder="https://…" className="px-2 py-1 border border-slate-300 rounded bg-white" />
-                </div>
-                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                  <button type="button" disabled={!isHttps} onClick={() => setPreview(manual.url.trim())} className="text-[11px] font-semibold text-purple-800 hover:underline disabled:opacity-40">Preview link</button>
-                  <button type="button" disabled={!isHttps || !manual.name.trim()} onClick={() => choose(manual.name.trim(), manual.url.trim(), "", false)} className="px-2 py-1 rounded bg-slate-800 text-white text-[11px] font-bold disabled:opacity-40">Use this link</button>
-                  <span className="text-slate-500">Search: <a className="text-indigo-700 hover:underline" href="https://www.geogebra.org/materials" target="_blank" rel="noreferrer">GeoGebra ↗</a> · <a className="text-indigo-700 hover:underline" href="https://oercommons.org/search?f.material_types=simulation" target="_blank" rel="noreferrer">OER Commons ↗</a>. Check anything you find before assigning it.</span>
-                </div>
-              </details>
-            </div>
-          )}
-          {preview && (
-            <div className="space-y-1">
-              <iframe title="Simulation preview" src={preview} className="w-full h-80 rounded border border-purple-200 bg-white" sandbox="allow-scripts allow-same-origin allow-popups" allowFullScreen />
-              <div className="text-[10px] text-slate-500">If the preview stays blank, the site may block embedding; use the open link instead.</div>
             </div>
           )}
         </div>
@@ -3372,6 +3237,93 @@
       );
     }
 
+    // Optional student choice on a module's discussion or written assignment: a format, a topic, or both. Off
+    // until an instructor ticks it. Stored on the piece as choice: { formats: { on, list }, topics: { on, list, own } }.
+    function StudentChoice({ kind, piece, onChange, courseText, onSuggestTopics }) {
+      const CE = window.CourseExtras;
+      const choice = piece.choice || {};
+      const formats = choice.formats || {}, topics = choice.topics || {};
+      const [busy, setBusy] = useState(false);
+      const [note, setNote] = useState("");
+      const latest = useRef(piece);
+      latest.current = piece;
+      const setFormats = (list) => onChange({ ...piece, choice: { ...choice, formats: { ...formats, list } } });
+      const setTopics = (patch) => onChange({ ...piece, choice: { ...choice, topics: { ...topics, ...patch } } });
+      const list = topics.list || [];
+      const live = CE.choiceOf(piece);
+      const library = CE.MODULE_FORMATS[kind];
+      const suggest = async () => {
+        setBusy(true); setNote("");
+        try {
+          const got = await onSuggestTopics(piece);
+          if (got === null) return;
+          const now = latest.current, t = (now.choice || {}).topics || {}, have = (t.list || []).filter((x) => x.trim());
+          const add = (got || []).filter((x) => !have.some((y) => y.trim().toLowerCase() === x.toLowerCase()));
+          if (!add.length) { setNote("The AI didn’t send any new topics. Try again, or type your own."); return; }
+          onChange({ ...now, choice: { ...(now.choice || {}), topics: { ...t, list: [...have, ...add] } } });
+          setNote("The AI wrote these. Check that each one fits the outcomes and takes about the same work.");
+        } catch (e) { if (!(e && e.cancelled)) setNote("Couldn’t get topics: " + String((e && e.message) || "unknown error").replace(/[.\s]+$/, "") + "."); }
+        finally { setBusy(false); }
+      };
+      const box = "px-2 py-1 border border-slate-300 rounded text-[11px] bg-white";
+      return (
+        <div className="rounded-md border border-slate-200 bg-white p-2.5 space-y-2 text-[11px] text-slate-700" data-student-choice={kind}>
+          <div className="font-bold">Student choice (optional)</div>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" data-choice-format checked={Boolean(formats.on)} onChange={(e) => onChange(CE.withModuleFormats(piece, kind, e.target.checked, courseText))} />
+            <span>Let students choose the format</span>
+          </label>
+          {formats.on && (
+            <div className="space-y-1.5 pl-5">
+              {(formats.list || []).map((f, k) => {
+                const setF = (patch) => setFormats(formats.list.map((x, j) => (j === k ? { ...x, ...patch } : x)));
+                return (
+                  <div key={f.id + k} className="border-b border-slate-100 pb-1.5 space-y-1" data-choice-format-row={f.id}>
+                    <div className="flex gap-1.5">
+                      <input value={f.label} onChange={(e) => setF({ label: e.target.value })} aria-label={"Format " + (k + 1)} className={box + " flex-1 min-w-0 font-semibold"} />
+                      <button type="button" aria-label={"Remove " + f.label} onClick={() => setFormats(formats.list.filter((_, j) => j !== k))} className="text-rose-700 font-semibold px-1">✕</button>
+                    </div>
+                    <input value={f.deliverable} onChange={(e) => setF({ deliverable: e.target.value })} aria-label={"What to submit for " + f.label} placeholder="What to submit" className={box + " w-full"} />
+                    <input value={f.access || ""} onChange={(e) => setF({ access: e.target.value })} aria-label={"Accessibility requirement for " + f.label} placeholder="Accessibility (captions, transcript, alt text)" className={box + " w-full"} />
+                  </div>
+                );
+              })}
+              <select value="" aria-label="Add a format" className={box}
+                onChange={(e) => { const f = e.target.value === "custom" ? { id: CE.uid("fmt"), label: "Another format", deliverable: "", access: "" } : library.find((x) => x.id === e.target.value); if (f) setFormats([...(formats.list || []), { ...f }]); }}>
+                <option value="">+ Add a format…</option>
+                {library.filter((f) => !(formats.list || []).some((x) => x.id === f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                <option value="custom">Something else (edit it after adding)</option>
+              </select>
+              {!live.formats.length && <p className="text-amber-800" data-choice-short>Students need at least two formats to choose from, so this isn&rsquo;t shown to them yet.</p>}
+              {kind === "assignment" && <p className="text-slate-500">Every format uses the same rubric, plus a criterion for communicating in the chosen format.</p>}
+              {/\b(essay|paper|pages?)\b/i.test(piece.prompt || "") && <p className="text-amber-800" data-choice-conflict>The instructions mention an essay, paper or page count. Reword them so they fit every format{onSuggestTopics ? ", or use Redo to have the AI do it" : ""}.</p>}
+            </div>
+          )}
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" data-choice-topic checked={Boolean(topics.on)} onChange={(e) => setTopics({ on: e.target.checked, list: list.length ? list : ["", ""] })} />
+            <span>Let students choose the topic</span>
+          </label>
+          {topics.on && (
+            <div className="space-y-1.5 pl-5">
+              {list.map((t, k) => (
+                <div key={k} className="flex gap-1.5">
+                  <input value={t} onChange={(e) => setTopics({ list: list.map((x, j) => (j === k ? e.target.value : x)) })} aria-label={"Topic " + (k + 1)} placeholder={"Topic " + (k + 1)} data-choice-topic-row className={box + " flex-1 min-w-0"} />
+                  <button type="button" aria-label={"Remove topic " + (k + 1)} onClick={() => setTopics({ list: list.filter((_, j) => j !== k) })} className="text-rose-700 font-semibold px-1">✕</button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={() => setTopics({ list: [...list, ""] })} className="font-semibold text-indigo-700">+ Add a topic</button>
+                {onSuggestTopics && <button type="button" data-choice-suggest disabled={busy} onClick={suggest} className="font-semibold text-indigo-700 disabled:opacity-50">{busy ? "Writing topics…" : "Suggest topics with AI"}</button>}
+              </div>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(topics.own)} onChange={(e) => setTopics({ own: e.target.checked })} /><span>They can propose their own topic, with your approval</span></label>
+              {!live.topics.length && <p className="text-amber-800" data-choice-short>{topics.own ? "Add at least one topic" : "Add at least two topics"}. Until then, this isn&rsquo;t shown to students.</p>}
+            </div>
+          )}
+          {note && <p role="status" className="text-slate-600" data-choice-note>{note}</p>}
+        </div>
+      );
+    }
+
     // Publisher crosswalk: faculty paste their current textbook's table of contents; each chapter is matched to
     // an OpenStax book's sections (or a whole chapter), and the matches can be added to modules as readings.
     function parseToc(text) {
@@ -4151,9 +4103,9 @@
               ...(fc.length ? ["Choose your format (same rubric for every format): " + fc.map((f) => f.label + " (" + f.deliverable + (f.access ? "; " + f.access.charAt(0).toLowerCase() + f.access.slice(1) : "") + ")").join("; ") + "."] : [])].filter(Boolean) } });
           }));
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
-          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, a.assignment.deliverable ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
+          if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, ...window.CourseExtras.choiceText(a.assignment), a.assignment.deliverable && !window.CourseExtras.choiceOf(a.assignment).formats.length ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
           if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
-          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt].filter(Boolean) } });
+          if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt, ...window.CourseExtras.choiceText(a.discussion)].filter(Boolean) } });
         }
         {
           const own = a && a.include?.quiz !== false ? a.quiz || [] : [];
@@ -4647,9 +4599,15 @@
           waiting({ area: "Assessment", key: "variety", ok: kinds.size >= 2,
             text: !built.length ? "No assessments built yet." : kinds.size >= 2 ? "Graded work comes in " + kinds.size + " forms, so students show learning more than one way." : "Every graded item is the same kind; adding a case, written assignment or project lets students show learning another way.",
             fixText: "", fix: null }),
-          { area: "Assessment", key: "choice", ok: courseProjects.some((p) => p.formatChoice && p.formatChoice.on),
-            text: courseProjects.some((p) => p.formatChoice && p.formatChoice.on) ? "Students can choose how they show learning in " + courseProjects.filter((p) => p.formatChoice && p.formatChoice.on).map((p) => p.title).join(", ") + "." : courseProjects.length ? "No project lets students choose the format of their final product (paper, video, infographic, teaching guide…)." : "No multi-week project yet: a project with a choice of format lets students show learning their own way.",
-            fixText: "Open projects", fix: () => { setActiveTab("modules"); setTimeout(() => { const el = document.querySelector("[data-projects-panel]"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); } },
+          (() => {
+            const chosen = [
+              ...courseProjects.filter((p) => p.formatChoice && p.formatChoice.on).map((p) => p.title),
+              ...modules.flatMap((m) => { const a = moduleAssessments[m.moduleNumber] || {}, inc = a.include || {};
+                return [["discussion", "discussion"], ["assignment", "written assignment"]].filter(([k]) => a[k] && inc[k] !== false && window.CourseExtras.hasChoice(a[k])).map(([, w]) => "Module " + m.moduleNumber + "’s " + w); })
+            ];
+            return { area: "Assessment", key: "choice", ok: chosen.length > 0,
+            text: chosen.length ? "Students get a choice of format or topic in " + chosen.join(", ") + "." : "Students don’t get a choice of format or topic yet. It’s optional: turn it on in a project, or under a module’s discussion or written assignment.",
+            fixText: "Open projects", fix: () => { setActiveTab("modules"); setTimeout(() => { const el = document.querySelector("[data-projects-panel]"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); } }; })(),
           { area: "Workload", key: "workload", ok: !heavy.length,
             text: heavy.length ? "Module" + (heavy.length === 1 ? " " : "s ") + list(heavy.map((m) => m.moduleNumber)) + " ask" + (heavy.length === 1 ? "s" : "") + " for more time than " + creditHours() + " credit hours expect (about " + formatHours(moduleTimeBudget()) + " a module)." : "Each module's work fits the time " + creditHours() + " credit hours expect.",
             fixText: heavy.length ? "Open Module " + heavy[0].moduleNumber : "", fix: () => heavy.length && goToModule(heavy[0].moduleNumber) },
@@ -5027,6 +4985,7 @@
                 (wantW("discussion") ? "Include a discussion prompt designed as \"" + discDesign.label + "\": " + discDesign.ask +
                   " Make it specific to this module: name its actual ideas and give the concrete claim, situation, options or viewpoints in the prompt itself. Don't ask students to pick a concept, idea or passage from the reading and explain, summarize or reflect on it; the prompt must need a judgment that restating the reading can't answer. Say how long the first post should be (150-250 words) and what replies should do.\n" : "") +
                 (wantW("assignment") ? "Include a written assignment (" + pages(plan.assignmentPages) + " pages).\n" : "") +
+                ["discussion", "assignment"].filter((k) => wantW(k)).map((k) => window.CourseExtras.choicePrompt(k, prev[k])).join("") +
                 (openPedagogyMode && !writtenOnly ? "Include a renewable open pedagogy assignment.\n" : "") +
                 (wantW("skills") ? "Include a hands-on lab or skills activity students do in a lab, shop, clinic or studio: its purpose, the equipment or materials, safety rules (only real ones; an empty list if none apply), numbered steps, and a check-off list of 4-8 things an instructor can observe a student doing correctly.\n" : "") +
                 ["scenario", "discussion", "assignment"].filter((k) => wantW(k)).map((k) => levelGuidance(opts.levelFeedback || levelFeedback, k)).join("") + oneOffLine +
@@ -5343,6 +5302,8 @@
             };
           }
 
+          // An instructor's student-choice settings outlive a rewrite of the piece.
+          ["discussion", "assignment"].forEach((k) => { if (built[k]) built[k] = window.CourseExtras.keepChoice(existing && existing[k], built[k]); });
           built = {
             ...built,
             // Every newly built question starts unreviewed, whether AI wrote it or it came from the book;
@@ -5358,7 +5319,6 @@
             targetNodeId: mappedNode.id,
             oerGroundedTo: sectionList,
             include: { ...plan.include },
-            virtualLab: { ...(base.virtualLab || {}), ...(existing?.virtualLab || {}), enabled: plan.include.lab },
             planNote: note,
             // The readings these were built from, to flag them if the module's reading changes later.
             readingsAtBuild: [...(mod.oerReadings || [])],
@@ -8367,13 +8327,6 @@
               escapeXml(est.items.filter((i) => !i.unknown).map((i) => i.label.toLowerCase() + " " + formatHours(i.minutes)).join(", ")) + ").</p>");
           }
         }
-        if (assess?.virtualLab?.simUrl && assess.virtualLab.enabled !== false) {
-          const lab = assess.virtualLab;
-          lines.push("<h2>Simulation lab" + (lab.toolName ? ": " + escapeXml(lab.toolName) : "") + "</h2><p>" + escapeXml(lab.objective || "") + "</p>");
-          lines.push("<p>" + a(lab.simUrl, "Open the simulation", true) + "</p>");
-          if (lab.embedUrl) lines.push("<p><iframe src='" + escapeXml(lab.embedUrl) + "' width='800' height='600' allowfullscreen title='" + escapeXml(lab.toolName || "Simulation") + "'></iframe></p>");
-          if ((lab.procedureSteps || []).filter(Boolean).length) lines.push("<ol>" + lab.procedureSteps.filter(Boolean).map((st) => "<li>" + escapeXml(st) + "</li>").join("") + "</ol>");
-        }
         if (openPedagogyMode && assess?.renewableAssignment?.enabled) {
           lines.push("<h2>Renewable open pedagogy assignment: " + escapeXml(assess.renewableAssignment.artifactType) + "</h2>");
           lines.push("<p>" + escapeXml(assess.renewableAssignment.prompt) + "</p>");
@@ -8554,6 +8507,19 @@
       };
 
       // Writes the data an existing applied case needs (for cases built before datasets were included).
+      // Topics students could choose between for a discussion or written assignment. null: the instructor said not now.
+      const suggestTopics = async (mod, kind, piece) => {
+        if (!(await okToStartAi("Topics for Module " + mod.moduleNumber + "'s " + (kind === "discussion" ? "discussion" : "written assignment")))) return null;
+        const outs = (mod.conceptIds || []).map((cid) => (studio.graph.nodes || []).find((n) => n.id === cid)).filter(Boolean);
+        const have = (((piece.choice || {}).topics || {}).list || []).filter((t) => t.trim());
+        const res = await aiCall("Students in a college course will each pick one topic for a " + (kind === "discussion" ? "class discussion" : "written assignment") + ".\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
+          "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReadings: " + ((mod.oerReadings || []).join("; ") || "none attached") +
+          "\nThe prompt every student answers: " + (piece.prompt || "") +
+          "\nSuggest 4 topics that work with that prompt. Each must let students show the same outcomes with about the same amount of work and difficulty. Draw on different settings, places, careers or communities so more students find one that interests them. Use a short, specific phrase for each (under 15 words). Don't invent real people, events or statistics." +
+          (have.length ? "\nMake them different from: " + have.join("; ") : "") + '\nReturn JSON { "topics": ["..."] }.');
+        return (Array.isArray(res && res.data && res.data.topics) ? res.data.topics : []).map((t) => String(t || "").trim()).filter(Boolean).slice(0, 6);
+      };
+
       const writeCaseDataset = async (mod, assess) => {
         if (!(await okToStartAi("A dataset for Module " + mod.moduleNumber + "'s case"))) return null;
         const sc = assess.scenario || {};
@@ -8825,7 +8791,8 @@
             if (a.assignment && a.assignment.prompt && a.include?.assignment !== false) {
               addGraded(m.moduleNumber, {
                 kind: "assignment", id: "asg_written_" + m.moduleNumber, title: a.assignment.title || ("Module " + m.moduleNumber + " written assignment"), dueAt, rubric: a.assignment.rubric, points: CE.rubricTotal(a.assignment.rubric) || 20,
-                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + (a.assignment.deliverable ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.assignment.rubric)
+                ...(CE.choiceOf(a.assignment).formats.length ? { submissionTypes: ["online_upload", "online_text_entry", "media_recording", "online_url"] } : {}),
+                html: "<p>" + CE.esc(a.assignment.prompt) + "</p>" + CE.choiceHtml(a.assignment) + (a.assignment.deliverable && !CE.choiceOf(a.assignment).formats.length ? "<p><strong>Submit:</strong> " + CE.esc(a.assignment.deliverable) + "</p>" : "") + CE.rubricTableHtml(a.assignment.rubric)
               });
             }
             if (a.skills && (a.skills.steps || []).length && a.include?.skills !== false) {
@@ -8837,7 +8804,7 @@
               });
             }
             if (a.discussion && a.discussion.prompt && a.include?.discussion !== false) {
-              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" + CE.rubricTableHtml(a.discussion.rubric, "How this discussion is graded") });
+              addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" + CE.choiceHtml(a.discussion) + CE.rubricTableHtml(a.discussion.rubric, "How this discussion is graded") });
             }
           }
           if (datasetsMissing.length) {
@@ -11908,7 +11875,6 @@
                                             </div>
                                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                                               {comp("skills") && tick(comp("skills"))}
-                                              {comp("lab") && tick(comp("lab"))}
                                             </div>
                                             {comp("checkin") && tick({ ...comp("checkin"), label: "Check-in (ungraded, 3 questions)" })}
                                             <div className="space-y-1" data-plan-exam={mod.moduleNumber}>
@@ -12022,7 +11988,7 @@
                                             const lines = [];
                                             if (nQ) lines.push("A quiz: " + QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ") +
                                               (bankWanted(modPlan) && modPlan.quizDraw === "random" ? " (in Canvas, each student gets a random draw from the quiz and bank)" : ""));
-                                            ["scenario", "discussion", "assignment", "skills", "lab"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
+                                            ["scenario", "discussion", "assignment", "skills"].forEach((k) => { if (modPlan.include[k] && comp(k)) lines.push(comp(k).label + (k === "discussion" ? " (" + ((DISCUSSION_DESIGNS.find((x) => x.id === modPlan.discussionStyle) || {}).label || "mix of designs") + ")" : "")); });
                                             if (modPlan.include.checkin !== false) lines.push("A 3-question ungraded check-in");
                                             if (bankWanted(modPlan)) { const nO = Math.max(1, mappedNodes.length); lines.push("A question bank for random draws: " + bankPerOutcomeFor(modPlan, nO) * nO + " questions, checked against the quiz and each other"); }
                                             const mats = window.CourseExtras.MATERIAL_TYPES.filter((t) => t.generate && modPlan.materials[t.id] && !builtKinds.has(t.id) && !(t.needsAi && !studio.apiKey)).map((t) => t.label.toLowerCase());
@@ -12153,13 +12119,13 @@
                                         >
                                           Quiz ({activeAssessData.quiz?.length || 0})
                                         </button>
-                                        <button
+                                        {activeAssessData.scenario && <button
                                           type="button"
                                           onClick={() => setInlineAssessTab("scenario")}
                                           className={"px-2.5 py-1 rounded-md font-bold transition " + (inlineAssessTab === "scenario" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600 hover:text-slate-900")}
                                         >
-                                          Case &amp; Simulation Lab
-                                        </button>
+                                          Applied Case
+                                        </button>}
                                         {(activeAssessData.discussion || activeAssessData.assignment || activeAssessData.skills) && (
                                           <button
                                             type="button"
@@ -12392,14 +12358,6 @@
                                             onWrite={() => writeCaseDataset(mod, activeAssessData)}
                                           />
                                         </div>
-
-                                        <SimulationPicker
-                                          lab={activeAssessData.virtualLab || {}}
-                                          contextText={[mod.title, ...mappedNodes.map((n) => n.label + " " + (n.description || "")), ...(mod.oerReadings || [])].join(" . ")}
-                                          outcomeLabel={mappedNodes[0]?.label || mod.title}
-                                          readingLabel={(mod.oerReadings || [])[0] || ""}
-                                          onChange={(nextLab) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, virtualLab: nextLab })}
-                                        />
                                       </div>
                                     )}
 
@@ -12416,6 +12374,9 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                             <div className="flex justify-end">{redoMenu("discussion", "discussion prompt")}</div>
+                                            <StudentChoice kind="discussion" piece={activeAssessData.discussion} courseText={studio.courseCode + " " + studio.courseTitle}
+                                              onChange={(piece) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: piece })}
+                                              onSuggestTopics={studio.apiKey ? (piece) => suggestTopics(mod, "discussion", piece) : null} />
                                             <RubricEditor kind="discussion" rows={activeAssessData.discussion.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, discussion: { ...activeAssessData.discussion, rubric } })} />
                                           </div>
                                         )}
@@ -12436,6 +12397,9 @@
                                               className="w-full p-2 border border-slate-300 rounded bg-white"
                                             />
                                             <div className="flex justify-end">{redoMenu("assignment", "written assignment")}</div>
+                                            <StudentChoice kind="assignment" piece={activeAssessData.assignment} courseText={studio.courseCode + " " + studio.courseTitle}
+                                              onChange={(piece) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: piece })}
+                                              onSuggestTopics={studio.apiKey ? (piece) => suggestTopics(mod, "assignment", piece) : null} />
                                             <RubricEditor kind="assignment" rows={activeAssessData.assignment.rubric} onChange={(rubric) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, assignment: { ...activeAssessData.assignment, rubric } })} />
                                           </div>
                                         )}
