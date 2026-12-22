@@ -152,6 +152,49 @@
     } catch (e) {}
     return 0;
   }
+  // ---- Out for the day, or out of credit: waiting a minute won't help, so the whole app says so ----
+  // "daily": a free daily allowance is used up. "credit": a paid account has no credit left. "" otherwise.
+  function limitKind(text) {
+    const t = String(text || "");
+    if (/insufficient_quota|insufficient credits|credit balance is too low|credits? (?:are |is )?(?:depleted|exhausted)|requires more credits/i.test(t)) return "credit";
+    if (/free-models-per-day|PerDay|per[- ]day|daily limit/i.test(t)) return "daily";
+    return "";
+  }
+  // The next midnight in Pacific time, when Google resets free daily limits.
+  function nextPacificMidnight(now = Date.now()) {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(now)).map((x) => [x.type, Number(x.value)]));
+      return now + (86400 - (p.hour * 3600 + p.minute * 60 + p.second)) * 1000;
+    } catch (e) { return now + 12 * 3600 * 1000; }
+  }
+  const LIMIT_KEY = "iai_ai_limit_v1";
+  const sameKey = (l) => l && l.provider === getProvider() && l.tail === String(getKey() || "").slice(-4) && l.model === getModel();
+  function setLimit(kind, provider, key) {
+    const l = { kind, provider, tail: String(key || "").slice(-4), model: getModel(provider), at: Date.now(), until: provider === "gemini" ? nextPacificMidnight() : Date.now() + 24 * 3600 * 1000 };
+    set(LIMIT_KEY, JSON.stringify(l));
+    quietUntil = Date.now() + 60000;
+    global.dispatchEvent(new Event("oer-ai-limit"));
+  }
+  function clearLimit() {
+    quietUntil = 0;
+    if (!get(LIMIT_KEY)) return;
+    set(LIMIT_KEY, "");
+    global.dispatchEvent(new Event("oer-ai-limit"));
+  }
+  // For a minute after a limit, further requests fail at once instead of asking every model again.
+  let quietUntil = 0;
+  // The limit in force for the provider, key and model in use now, with words for it; null when there's none.
+  function limit() {
+    let l = null;
+    try { l = JSON.parse(get(LIMIT_KEY) || "null"); } catch (e) {}
+    if (!l || l.until < Date.now() || !sameKey(l)) return null;
+    const name = l.provider === "gemini" ? "Google Gemini" : (PROVIDERS[l.provider] || {}).short || "AI";
+    const at = new Date(l.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const when = l.provider === "gemini" ? "It resets at midnight Pacific time (" + at + " your time)" : "It resets tomorrow";
+    return l.kind === "credit"
+      ? { ...l, title: "Your " + name + " account is out of credit", short: "your " + name + " account is out of credit", help: "Add credit on " + name + "'s website, or choose another AI provider in AI settings." }
+      : { ...l, title: "Today's free " + name + " limit is used up", short: "today's free " + name + " limit is used up", help: when + ". To keep working now, choose another model or provider in AI settings, or use a paid key." };
+  }
   function errorFromBody(prefix, status, body) {
     let msg = "HTTP " + status;
     try {
@@ -162,6 +205,7 @@
     const err = new Error(prefix + msg);
     err.status = status;
     if (status === 429) err.rateLimited = true;
+    err.limitKind = limitKind(body); // the short message may leave the reason out
     return err;
   }
   function truncatedError(where) {
@@ -179,6 +223,7 @@
   // so the next request doesn't spend a minute rediscovering the limit before switching.
   const geminiCooldown = new Map(); // model -> time (ms) until which it's tried last
   const coolDown = (m, sec) => geminiCooldown.set(m, Math.max(geminiCooldown.get(m) || 0, Date.now() + sec * 1000));
+  const geminiOut = new Map(); // key|model -> when its used-up daily limit resets
   const cooling = (m) => (geminiCooldown.get(m) || 0) > Date.now();
 
   async function callGemini(key, prompt, model, opts = {}) {
@@ -199,8 +244,12 @@
     const ordered = model
       ? [model]
       : Array.from(new Set(["gemini-3.5-flash-lite", "gemini-3.8-flash", ...(discovered || []).filter((n) => /flash/i.test(n)), ...(discovered || [])])).slice(0, 4);
-    const candidates = [...ordered.filter((m) => !cooling(m)), ...ordered.filter(cooling)];
+    // Models already out for the day aren't asked again until the limit resets (or the instructor checks again).
+    const outToday = ordered.filter((m) => (geminiOut.get(key + "|" + m) || 0) > Date.now());
+    const left = ordered.filter((m) => !outToday.includes(m));
+    const candidates = [...left.filter((m) => !cooling(m)), ...left.filter(cooling)];
     const errors = [];
+    const dailyOn = [...outToday]; // models whose limit for the day is used up
     let lastErr = null;
     for (let ci = 0; ci < candidates.length; ci++) {
       const m = candidates[ci];
@@ -241,9 +290,15 @@
           attempt -= 1;
           continue;
         }
-        if (res.status === 400 || res.status === 401 || res.status === 403) throw lastErr;
-        if (res.status === 429 && isDailyQuota(body)) {
+        if (res.status === 400 || res.status === 401 || res.status === 403) {
+          // A backup model this key can't use doesn't hide that the main one is out for the day.
+          if (dailyOn.length) { errors.push(lastErr.message); break; }
+          throw lastErr;
+        }
+        if (res.status === 429 && (isDailyQuota(body) || retryDelaySec(res, body) > 900)) {
           lastErr.daily = true;
+          dailyOn.push(m);
+          geminiOut.set(key + "|" + m, nextPacificMidnight());
           if (another && opts.onRetry) opts.onRetry({ waitSec: 0, reason: "daily limit", model: m, next: candidates[ci + 1] });
           coolDown(m, 3600);
           errors.push(m + ": today's free-tier limit is used up");
@@ -269,9 +324,10 @@
         break;
       }
     }
-    const allDaily = errors.length && errors.every((e) => /free-tier limit is used up/.test(e));
+    // One model out for the day and the rest busy or unavailable still means: today's limit is the problem.
+    const allDaily = dailyOn.length > 0;
     const err = new Error(allDaily
-      ? "Google Gemini's free daily limit is used up on " + (candidates.length === 1 ? "this model" : "every model tried") + ". It resets at midnight Pacific time; meanwhile, choose another model or AI provider in AI settings."
+      ? "Google Gemini's free daily limit is used up on " + (ordered.length === 1 ? "this model" : dailyOn.length === ordered.length ? "every model tried" : dailyOn.join(" and ") + ", and the other models tried didn't answer") + ". It resets at midnight Pacific time; meanwhile, choose another model or AI provider in AI settings."
       : errors.join(" | ") || "No Gemini model answered.");
     if (lastErr && lastErr.rateLimited) err.rateLimited = true;
     if (allDaily) err.daily = true;
@@ -313,7 +369,7 @@
           throw e;
         });
         if (!res) continue;
-        if ((res.status === 429 || res.status === 529) && attempt < 2) {
+        if ((res.status === 429 || res.status === 529) && attempt < 2 && !limitKind(await res.text())) {
           const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
           if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model: m });
           await pause(wait * 1000, opts.signal);
@@ -351,7 +407,7 @@
       throw e;
     });
     if (!res) continue;
-      if (res.status === 429 && attempt < 2) {
+      if (res.status === 429 && attempt < 2 && !limitKind(await res.text())) {
         const wait = Math.min(60, retryDelaySec(res, "") || 10 * (attempt + 1));
         if (opts.onRetry) opts.onRetry({ waitSec: Math.round(wait), reason: "rate limit", model });
         await pause(wait * 1000, opts.signal);
@@ -497,7 +553,23 @@
       // Math as LaTeX between \( and \): Canvas and the app typeset it (readable by screen readers). Backslashes
       // must be doubled inside JSON strings; parseJsonReply repairs replies that don't.
       const withMath = prompt + "\nWrite any math or chemical formula as LaTeX between \\( and \\), for example \\(x^{2}\\), \\(\\frac{3}{4}\\), \\(\\text{H}_2\\text{O}\\); inside JSON strings write each backslash twice (\"\\\\(x^{2}\\\\)\"). Ordinary numbers and units stay plain text. A typed answer a student enters (\"accepted\", \"answer\") is always plain text, like x^2 or 0.75.";
-      return await p.call(k, withMath, m, { onRetry, signal, timeoutMs });
+      const inUse = k === cleanKey(getKey()) && p.id === getProvider() && m === getModel(); // not a key being tested in settings
+      const now = inUse && quietUntil > Date.now() && limit();
+      if (now) throw Object.assign(new Error(now.title + "."), { daily: now.kind === "daily", limit: now.short });
+      const out = await p.call(k, withMath, m, { onRetry, signal, timeoutMs });
+      if (inUse) clearLimit(); // it answered, so there's no limit now
+      return out;
+    } catch (e) {
+      if (e && !e.cancelled && !e.limit) {
+        const kind = e.daily ? "daily" : e.limitKind === "credit" || (p.id !== "gemini" && e.limitKind) ? e.limitKind : p.id === "gemini" && !/credit/i.test(e.message || "") ? "" : limitKind(e.message);
+        if (kind) {
+          if (k === cleanKey(getKey()) && p.id === getProvider()) setLimit(kind, p.id, k);
+          const l = limit();
+          e.daily = kind === "daily";
+          e.limit = l ? l.short : kind === "credit" ? "the account is out of credit" : "today's free AI limit is used up";
+        }
+      }
+      throw e;
     } finally {
       freeSlot();
     }
@@ -514,5 +586,5 @@
 
   const isStorageKey = (k) => k === PROVIDER_KEY || /^iai_ai_(key|model)_|^iai_gemini_api_key$/.test(k || "");
 
-  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey, isFreeTier, setFreeTier, paceState: () => ({ ...pacer }), timeoutMs: DEFAULT_TIMEOUT_MS };
+  global.AiProviders = { PROVIDERS, ORDER, getProvider, getKey, getModel, save, callJson, testKey, parseJsonReply, isStorageKey, hasAnyKey, isFreeTier, setFreeTier, limit, clearLimit, allowRetry: () => { quietUntil = 0; geminiOut.clear(); geminiCooldown.clear(); }, paceState: () => ({ ...pacer }), timeoutMs: DEFAULT_TIMEOUT_MS };
 })(window);
