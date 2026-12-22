@@ -4,30 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-26" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-27" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-26"></script>
+  <script defer src="assets/theme.js?v=2027-02-27"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-26"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-27"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-26"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-26"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-26"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-26"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-26"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-26"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-26"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-26"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-26"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-02-26"></script>
-  <script defer src="assets/reading-text.js?v=2027-02-26"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-26"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-26"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-26"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-26"></script>
-  <script defer src="assets/student-questions.js?v=2027-02-26"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-26"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-27"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-27"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-27"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-27"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-27"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-27"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-27"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-27"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-27"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-02-27"></script>
+  <script defer src="assets/reading-text.js?v=2027-02-27"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-27"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-27"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-27"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-27"></script>
+  <script defer src="assets/student-questions.js?v=2027-02-27"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-27"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -609,7 +609,7 @@
     // Outcomes with no coverage match stay in the plan, flagged, instead of being dropped.
     function safeBuildModulePlan(courseCode, courseTitle, graph, oerSources, moduleCount, modality, aiAuditMap = {}, presetGroups = null) {
       const count = Math.max(4, Math.min(20, parseInt(moduleCount, 10) || 16));
-      const sources = Array.isArray(oerSources) ? oerSources : [];
+      const sources = (Array.isArray(oerSources) ? oerSources : []).filter((x) => !x.coveragePending); // books waiting for a coverage check don't fill readings
       const hasOer = sources.length > 0;
       const ordered = orderOutcomesForPlan(graph?.nodes || [], graph?.edges || []);
       const auditOf = (n) => {
@@ -2092,7 +2092,7 @@
                     </div>
                     <label className="block">
                       <span className="block text-xs font-semibold text-slate-500 mb-1">Description for students</span>
-                      <textarea rows={3} value={p.description} onChange={(e) => update(p.id, { description: e.target.value })} placeholder="What students will make, for whom, and why it matters." className="w-full p-2 border border-slate-300 rounded-md" />
+                      <textarea rows={(p.description || "").length > 300 ? 14 : 4} value={p.description} onChange={(e) => update(p.id, { description: e.target.value })} placeholder="What students will make, for whom, and why it matters. Your own idea or scenario here guides the AI draft." className="w-full p-2 border border-slate-300 rounded-md" />
                     </label>
                     <div>
                       <div className="text-xs font-semibold text-slate-500 mb-1">Outcomes this project assesses</div>
@@ -2108,7 +2108,7 @@
                     <div>
                       <div className="flex items-center justify-between">
                         <div className="text-xs font-semibold text-slate-500">Milestones</div>
-                        <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={() => update(p.id, { milestones: CE.defaultMilestones(p.startModule, p.dueModule) })}>Reset to suggested milestones</button>
+                        <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={() => update(p.id, { milestones: CE.defaultMilestones(p.startModule, p.dueModule, Boolean(p.formatChoice && p.formatChoice.on)) })}>Reset to suggested milestones</button>
                       </div>
                       <div className="space-y-1.5 mt-1">
                         {(p.milestones || []).map((ms, i) => {
@@ -2123,6 +2123,11 @@
                               <label className="col-span-2 flex items-center gap-1"><input aria-label="Student minutes" type="number" min="0" step="15" value={ms.minutes} onChange={(e) => setMs({ minutes: e.target.value })} className="w-full px-1 py-1 border border-slate-300 rounded" /> min</label>
                               <label className="col-span-1 flex items-center gap-0.5" title="Points in the gradebook. Leave blank on the last milestone to use the rubric total."><input aria-label="Milestone points" type="number" min="0" value={ms.points ?? ""} placeholder={String(CE.milestonePoints(p, { ...ms, points: "" }))} onChange={(e) => setMs({ points: e.target.value })} className="w-full px-1 py-1 border border-slate-300 rounded" /> pt</label>
                               <button type="button" aria-label="Remove milestone" onClick={() => update(p.id, { milestones: p.milestones.filter((x) => x.id !== ms.id) })} className="col-span-1 text-rose-600 font-bold">×</button>
+                              {i < p.milestones.length - 1 && (
+                                <label className="col-span-12 flex items-center gap-1.5 text-[11px] text-slate-600 pl-3">How it’s used in the final product
+                                  <input data-milestone-feeds={ms.id} value={ms.feeds || ""} placeholder="e.g., Your evidence table becomes the body of the final product." onChange={(e) => setMs({ feeds: e.target.value })} className="flex-1 min-w-0 px-2 py-0.5 border border-slate-300 rounded text-slate-900" />
+                                </label>
+                              )}
                               {(early || late) && (
                                 <p className="col-span-12 text-[11px] text-rose-700 -mt-0.5" data-milestone-warning={ms.id}>
                                   ⚠ Module {ms.module} is {early ? "before the project starts (Module " + p.startModule + ")" : "after the project is due (Module " + p.dueModule + ")"}.{" "}
@@ -2136,6 +2141,18 @@
                         })}
                         <button type="button" onClick={() => update(p.id, { milestones: [...(p.milestones || []), { id: CE.uid("ms"), title: "Milestone", module: p.dueModule, deliverable: "", minutes: 60 }] })} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Add milestone</button>
                       </div>
+                      {hasAi && (
+                        <div className="mt-1.5 text-[11px] text-slate-600">
+                          <button type="button" data-milestones-ai disabled={busyId === p.id} className="font-semibold text-indigo-700 hover:underline disabled:opacity-50" onClick={async () => {
+                            setBusyId(p.id); setDraftNotice(null);
+                            try {
+                              const patch = await onAiDraft(p, "milestones");
+                              if (patch) { update(p.id, patch); setDraftNotice({ id: p.id, text: "Milestones rewritten so each one becomes part of the final product. The description and rubric weren't changed." }); }
+                            } finally { setBusyId(null); }
+                          }}>Rewrite the milestones to build toward the final product (AI)</button>
+                          {p.formatChoice && p.formatChoice.on ? " They'll work for every format students can choose." : ""}
+                        </div>
+                      )}
                       <p className="text-[10px] text-slate-500 mt-1">Suggested student times are this app&rsquo;s assumptions; adjust them to your project. Each milestone becomes its own graded assignment in the Canvas export, worth the points shown (a blank final milestone uses the rubric total).</p>
                     </div>
                     <div className="rounded-md border border-slate-200 p-2.5 space-y-2" data-format-choice={p.id}>
@@ -2164,7 +2181,7 @@
                             {CE.FORMAT_LIBRARY.filter((f) => !(p.formatChoice.formats || []).some((x) => x.id === f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                             <option value="custom">Something else (edit it after adding)</option>
                           </select>
-                          <p className="text-[10px] text-slate-500">Keep each format to about the same amount of work. Students submit to the final milestone, which accepts files, text, recordings and links.</p>
+                          <p className="text-[10px] text-slate-500">Keep each format to about the same amount of work. Students submit to the final milestone, which accepts files, text, recordings and links. If you already have milestones, check that they suit every format, or have the AI rewrite them (under Milestones).</p>
                         </div>
                       )}
                     </div>
@@ -6871,18 +6888,27 @@
           minutes: parseFloat(m.minutes),
           basis: m.title + " (your estimate)"
         }));
-      const handleAiDraftProject = async (p) => {
-        if (await busyElsewhere("Drafting the project", () => handleAiDraftProject(p))) return null;
+      // only: "milestones" rewrites just those, keeping the description and rubric.
+      const handleAiDraftProject = async (p, only = "") => {
+        if (await busyElsewhere("Drafting the project", () => handleAiDraftProject(p, only))) return null;
         const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
+        const cur = (p.milestones || []).map((m) => "Module " + m.module + ": " + m.title + " (" + m.deliverable + ")").join("; ");
         const prompt =
-          "Draft a multi-week college course project.\nCourse: " + studio.courseCode + " - " + studio.courseTitle + "\n" +
+          (only ? "Rewrite the milestones of a multi-week college course project.\nCourse: " : "Draft a multi-week college course project.\nCourse: ") + studio.courseCode + " - " + studio.courseTitle + "\n" +
           "Project title: " + p.title + "\nRuns from Module " + p.startModule + " to Module " + p.dueModule + " of " + modules.length + ".\n" +
-          "Outcomes it assesses: " + outs.map((o) => o.description || o.label).join(" | ") + "\n" +
+          "Outcomes it assesses:\n" + outs.map((o, i) => (i + 1) + ". " + (o.description || o.label)).join("\n") + "\n" +
           "Readings in those modules: " + modules.filter((m) => m.moduleNumber >= p.startModule && m.moduleNumber <= p.dueModule).flatMap((m) => m.oerReadings || []).join("; ") + "\n" +
-          (p.description ? "Instructor's notes: " + p.description + "\n" : "") +
-          'Return JSON {"description":"for students, 120-200 words","milestones":[{"title":"...","module":N,"deliverable":"...","minutes":N}],"rubric":[{"criterion":"...","description":"...","points":N}]}. ' +
+          (only ? (p.description ? "Project description (keep to it): " + p.description + "\n" : "")
+            // The AI's own last draft isn't the instructor's wishes: a new draft starts over from the outcomes chosen now.
+            : p.description && p.description !== p.aiDescription ? "The instructor's description or notes. Keep their idea, scenario and requirements, and build the assignment from them: " + p.description + "\n"
+            : p.description ? "Write a different scenario from this earlier draft: " + p.description.slice(0, 300) + "\n" : "") +
+          (only ? "" : window.CourseExtras.projectPrompt(outs)) +
+          (only && cur ? "Current milestones; keep what works, and their modules where you can: " + cur + "\n" : "") +
+          window.CourseExtras.milestonePrompt(p) +
+          "Return JSON {" + (only ? "" : '"situation":"...","task":"...","product":"...","mustInclude":["..."],"choices":"...",') + '"milestones":[{"title":"...","module":N,"deliverable":"...","feeds":"...","minutes":N}]' + (only ? "" : ',"rubric":[{"criterion":"...","description":"...","points":N}]') + "}. " +
+          (only ? "" : "Together, the earlier milestones must produce everything in mustInclude. Rubric criteria grade those pieces of work, by what a strong one does. ") +
           "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
-        aiWait("AI drafting your project", "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “" + p.title + "”…", 10, 88, 20);
+        aiWait("AI drafting your project", (only ? "Rewriting the milestones for “" : "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “") + p.title + "”…", 10, 88, 20);
         try {
           const res = await aiCall(prompt);
           const d = res?.data;
@@ -6891,12 +6917,15 @@
           const CE = window.CourseExtras;
           const clamp = (n) => Math.max(p.startModule, Math.min(p.dueModule, parseInt(n, 10) || p.dueModule));
           const draft = {
-            description: d.description || p.description,
-            milestones: Array.isArray(d.milestones) && d.milestones.length ? d.milestones.map((m) => ({ id: CE.uid("ms"), title: m.title || "Milestone", module: clamp(m.module), deliverable: m.deliverable || "", minutes: parseInt(m.minutes, 10) || 60 })) : p.milestones,
+            description: CE.descriptionFromAi(d) || p.description,
+            aiDescription: CE.descriptionFromAi(d) || p.aiDescription || "",
+            milestones: Array.isArray(d.milestones) && d.milestones.length ? d.milestones.map((m) => ({ id: CE.uid("ms"), title: m.title || "Milestone", module: clamp(m.module), deliverable: m.deliverable || "", feeds: String(m.feeds || "").trim(), minutes: parseInt(m.minutes, 10) || 60 })).sort((a, b) => a.module - b.module) : p.milestones,
             rubric: Array.isArray(d.rubric) && d.rubric.length ? d.rubric.map((r) => ({ id: CE.uid("rb"), criterion: r.criterion || "Criterion", description: r.description || "", points: parseInt(r.points, 10) || 10 })) : p.rubric
           };
           await completeProgress("Done: milestones placed.");
-          return draft;
+          if (only) return { milestones: draft.milestones };
+          // The new rubric keeps the criterion for communicating in the chosen format.
+          return p.formatChoice && p.formatChoice.on ? { ...draft, rubric: CE.withFormatChoice({ ...p, ...draft }, true, studio.courseCode + " " + studio.courseTitle).rubric } : draft;
         } catch (err) {
           if (err && err.cancelled) studio.setStatusBanner("Cancelled.");
           else studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error") + ". Click Draft with AI on the project to try again.");
@@ -7763,6 +7792,7 @@
         (studio.graph.nodes || []).map((n) => (studio.aiAuditMap?.[n.id]?.aiReview?.at) || "").sort()
       ]), [safeOerSources, studio.graph.nodes, studio.aiAuditMap]);
       const readingsSettled = studio.generatedModulePlan?.readingsSettledFor;
+      const waitingForCheck = safeOerSources.some((x) => x.coveragePending);
       const allReadingProposals = useMemo(() => {
         const audit = studio.aiAuditMap || {};
         const titles = safeOerSources.map((x) => String(x.title || "")).filter(Boolean);
@@ -7804,14 +7834,14 @@
         }).filter(Boolean);
         return out;
       }, [modules, studio.aiAuditMap, safeOerSources, moduleAssessments]);
-      const readingProposals = readingsSettled == null || readingsSettled === coverageFingerprint ? [] : allReadingProposals;
+      const readingProposals = waitingForCheck || readingsSettled == null || readingsSettled === coverageFingerprint ? [] : allReadingProposals;
       // Settled: a course opened for the first time since this rule, or nothing left to suggest.
       useEffect(() => {
-        if (!studio.generatedModulePlan || !modules.length) return;
+        if (!studio.generatedModulePlan || !modules.length || (waitingForCheck && readingsSettled != null)) return;
         if (readingsSettled == null || (!allReadingProposals.length && readingsSettled !== coverageFingerprint)) {
           studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, readingsSettledFor: coverageFingerprint } : prev));
         }
-      }, [coverageFingerprint, allReadingProposals.length, readingsSettled == null]);
+      }, [coverageFingerprint, allReadingProposals.length, readingsSettled == null, waitingForCheck]);
 
       // Fills only modules with no real reading yet and no assessments built.
       const syncModuleReadings = (nextSources, nextAudit) => {
@@ -7908,15 +7938,49 @@
         setSelectedProposals(null);
       };
 
+      // After adding books: one step to check coverage, when the instructor is ready.
+      const renderCoverageStep = () => {
+        if (!pendingBooks.length || !(studio.graph.nodes || []).length) return null;
+        const n = pendingBooks.length;
+        const hasKey = Boolean(studio.apiKey);
+        const kw = checkChoice.keyword, ai = hasKey && checkChoice.ai;
+        return (
+          <section className="bg-white border-2 border-indigo-300 rounded-xl p-4 shadow-sm space-y-3 text-xs" data-coverage-step aria-labelledby="coverage-step-title">
+            <div>
+              <h3 id="coverage-step-title" className="text-sm font-bold text-slate-900">Done adding materials? Check coverage</h3>
+              <p className="text-[12px] text-slate-600">{n === 1 ? "“" + pendingBooks[0].title + "” hasn't been checked" : n + " books haven't been checked"} against your outcomes yet. Add everything you plan to use first, then check once. No module readings change; you can fill them from the results afterward.</p>
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="sr-only">How to check</legend>
+              <label className="flex items-start gap-2"><input type="checkbox" data-check-keyword className="mt-0.5" checked={kw} onChange={(e) => setCheckChoice((c) => ({ ...c, keyword: e.target.checked }))} />
+                <span><strong className="text-slate-900">Keyword check</strong><span className="block text-slate-600">Finds sections that use the words in each outcome. Takes seconds, runs in your browser, no AI.</span></span></label>
+              <label className="flex items-start gap-2"><input type="checkbox" data-check-ai className="mt-0.5" disabled={!hasKey} checked={ai} onChange={(e) => setCheckChoice((c) => ({ ...c, ai: e.target.checked }))} />
+                <span><strong className="text-slate-900">AI review</strong>{hasKey ? "" : " (set up AI, top right, to use this)"}<span className="block text-slate-600">Compares each outcome with each book’s outline by meaning. Usually under a minute a book; uses your AI key.</span></span></label>
+            </fieldset>
+            <button type="button" data-check-coverage disabled={(!kw && !ai) || isAuditingOer || isAiReviewing} onClick={() => runCoverageCheck({ keyword: kw, ai })} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50">{kw && ai ? "Check with both" : ai ? "Check with AI" : "Check by keyword"}</button>
+          </section>
+        );
+      };
+
       const renderReadingProposals = (compact = false) => {
+        if (compact && pendingBooks.length && (studio.graph.nodes || []).length) {
+          return (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs flex items-center justify-between gap-3 flex-wrap" data-coverage-waiting>
+              <span><strong>{pendingBooks.length === 1 ? "1 book hasn't" : pendingBooks.length + " books haven't"} been checked for coverage.</strong> When you've added everything, check coverage, then fill your module readings from it.</span>
+              <button type="button" onClick={goToCoverageCheck} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Go to the check →</button>
+            </div>
+          );
+        }
         if (!readingProposals.length) return null;
+        // Modules with no reading yet: filling them, not changing them.
+        const fillOnly = readingProposals.every((p) => !p.before.length);
         const sel = selectedProposals || new Set(readingProposals.map((p) => p.moduleNumber));
         const toggle = (n) => { const next = new Set(sel); next.has(n) ? next.delete(n) : next.add(n); setSelectedProposals(next); };
         const nums = readingProposals.map((p) => p.moduleNumber).filter((n) => sel.has(n));
         if (compact) {
           return (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs flex items-center justify-between gap-3 flex-wrap" data-reading-proposals-notice>
-              <span><strong>{readingProposals.length} module{readingProposals.length === 1 ? " has" : "s have"} suggested reading changes</strong> from the latest coverage check. Nothing changes until you apply them.</span>
+              <span><strong>{readingProposals.length} module{readingProposals.length === 1 ? " has" : "s have"} suggested {fillOnly ? "readings" : "reading changes"}</strong> from the latest coverage check. Nothing changes until you apply them.</span>
               <button type="button" onClick={() => setActiveTab("oer")} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">Review suggestions →</button>
             </div>
           );
@@ -7924,8 +7988,8 @@
         return (
           <div className="bg-white border-2 border-amber-300 rounded-xl p-4 shadow-sm space-y-3 text-xs" data-reading-proposals>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Suggested reading changes ({readingProposals.length})</h3>
-              <p className="text-[11px] text-slate-600">Based on the latest {readingProposals.some((p) => p.fromAi) ? "AI review (and keyword check where the AI didn't pick a match)" : "keyword check"}. Module readings only change when you apply them.</p>
+              <h3 className="text-sm font-bold text-slate-900">{fillOnly ? "Fill module readings" : "Suggested reading changes"} ({readingProposals.length})</h3>
+              <p className="text-[11px] text-slate-600">Based on the latest {readingProposals.some((p) => p.fromAi) ? "AI review (and keyword check where the AI didn't pick a match)" : "keyword check"}. {fillOnly ? "Untick any module you'd rather fill yourself." : "Module readings only change when you apply them."}</p>
             </div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
               {readingProposals.map((p) => (
@@ -7948,8 +8012,8 @@
               ))}
             </ul>
             <div className="flex items-center justify-end gap-2 flex-wrap">
-              <button type="button" disabled={!nums.length} onClick={() => dismissReadingProposals(nums)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-40">Keep current readings</button>
-              <button type="button" disabled={!nums.length} data-apply-readings onClick={() => requestApplyReadings(nums)} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-40">Apply to {nums.length} module{nums.length === 1 ? "" : "s"}</button>
+              <button type="button" disabled={!nums.length} onClick={() => dismissReadingProposals(nums)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-40">{fillOnly ? "I'll add them myself" : "Keep current readings"}</button>
+              <button type="button" disabled={!nums.length} data-apply-readings onClick={() => requestApplyReadings(nums)} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-40">{fillOnly ? "Fill" : "Apply to"} {nums.length} module{nums.length === 1 ? "" : "s"}</button>
             </div>
           </div>
         );
@@ -8071,11 +8135,14 @@
         return results;
       };
 
-      // Check coverage automatically when outcomes haven't been checked against the
-      // current OER (first visit, an older saved result, or newly added outcomes).
+      // Books added since the last coverage check. Adding a book checks nothing and changes no readings: the
+      // instructor adds everything first, then runs the check once from the OER Library.
+      const pendingBooks = safeOerSources.filter((x) => x.coveragePending);
+      // Outcomes added later, or results saved by an older version, are checked quietly against books that
+      // were already checked.
       const autoAuditRunning = useRef(false);
       useEffect(() => {
-        if (!safeOerSources.length || isAuditingOer || autoAuditRunning.current || !window.OerCoverage) return;
+        if (!safeOerSources.length || pendingBooks.length || isAuditingOer || autoAuditRunning.current || !window.OerCoverage) return;
         const nodes = studio.graph.nodes || [];
         const stale = nodes.filter((n) => studio.aiAuditMap?.[n.id]?.version !== 2);
         if (!stale.length) return;
@@ -8114,43 +8181,46 @@
         await attachSource(added);
       };
 
-      // Books added since the last AI coverage check. The check doesn't start on its own (adding several books
-      // would start several); once the keyword check is done, a note offers to check the new ones together.
       const [isAiReviewing, setIsAiReviewing] = useState(false);
-      const unreviewedRef = useRef([]);
-      const [unreviewedTick, setUnreviewedTick] = useState(0);
-      const setPendingReviewSource = (id) => { if (id && !unreviewedRef.current.includes(id)) unreviewedRef.current = [...unreviewedRef.current, id]; setUnreviewedTick((t) => t + 1); };
-      useEffect(() => { unreviewedRef.current = []; }, [activeProjectId]);
-      // One banner after adding a book: the keyword check is done, the AI check is offered, readings are only suggested.
-      const showUnreviewedBanner = (ids, sources) => {
-        const names = ids.map((id) => (sources.find((x) => x.id === id) || {}).title).filter(Boolean);
-        studio.setStatusBanner((ids.length === 1 ? "Added “" + names[0] + "” and checked every outcome by keyword." : ids.length + " books added since the last AI coverage check; each was checked by keyword.") +
-          " The AI check hasn't reviewed " + (ids.length === 1 ? "it" : "them") + " yet.",
-          { label: ids.length === 1 ? "Check it with AI" : "Check these " + ids.length + " with AI", run: () => { unreviewedRef.current = []; handleAiCoverageReview(ids); } });
-      };
-      useEffect(() => {
-        const ids = unreviewedRef.current.filter((id) => safeOerSources.some((x) => x.id === id));
-        if (!unreviewedTick || !ids.length || isAuditingOer || aiProgress || isAiReviewing || !studio.apiKey) return;
-        showUnreviewedBanner(ids, safeOerSources);
-      }, [unreviewedTick, isAuditingOer, Boolean(aiProgress), isAiReviewing]);
-      // Adds a source to the course, checks coverage and updates module readings.
+      // Adds a source to the course. Nothing is checked yet, and no module's readings change.
       const attachSource = async (added) => {
-        const nextSources = [...safeOerSources, added];
-        studio.setOerSources(nextSources);
-
-        setIsAuditingOer(true);
-        try {
-          const nextAudit = await runAuditWithProgress(nextSources, studio.graph.nodes, "Auditing outcomes against " + added.title);
-          studio.setAiAuditMap(nextAudit);
-          if (modules.length && modules.every((m) => Array.isArray(m.conceptIds))) syncModuleReadings(nextSources, nextAudit);
-          else rebuildPlan({ sources: nextSources, audit: nextAudit });
-          if (studio.apiKey && studio.graph.nodes.length) {
-            setPendingReviewSource(added.id);
-            showUnreviewedBanner(unreviewedRef.current.filter((id) => nextSources.some((x) => x.id === id)), nextSources);
-          } else studio.setStatusBanner("Added " + added.title + " and checked coverage for every outcome. Reading changes are only suggestions until you apply them on the OER Library tab.");
-        } finally {
-          setIsAuditingOer(false);
+        studio.setOerSources([...safeOerSources, { ...added, coveragePending: true }]);
+        studio.setStatusBanner("Added " + added.title + ". Add any other books, then check coverage once for all of them.", { label: "Go to the check", run: goToCoverageCheck });
+      };
+      const goToCoverageCheck = () => {
+        setActiveTab("oer");
+        setTimeout(() => { const el = document.querySelector("[data-coverage-step]"); if (el) { el.scrollIntoView({ block: "center" }); const b = el.querySelector("[data-check-coverage]"); if (b) b.focus({ preventScroll: true }); } }, 80);
+      };
+      // The check the instructor starts: by keyword, with AI, or both. Readings aren't touched; suggestions follow.
+      const [checkChoice, setCheckChoice] = useState({ keyword: true, ai: true });
+      const runCoverageCheck = async ({ keyword, ai }) => {
+        const useAi = ai && Boolean(studio.apiKey);
+        if (!keyword && !useAi) return;
+        if (await busyElsewhere("The coverage check", () => runCoverageCheck({ keyword, ai }))) return;
+        const outs = studio.graph.nodes || [];
+        const reviewedBefore = outs.some((n) => (studio.aiAuditMap || {})[n.id]?.aiReview);
+        const newIds = pendingBooks.map((x) => x.id);
+        let audit = studio.aiAuditMap || {};
+        if (keyword) {
+          setIsAuditingOer(true);
+          try {
+            const next = await runAuditWithProgress(safeOerSources, outs, "Checking outcomes by keyword");
+            // Earlier AI judgments stay with their outcomes.
+            audit = Object.fromEntries(Object.entries(next).map(([id, a]) => [id, audit[id]?.aiReview && !a.aiReview ? { ...a, aiReview: audit[id].aiReview } : a]));
+            settleCheck(audit);
+          } finally { setIsAuditingOer(false); }
+          // The keyword check's window closes before the AI review opens its own.
+          for (let i = 0; i < 40 && aiProgressRef.current; i++) await new Promise((r) => setTimeout(r, 50));
         }
+        // With books already reviewed, only the new ones go to the AI.
+        const done = useAi ? await handleAiCoverageReview(reviewedBefore && newIds.length ? newIds : null, audit) : true;
+        if (done) studio.setStatusBanner("Checked coverage for all " + outs.length + " outcomes. No readings have changed.");
+      };
+      // Saves a finished check: every book counts as checked, and reading suggestions are offered from it.
+      const settleCheck = (audit) => {
+        studio.setAiAuditMap(audit);
+        studio.setOerSources((list) => (list || []).map(({ coveragePending, ...x }) => x));
+        studio.setGeneratedModulePlan((prev) => (prev ? { ...prev, readingsSettledFor: "" } : prev));
       };
 
       // ---- Adding a resource by link or file (assets/oer-ingest.js) ----
@@ -8318,35 +8388,21 @@
         // stop pointing at the removed source. Faculty edits are kept.
         setIsAuditingOer(true);
         try {
-          const nextAudit = nextSources.length
-            ? await runAuditWithProgress(nextSources, studio.graph.nodes, "Re-checking outcomes without " + (removed?.title || "that source"))
+          // Books still waiting for the coverage check stay out of it.
+          const checkedSources = nextSources.filter((x) => !x.coveragePending);
+          const nextAudit = checkedSources.length && Object.keys(studio.aiAuditMap || {}).length
+            ? await runAuditWithProgress(checkedSources, studio.graph.nodes, "Re-checking outcomes without " + (removed?.title || "that source"))
             : {};
           studio.setAiAuditMap(nextAudit);
-          syncModuleReadings(nextSources, nextAudit);
           studio.setStatusBanner("Removed " + (removed?.title || "OER source") + ". Modules that used it are listed under Suggested reading changes; nothing changes until you apply.");
         } finally {
           setIsAuditingOer(false);
         }
       };
 
-      const handleRunOerCoverageAudit = async () => {
-        if (!safeOerSources.length) {
-          studio.setStatusBanner("Add at least one OER textbook or resource first.");
-          return;
-        }
-        setIsAuditingOer(true);
-        try {
-          const nextAudit = await runAuditWithProgress(
-            safeOerSources,
-            studio.graph.nodes,
-            "Checking outcome coverage"
-          );
-          studio.setAiAuditMap(nextAudit);
-          syncModuleReadings(safeOerSources, nextAudit);
-          studio.setStatusBanner("Checked coverage for all " + studio.graph.nodes.length + " outcomes.");
-        } finally {
-          setIsAuditingOer(false);
-        }
+      const handleRunOerCoverageAudit = () => {
+        if (!safeOerSources.length) { studio.setStatusBanner("Add at least one OER textbook or resource first."); return; }
+        return runCoverageCheck({ keyword: true, ai: false });
       };
 
       // Optional AI review of coverage: judges meaning, not shared words. Each resource is reviewed
@@ -8360,10 +8416,9 @@
       useEffect(() => { setAiReviewSummary(null); setExpandedOutcomes(new Set()); }, [activeProjectId]);
       const COVERAGE_RANK = { covered: 2, partial: 1, not_covered: 0 };
       // onlySourceIds: re-review just these resources (e.g. ones that failed) and merge.
-      const handleAiCoverageReview = async (onlySourceIds = null) => {
+      const handleAiCoverageReview = async (onlySourceIds = null, baseAudit = null) => {
         if (!studio.apiKey || !safeOerSources.length || !studio.graph.nodes.length) return;
-        if (await busyElsewhere("The coverage check", () => handleAiCoverageReview(onlySourceIds))) return;
-        if (!onlySourceIds) unreviewedRef.current = [];
+        if (await busyElsewhere("The coverage check", () => handleAiCoverageReview(onlySourceIds, baseAudit))) return;
         const outs = studio.graph.nodes;
         const sources = onlySourceIds ? safeOerSources.filter((x) => onlySourceIds.includes(x.id)) : safeOerSources;
         if (!sources.length) return;
@@ -8467,7 +8522,7 @@
           const failed = results.filter((r) => !r.rows).map((r) => ({ id: r.src.id, title: r.src.title || "Resource", error: r.error }));
           if (!ok.length) throw Object.assign(new Error("No resource could be reviewed."), { failed });
           setTask("compare", { status: "running", since: Date.now(), expect: 1 });
-          const next = { ...(studio.aiAuditMap || {}) };
+          const next = { ...(baseAudit || studio.aiAuditMap || {}) };
           const keywordVerdict = (st) => (st === "full" ? "covered" : st === "partial" ? "partial" : "not_covered");
           let agree = 0, differ = 0, reviewed = 0;
           const redoIds = new Set(sources.map((x) => x.id));
@@ -8496,11 +8551,12 @@
               }
             };
           });
-          studio.setAiAuditMap(next);
+          settleCheck(next);
           setTask("compare", { status: "done" });
           const allTitles = Array.from(new Set(Object.values(next).flatMap((e) => (e.aiReview?.perSource || []).map((x) => x.sourceTitle))));
           setAiReviewSummary({ at: new Date().toISOString(), reviewed, agree, differ, sources: allTitles, failed });
           await completeProgress(failed.length ? "Done, but " + failed.length + " resource" + (failed.length === 1 ? "" : "s") + " couldn't be reviewed." : "Review complete.");
+          return true;
         } catch (err) {
           if (err && err.cancelled) setAiReviewSummary(null);
           else setAiReviewSummary({ error: "The AI review didn't work" + (err && err.message ? " (" + String(err.message).replace(/\.$/, "").slice(0, 160) + ")" : "") + ".", failed: err.failed || [] });
@@ -9001,12 +9057,12 @@
           courseProjects.forEach((p) => {
             const outs = (studio.graph.nodes || []).filter((n) => (p.outcomeIds || []).includes(n.id));
             const body =
-              (p.description ? CE.esc(p.description).split("\n\n").map((t) => "<p>" + t + "</p>").join("") : "") +
+              CE.descriptionHtml(p.description) +
               (outs.length ? "<h2>Outcomes</h2><ul>" + outs.map((o) => "<li>" + CE.esc(o.description || o.label) + "</li>").join("") + "</ul>" : "") +
               "<h2>Schedule</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><thead><tr><th scope='col'>Module</th><th scope='col'>Milestone</th><th scope='col'>What to submit</th><th scope='col'>Points</th></tr></thead><tbody>" +
               (p.milestones || []).slice().sort((a, b) => a.module - b.module).map((ms) => {
                 const mm = modByNum(ms.module);
-                return "<tr><td>Module " + ms.module + (mm?.pacing ? " (" + CE.esc(mm.pacing) + ")" : "") + "</td><td>" + CE.esc(ms.title) + "</td><td>" + CE.esc(ms.deliverable || "") + "</td><td>" + CE.milestonePoints(p, ms) + "</td></tr>";
+                return "<tr><td>Module " + ms.module + (mm?.pacing ? " (" + CE.esc(mm.pacing) + ")" : "") + "</td><td>" + CE.esc(ms.title) + "</td><td>" + CE.esc(ms.deliverable || "") + (ms.feeds ? "<br><em>In your final product:</em> " + CE.esc(ms.feeds) : "") + "</td><td>" + CE.milestonePoints(p, ms) + "</td></tr>";
               }).join("") + "</tbody></table>" +
               CE.formatChoiceHtml(p) +
               CE.rubricHtml(p);
@@ -9028,6 +9084,7 @@
                 const html =
                   "<p><strong>Part of the multi-week project <a href='" + (projectPage[p.id] ? projectPage[p.id].link : "#") + "'>" + CE.esc(p.title) + "</a>.</strong></p>" +
                   "<p>" + CE.esc(ms.deliverable || ms.title) + "</p>" +
+                  (ms.feeds && !isFinal ? "<p><strong>How this builds your final product:</strong> " + CE.esc(ms.feeds) + "</p>" : "") +
                   (ms.minutes ? "<p><em>Estimated time: about " + Math.round(ms.minutes) + " minutes.</em></p>" : "") +
                   (isFinal ? CE.formatChoiceHtml(p, "h3") : "") +
                   (isFinal ? CE.rubricHtml(p) : "") +
@@ -10460,7 +10517,7 @@
                     {busyAsk.kind === "done"
                       ? <>The summary for <strong>{busyAsk.running}</strong> is still open{progressMinimized ? " (the green chip in the corner)" : ""}. Close it and start <strong>{busyAsk.what}</strong>?</>
                       : busyAsk.kind === "window"
-                        ? <><strong>{busyAsk.running}</strong> is still running{progressMinimized ? " (it\u2019s the chip in the corner)" : ""}. AI jobs like this run one at a time, so <strong>{busyAsk.what}</strong> can\u2019t start yet.{busyAsk.canQueue ? " It can start on its own as soon as this one is done." : ""}</>
+                        ? <><strong>{busyAsk.running}</strong> is still running{progressMinimized ? " (it\u2019s the chip in the corner)" : ""}. AI jobs like this run one at a time, so <strong>{busyAsk.what}</strong> can’t start yet.{busyAsk.canQueue ? " It can start on its own as soon as this one is done." : ""}</>
                         : <><strong>{busyAsk.running}</strong> is still running. <strong>{busyAsk.what}</strong> can start now, but both will share your AI key{window.AiProviders && window.AiProviders.isFreeTier && window.AiProviders.isFreeTier() ? ", whose free tier allows only about 10 requests a minute," : ""} so each will take longer.</>}
                   </p>
                   <div className="flex flex-wrap gap-2 justify-end">
@@ -13140,6 +13197,9 @@
                         const part = nodes.filter((n) => st(n) === "partial").length;
                         const ai = nodes.filter((n) => { const r = (studio.aiAuditMap || {})[n.id]?.aiReview; return r && r.verdict === "covered"; }).length;
                         const hasAi = nodes.some((n) => (studio.aiAuditMap || {})[n.id]?.aiReview);
+                        const hasKeyword = nodes.some((n) => { const a = (studio.aiAuditMap || {})[n.id]; return a && a.version === 2 && a.status !== "unchecked"; });
+                        if (!hasKeyword && !hasAi) return <p className="text-sm text-slate-800 mt-2" data-coverage-headline>Coverage hasn't been checked yet.</p>;
+                        if (!hasKeyword) return <p className="text-sm text-slate-800 mt-2" data-coverage-headline>The AI review rates <strong>{ai} of {nodes.length}</strong> outcomes covered. Open the sections to confirm.</p>;
                         return (
                           <p className="text-sm text-slate-800 mt-2" data-coverage-headline>
                             <strong>{full + part} of {nodes.length}</strong> outcomes share key words with a section of your books ({full} strongly, {part} partly){hasAi ? <>; the AI review rates <strong>{ai}</strong> covered</> : <>. Shared words suggest a match; open the sections to confirm{studio.apiKey ? ", or run Review with AI" : ""}</>}.
@@ -13155,7 +13215,7 @@
                       >
                         {showAuditMethodology ? "Hide how it works" : "How the check works"}
                       </button>
-                      <button
+                      {!pendingBooks.length && <button
                         type="button"
                         onClick={handleRunOerCoverageAudit}
                         disabled={isAuditingOer}
@@ -13163,8 +13223,8 @@
                       >
                         {isAuditingOer && <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
                         {isAuditingOer ? "Checking Outcomes..." : "↻ Re-check Coverage"}
-                      </button>
-                      <button
+                      </button>}
+                      {!pendingBooks.length && <button
                         type="button"
                         data-ai-review
                         onClick={() => handleAiCoverageReview()}
@@ -13173,7 +13233,7 @@
                         className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
                       >
                         {isAiReviewing ? "Reviewing…" : "Review with AI"}
-                      </button>
+                      </button>}
                       {!studio.apiKey && <span className="text-[11px] text-slate-500 max-w-[9rem] leading-tight" data-ai-needs-key>AI review needs an AI key (Set up AI, top right).</span>}
                     </div>
                   </div>
@@ -13184,14 +13244,14 @@
                         <h3 className="text-sm font-bold text-slate-900">How coverage is checked</h3>
                         <button type="button" onClick={() => setShowAuditMethodology(false)} className="text-slate-500 hover:text-slate-700 font-bold">Hide ×</button>
                       </div>
-                      <p className="text-sm text-slate-800 font-semibold">There are two separate checks. The first runs on its own; the second is optional.</p>
+                      <p className="text-sm text-slate-800 font-semibold">There are two separate checks. Add your books first, then run either one or both.</p>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-methodology>
                         <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/40 p-3.5 space-y-1.5">
                           <div className="flex items-center gap-2">
                             <span className="w-7 h-7 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center">1</span>
                             <div>
                               <div className="font-bold text-emerald-900 text-sm">Keyword check</div>
-                              <div className="text-[11px] text-slate-600">Automatic · in your browser · no AI · button: ↻ Re-check Coverage</div>
+                              <div className="text-[11px] text-slate-600">In your browser · no AI · again later: ↻ Re-check Coverage</div>
                             </div>
                           </div>
                           <p className="leading-relaxed">Looks for each outcome&rsquo;s distinctive words in the book. Rare words count more than common ones, and words in a section title or learning objective count most.</p>
@@ -13203,7 +13263,7 @@
                             <span className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center">2</span>
                             <div>
                               <div className="font-bold text-indigo-900 text-sm">AI review</div>
-                              <div className="text-[11px] text-slate-600">Optional · uses your AI key · button: Review with AI</div>
+                              <div className="text-[11px] text-slate-600">Uses your AI key · again later: Review with AI</div>
                             </div>
                           </div>
                           <p className="leading-relaxed">Sends the AI each book&rsquo;s <strong>outline</strong>: every section&rsquo;s title, learning objectives, headings and key terms (see the table below). The AI compares each outcome with that outline by meaning rather than exact words, so it can tell that an outcome about &ldquo;measures of spread&rdquo; fits a section on variance and standard deviation even when they share no words.</p>
@@ -13453,12 +13513,14 @@
                                     const matched = studio.graph.nodes.filter((n) => (studio.nodeOerAuditMap[n.id]?.matches || []).some((m) => m.sourceId === src.id && n && studio.nodeOerAuditMap[n.id].status !== "uncovered")).length;
                                     return (
                                       <p className="text-[11px] text-slate-500">
-                                        {hasSections
+                                        {src.coveragePending
+                                          ? <strong className="text-indigo-800" data-book-pending>Not checked for coverage yet. {hasSections || src.contentId ? "" : "Only its chapter titles can be checked, so results will be weak. Upload the book for a real check."}</strong>
+                                          : hasSections
                                           ? "Checked section by section (OpenStax data). "
                                           : src.contentId
                                             ? (src.textSource === "pdf-pages" ? "Checked against the uploaded PDF in 5-page ranges (it has no bookmarks). " : "Checked against the full text" + (src.importedFrom ? " (" + src.importedFrom.split(":")[0] + ")" : "") + ". ")
                                             : "Only the chapter titles below can be checked, so results are weak. Upload the book for a real check. "}
-                                        <strong className="text-slate-700">Matches {matched} of {studio.graph.nodes.length} outcomes.</strong>
+                                        {!src.coveragePending && <strong className="text-slate-700">Matches {matched} of {studio.graph.nodes.length} outcomes.</strong>}
                                         {(() => {
                                           const bookLicense = hasSections && window.OerCoverage.BUNDLED_OPENSTAX[hasSections]?.license;
                                           return bookLicense && src.license !== bookLicense ? (
@@ -13498,6 +13560,8 @@
                         )}
                       </div>
 
+                      {renderCoverageStep()}
+
                       {renderReadingProposals()}
 
                       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3" data-coverage-results>
@@ -13507,7 +13571,7 @@
                             <p className="text-[11px] text-slate-500 max-w-2xl">
                               {Object.values(studio.aiAuditMap || {}).some((a) => a?.aiReview)
                                 ? "Showing the AI review for each outcome; the keyword check's evidence is under each one. Open the sections to confirm."
-                                : "Keyword check. Review with AI compares by meaning."}
+                                : (studio.graph.nodes || []).some((n) => (studio.aiAuditMap || {})[n.id]?.version === 2) ? "Keyword check. Review with AI compares by meaning." : "Results appear here after you check coverage."}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px]">
