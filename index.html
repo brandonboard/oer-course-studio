@@ -7,30 +7,30 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-02-28" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-01" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-28"></script>
+  <script defer src="assets/theme.js?v=2027-03-01"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-28"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-01"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-28"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-28"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-28"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-28"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-28"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-28"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-28"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-28"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-28"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-02-28"></script>
-  <script defer src="assets/reading-text.js?v=2027-02-28"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-28"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-28"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-28"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-28"></script>
-  <script defer src="assets/student-questions.js?v=2027-02-28"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-28"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-03-01"></script>
+  <script defer src="assets/ai-providers.js?v=2027-03-01"></script>
+  <script defer src="assets/studio-store.js?v=2027-03-01"></script>
+  <script defer src="assets/studio-shell.js?v=2027-03-01"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-03-01"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-01"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-01"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-01"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-03-01"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-03-01"></script>
+  <script defer src="assets/reading-text.js?v=2027-03-01"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-01"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-01"></script>
+  <script defer src="assets/slide-design.js?v=2027-03-01"></script>
+  <script defer src="assets/course-extras.js?v=2027-03-01"></script>
+  <script defer src="assets/student-questions.js?v=2027-03-01"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-03-01"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -4115,7 +4115,11 @@
             localStorage.setItem(PROJECTS_INDEX_KEY, JSON.stringify(next));
             return next;
           });
-        } catch (e) {}
+          return true;
+        } catch (e) {
+          console.error("Saving the course failed:", e);
+          return false;
+        }
       };
 
       const applyProjectSnapshotToWorkspace = (snap) => {
@@ -4197,14 +4201,21 @@
       const pendingSaveRef = useRef(null); // { id, snap }
       const saveTimerRef = useRef(null);
       const savedCourseIdRef = useRef(null); // the course the last save was for
+      const saveFailedRef = useRef(false); // the last save didn't fit in the browser's storage
+      const downloadBackupRef = useRef(() => {});
       const flushSave = () => {
         clearTimeout(saveTimerRef.current);
         const p = pendingSaveRef.current;
         pendingSaveRef.current = null;
         if (!p) return;
-        lastSavedBodyRef.current = bodyOf(p.snap);
-        saveProjectToStorage(p.id, p.snap);
-        studio.markSaved();
+        if (saveProjectToStorage(p.id, p.snap)) {
+          lastSavedBodyRef.current = bodyOf(p.snap);
+          studio.markSaved();
+          if (saveFailedRef.current) { saveFailedRef.current = false; studio.setStatusBanner("Saving works again. Your course is saved."); }
+        } else if (!saveFailedRef.current) {
+          saveFailedRef.current = true;
+          studio.setStatusBanner("Your latest changes are NOT saved: this browser's storage for the app is full. Download a backup now, then delete courses you don't need under Manage courses.", { label: "Download a backup", run: () => downloadBackupRef.current() });
+        }
       };
       const flushSaveRef = useRef(flushSave);
       flushSaveRef.current = flushSave;
@@ -5011,6 +5022,7 @@
         };
         // While the AI writes, each step starts when its own request is sent and ends when its work is done.
         // want: how many requests the step takes. The handle's sent() and done() count them.
+        let friendlyReason = (e) => String((e && e.message) || e || "").replace(/\.$/, "").slice(0, 160);
         const track = (id, want = 1) => {
           const t = steps.find((x) => x.id === id);
           let sent = 0, done = 0;
@@ -5018,7 +5030,7 @@
           return {
             sent: () => { sent = Math.min(want, sent + 1); if (t && t.status === "pending") { t.status = "running"; t.since = Date.now(); } show(); },
             part: () => { done = Math.min(want, done + 1); show(); },
-            end: (ok = true) => { if (t && t.status !== "done") { t.status = ok ? "done" : "failed"; t.prog = null; t.note = ""; if (!ok) t.failLine = "The AI didn't answer."; } paint(); }
+            end: (ok = true, why = null) => { if (t && t.status !== "done") { t.status = ok ? "done" : "failed"; t.prog = null; t.note = ""; if (!ok) t.failLine = "Not written: " + (why ? friendlyReason(why) : "the AI didn't answer") + "."; } paint(); }
           };
         };
         // Redoing or removing a part loses its edits; adding never does. (Restore the previous version undoes either.)
@@ -5188,12 +5200,14 @@
             // Short, plain reasons for the module note.
             const friendlyWhy = (err) => {
               const m = String((err && err.message) || err || "");
+              if (err && err.daily) return "today's free AI limit is used up; it resets at midnight Pacific time";
               if ((err && (err.truncated || err.badJson)) || /cut off|valid JSON/i.test(m)) return "the reply was cut off";
               if ((err && err.rateLimited) || /429|rate|limit/i.test(m)) return "the AI service's rate limit";
               if (/503|busy|overloaded/i.test(m)) return "the AI service was busy";
               if (/reply within|timed? ?out|no reply/i.test(m)) return "no reply in time";
               return m.replace(/\.$/, "").slice(0, 120) || "no usable reply";
             };
+            friendlyReason = friendlyWhy;
             const prev = existing || {};
             const doQuiz = wanted > 0 && (!retryParts || retryParts.includes("quiz"));
             const doCheck = plan.include.checkin !== false && (!retryParts || retryParts.includes("checkin"));
@@ -5319,14 +5333,14 @@
             const startPassage = () => (!doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + withText(outcomeText.join(" ")) + (readText ? "The passage you write must be new: don't retell or copy the reading.\n" : "") +
               passageKind.ask + "\nThen write exactly " + total(pCounts) + " questions about it: " + typeLine(pCounts) + ". Every question must need the passage" + (passageKind.id === "data" ? " or its table" : "") + " to answer, and must go beyond finding a sentence in it: ask students to interpret, infer, compare or apply this module's ideas to it.\n" +
               qRules + quizShape.replace('Return JSON: { "quiz": [', 'Return JSON: { "title": "...", "text": "the passage, with a blank line between paragraphs", ' + (passageKind.id === "data" ? '"dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, ' : "") + '"quiz": ['),
-              { onSent: passageStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => { passageStep.end(); return { ok: r && r.data }; }, (e) => { passageStep.end(false); if (e && e.cancelled) throw e; return { err: e }; }));
+              { onSent: passageStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => { passageStep.end(); return { ok: r && r.data }; }, (e) => { passageStep.end(false, e); if (e && e.cancelled) throw e; return { err: e }; }));
             let passagePromise = Promise.resolve(null);
             let passageBuilt = null;
             // Sent in the order the steps are listed, two at a time.
             const quizStep = track("assess:quiz", doQuiz ? batches.length : 1), checkStep = track("assess:check"), workStep = track("assess:work");
-            const ending = (step, p) => p.then((x) => { step.end(); return x; }, (e) => { step.end(false); throw e; });
+            const ending = (step, p) => p.then((x) => { step.end(); return x; }, (e) => { step.end(false, e); throw e; });
             const firstWork = [
-              doQuiz ? Promise.all(batches.map((b) => askBatch(b, 0, quizPrompt, quizStep).then((x) => { quizStep.part(); return x; }))).then((x) => { quizStep.end(!x.some((y) => y.fails.length)); return x; }) : Promise.resolve(null),
+              doQuiz ? Promise.all(batches.map((b) => askBatch(b, 0, quizPrompt, quizStep).then((x) => { quizStep.part(); return x; }))).then((x) => { const f = x.flatMap((y) => y.fails)[0]; quizStep.end(!f, f && f.err); return x; }) : Promise.resolve(null),
               doCheck ? ending(checkStep, aiCall(checkPrompt, { onSent: checkStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })) : Promise.resolve(null),
               writtenPrompt && doW ? ending(workStep, aiCall(writtenPrompt, { onSent: workStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })) : Promise.resolve(null)
             ];
@@ -5410,7 +5424,7 @@
               const leftOut = dropped.length - replaced.length;
               bankSimilar = { dropped: dropped.length, replaced: replaced.length };
             }
-            if (doBank) bankStep.end(!aiMissed.some((m) => m.part === "bank"));
+            if (doBank) { const m = aiMissed.find((x) => x.part === "bank"); bankStep.end(!m, m && m.why); }
             if (doPassage) {
               const r = await passagePromise;
               const d = (r && r.ok) || {};
@@ -5498,11 +5512,20 @@
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
               aiMissed.push({ part: "written", keys: WRITTEN_KEYS.filter((k) => wantW(k)), kept: WRITTEN_KEYS.filter((k) => wantW(k)).every((k) => writtenOnly && prev[k] && !prev[k].template), what: [wantW("scenario") && "the case", wantW("discussion") && "the discussion", wantW("assignment") && "the written assignment", wantW("skills") && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:work"] });
             }
+            // The reply came back without some of the pieces it was asked for: say so, piece by piece.
+            if (writtenPrompt && wd && !wd.kept) {
+              const got = { scenario: Boolean(normalizeScenario(wd.scenario)), discussion: Boolean(wd.discussion && String(wd.discussion.prompt || "").trim()), assignment: Boolean(wd.assignment && String(wd.assignment.prompt || "").trim()), skills: Boolean(normalizeSkills(wd.skills)) };
+              const NAMES = { scenario: "the case", discussion: "the discussion", assignment: "the written assignment", skills: "the lab activity" };
+              const gone = WRITTEN_KEYS.filter((k) => wantW(k) && !got[k]);
+              gone.forEach((k) => { wd[k] = null; });
+              if (gone.length) aiMissed.push({ part: "written", keys: gone, kept: gone.every((k) => writtenOnly && prev[k] && !prev[k].template), what: gone.map((k) => NAMES[k]).join(", "), why: "the AI's reply left " + (gone.length === 1 ? "it" : "them") + " out", rows: ["assess:work"] });
+            }
             // An update removes the parts the plan no longer includes.
             if (upd && upd.remove.includes("quiz")) quiz = [];
             if (upd && upd.remove.includes("checkin")) checkIn = [];
             if (upd && upd.remove.includes("bank")) bank = [];
-            const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && !checkIn.some((q) => q.fromBook)) || (wd && !wd.kept);
+            const wroteSomething = (doQuiz && quiz.some((q) => freshKeys.has(qKey(q)) && !q.fromBook)) || (doCheck && checkIn.length > 0 && !aiMissed.some((m) => m.part === "checkin")) || Boolean(wd && !wd.kept && WRITTEN_KEYS.some((k) => wantW(k) && wd[k]));
+            if (!wroteSomething && aiMissed.length && !(retryParts && prev.aiWritten)) aiMissed.nothing = true;
             built = {
               ...base,
               quiz,
@@ -5520,6 +5543,7 @@
             };
             // A short note: what the AI wrote, what's missing and why, and what to do.
             const parts = [];
+            if (aiMissed.nothing) parts.push("The AI wrote nothing for this module.");
             if (wroteSomething || (retryParts && prev.aiWritten)) parts.push("Written by AI from your plan" + (plan.notes ? " and notes" : "") + "." + (noReading
               ? " No reading is attached to this module, so the AI wrote from general knowledge: check the facts, and add a reading students can study from."
               : thinReading
@@ -5531,7 +5555,7 @@
                 parts.push("The AI didn't write " + m.what + " (" + m.why + ")" +
                   (m.fromBookCount ? ", so the app filled in " + m.fromBookCount + " simpler question" + (m.fromBookCount === 1 ? "" : "s") + " itself, from the reading's key terms and objectives" : "") +
                   (still > 0 ? (m.fromBookCount ? " and " : ", so ") + still + (still === 1 ? " is" : " are") + " still missing" : "") + ".");
-              } else if (m.part === "checkin") parts.push("The AI didn't answer for the check-in (" + m.why + "), so the app made simpler check-in questions itself, from the reading's key terms and objectives.");
+              } else if (m.part === "checkin") parts.push("The AI didn't answer for the check-in (" + m.why + "), so " + (checkIn.length ? "the app made simpler check-in questions itself, from the reading's key terms and objectives." : "there isn't one yet."));
               else if (m.part === "passage") parts.push("The AI didn't write the passage with questions (" + m.why + "), so " + (m.kept ? "the one you had is still there." : "there's an empty one to fill in."));
               else if (m.part === "exam") parts.push("The AI didn't write " + m.what + " (" + m.why + "), so the exam is that much shorter than planned.");
               else if (m.part === "bank") parts.push("The AI didn't write " + m.what + " (" + m.why + ")" + (m.fromBookCount ? ", so the app filled in simpler questions itself, from the reading's key terms and objectives" : "") + ".");
@@ -5546,7 +5570,8 @@
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
             // Rows the AI didn't write show as not done in the checklist.
-            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "The AI didn't answer; " + (t.id === "assess:quiz" || t.id === "assess:check" ? "used the book instead." : t.id === "assess:bank" ? "try again later for those outcomes." : m.kept ? "kept the version you had." : t.id === "assess:passage" ? "there's an empty one to fill in." : t.id === "assess:exam" ? "the exam is shorter than planned." : "left a template to fill in."); } }));
+            aiMissed.forEach((m) => steps.forEach((t) => { if (m.rows.includes(t.id)) { t.status = "failed"; t.failLine = "Not written by the AI (" + m.why + "): " + (t.id === "assess:quiz" ? (m.missing > m.fromBookCount ? (built.quiz.length ? "the quiz is " + (m.missing - m.fromBookCount) + " short." : "there's no quiz yet.") : "simpler questions from the book are there instead.") : t.id === "assess:check" ? (checkIn.length ? "simpler questions from the book are there instead." : "there's no check-in yet.") : t.id === "assess:bank" ? (built.bank.length ? "the bank is smaller than planned." : "there's no question bank yet.") : m.kept ? "kept the version you had." : t.id === "assess:passage" ? "there's an empty one to fill in." : t.id === "assess:exam" ? "the exam is shorter than planned." : "there's a blank template to fill in."); } }));
+            paint();
           }
 
           if (!built && upd) {
@@ -5650,6 +5675,18 @@
               built[key] = { ...piece, rubric: kept ? prevA[key].rubric : (Array.isArray(piece.rubric) && piece.rubric.length ? CEr.normalizeRubric(piece.rubric, kind) : ((prevA[key] && prevA[key].rubric) || CEr.defaultRubric(kind))) };
             });
           }
+          // Whatever happened above, "done" has to mean it's there: anything planned that came out empty is reported.
+          if (studio.apiKey) {
+            const redone = (k) => !retryParts || retryParts.includes(k);
+            [["quiz", nQuiz > 0 && !(built.quiz || []).length, "the quiz", "assess:quiz"], ["bank", bankWanted(plan) && !(built.bank || []).some((q) => !q.studentWritten), "the question bank", "assess:bank"]]
+              .filter(([k, empty]) => empty && redone(k) && !aiMissed.some((m) => m.part === k)).forEach(([k, , what, row]) => {
+                aiMissed.push({ part: k, what, missing: nQuiz, fromBookCount: 0, why: "none of the AI's questions were usable", rows: [row] });
+                built.aiMissedParts = [...new Set([...(built.aiMissedParts || []), k])];
+                built.planNote = ((built.planNote || "") + " The AI's reply had no usable questions for " + what + ", so it's empty. Try again to have the AI write it.").trim();
+                steps.forEach((t) => { if (t.id === row) { t.status = "failed"; t.failLine = "None of the AI's questions were usable: it's empty."; } });
+              });
+            paint();
+          }
           // The version being replaced is kept (one level) so a rebuild can be undone.
           setModuleAssessments((prev) => {
             const old = prev[mod.moduleNumber];
@@ -5671,8 +5708,10 @@
           // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
           if (wantsActivity) {
             const activityStep = track("assess:activity");
-            await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true, onSent: activityStep.sent });
-            activityStep.end();
+            let activityOk = true;
+            await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true, onSent: activityStep.sent, onFail: () => { activityOk = false; } });
+            activityStep.end(activityOk);
+            if (!activityOk) { steps.forEach((t) => { if (t.id === "assess:activity") t.failLine = "Not written by the AI: a simple starting point is there instead."; }); paint(); }
           }
           if (batch) return { built, aiMissed, materialKinds, sections };
           const CEx = window.CourseExtras;
@@ -5682,7 +5721,7 @@
           if (aiMissed.length) {
             studio.setStatusBanner(
               "Module " + mod.moduleNumber + " is only partly built: the AI didn't answer for " + aiMissed.map((m) => m.what).join(" or ") +
-                " (" + aiMissed[0].why + "). " + (built.quiz.length ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText
+                " (" + aiMissed[0].why + "). " + (built.quiz.length || !plan.include.quiz ? "" : "The quiz has no questions yet. ") + "Its note explains what you have." + matText
             );
           } else {
             studio.setStatusBanner(
@@ -5692,16 +5731,18 @@
               + matText
             );
           }
-          const assessLine = aiMissed.length ? "Assessments partly built: see the module's note." : "Module " + mod.moduleNumber + "'s assessments are built.";
-          if (!materialKinds.length) {
-            await completeProgress(aiMissed.length ? "Partly built: see the module's note." : "Done: Module " + mod.moduleNumber + "'s assessments are built.");
+          const made = [(built.quiz || []).length && built.quiz.length + " quiz question" + (built.quiz.length === 1 ? "" : "s"), (built.bank || []).length && built.bank.length + " in the question bank", built.scenario && !built.scenario.template && "a case", built.discussion && !built.discussion.template && "a discussion", built.assignment && !built.assignment.template && "an assignment", built.skills && !built.skills.template && "a lab activity"].filter(Boolean).join(", ");
+          const assessLine = aiMissed.length ? (aiMissed.nothing ? "The AI wrote nothing for this module (" + aiMissed[0].why + ")." : "Only part of this module was built (" + aiMissed[0].why + ").") + (made ? " It has " + made + "." : "") : "Module " + mod.moduleNumber + "'s assessments are built.";
+          // Everything written: the window closes by itself. Anything missing: it stays open and says what.
+          if (!materialKinds.length && !aiMissed.length) {
+            await completeProgress("Done: Module " + mod.moduleNumber + " has " + (made || "everything in its plan") + ".");
             return { built, aiMissed, materialKinds };
           }
           // The same window carries on with the supporting materials, then stays open with one summary.
-          setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
+          if (materialKinds.length) setAiProgress((p) => (p ? { ...p, retry: null, phase: "materials", materialMods: [mod.moduleNumber],
             tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)),
             step: "Assessments done; now building supporting materials." } : p));
-          const mr = await runMaterialJob(mod, materialKinds, sections, { quiet: true });
+          const mr = materialKinds.length ? await runMaterialJob(mod, materialKinds, sections, { quiet: true }) : null;
           const matIssues = mr ? [...mr.partly.map((x) => x.label + " " + x.why), ...mr.notBuilt.map((x) => x.label + " not built")] : [];
           const message = assessLine + (mr ? " Supporting materials: " + mr.made.length + " ready" + (matIssues.length ? "; " + matIssues.join("; ") : "") + "." : "");
           const retryParts2 = missedPartsOf(aiMissed);
@@ -5709,7 +5750,8 @@
           const retryCount = aiMissed.length || matRedo.length ? 1 : 0;
           const choice = await new Promise((resolve) => {
             batchEndRef.current = resolve;
-            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount, retryLabel: "Try again for what's missing" } } : p));
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount, retryLabel: "Try again for what's missing", problem: Boolean(retryCount) },
+              tasks: (p.tasks || []).map((t) => (t.status === "running" || t.status === "pending" ? { ...t, status: "done" } : t)) } : p));
             notifyIfHidden(message);
           });
           batchEndRef.current = null;
@@ -5724,7 +5766,18 @@
         } catch (err) {
           if (batch) throw err;
           if (err && err.cancelled) studio.setStatusBanner("Cancelled. Module " + mod.moduleNumber + " wasn't changed.");
-          else studio.setStatusBanner("Building Module " + mod.moduleNumber + " didn't work: " + (err?.message || "unknown error"), { label: "Try again", run: () => handleGenerateModuleAssessment(mod, plan) });
+          else {
+            console.error("Building Module " + mod.moduleNumber + " failed:", err);
+            const why = "Module " + mod.moduleNumber + " wasn't built, and nothing in it changed: " + (err?.message || "unknown error");
+            const again = () => handleGenerateModuleAssessment(mod, plan, { ...opts, batch: undefined });
+            studio.setStatusBanner(why, { label: "Try again", run: again });
+            const choice = await new Promise((resolve) => {
+              batchEndRef.current = resolve;
+              setAiProgress({ title: "Module " + mod.moduleNumber + " wasn't built", tasks: steps.map((t) => ({ ...t, status: "failed", failLine: "Not saved." })), step: why, done: true, percent: 100, batchEnd: { retryCount: 1, retryLabel: "Try again", problem: true } });
+            });
+            batchEndRef.current = null;
+            if (choice === "retry") setTimeout(again, 50);
+          }
           return null;
         } finally {
           if (!batch) {
@@ -8182,7 +8235,7 @@
           const retryCount = new Set([...retryItems.map((x) => x.mod.moduleNumber), ...retryMats.map((x) => x.mod.moduleNumber)]).size;
           const choice = await new Promise((resolve) => {
             batchEndRef.current = resolve;
-            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount },
+            setAiProgress((p) => (p ? { ...p, wait: null, retry: null, done: true, percent: 100, step: message, batchEnd: { retryCount, problem: Boolean(retryCount) },
               tasks: (p.tasks || []).map((t) => (["done", "failed", "cancelled"].includes(t.status) ? t : { ...t, status: "cancelled" })) } : p));
             notifyIfHidden(message);
           });
@@ -8891,6 +8944,7 @@
               ? joinMeetings((Array.isArray(res && res.data && res.data.meetings) ? res.data.meetings : []).slice(0, nMeet).map((x) => [String((x && x.topic) || "").trim().replace(/[.\s]+$/, ""), String((x && x.activity) || "").trim()].filter(Boolean).join(". ").replace(/\s*\n\s*/g, " ")))
               : String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
+            if (callOpts.onFail) callOpts.onFail();
             if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + String(e?.message || "unknown error").replace(/[.\s]+$/, "") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
           } finally { setSuggestingActivity(null); }
         }
@@ -9583,11 +9637,11 @@
 
       const handleDownloadCourseJsonBackup = () => {
         flushSave();
-        let projectSnapshot = null;
-        try { projectSnapshot = JSON.parse(localStorage.getItem(PROJECT_DATA_PREFIX + activeProjectId) || "null"); } catch (e) {}
+        // From what's on screen, not the stored copy: a backup has to work when the browser's storage is full.
+        const projectSnapshot = buildCurrentProjectSnapshot(activeProjectId, isSampleCourse);
         const payload = {
           backupVersion: 1,
-          // The saved course exactly as stored, so Manage courses → Restore brings it back as it was.
+          // The course exactly as it's stored, so Manage courses → Restore brings it back as it was.
           projectSnapshot,
           exportedAt: new Date().toISOString(),
           courseCode: studio.courseCode,
@@ -9610,6 +9664,8 @@
         const imported = (remixData.sources || []).some((x) => x.contentId) || safeOerSources.some((x) => x.contentId);
         studio.setStatusBanner("Backup downloaded. To restore it, use Manage courses → Restore from a backup." + (imported ? " Text from books you imported as files is backed up separately on the Remix & Publish page (Backup Reader)." : ""));
       };
+
+      downloadBackupRef.current = handleDownloadCourseJsonBackup;
 
       const handleRestoreCourseBackup = async (file) => {
         if (!file) return;
@@ -10899,10 +10955,10 @@
               if (progressMinimized) {
                 return (
                   <button type="button" data-progress-chip onClick={() => setProgressMinimized(false)}
-                    className={"fixed bottom-4 right-4 z-[60] flex items-center gap-2 px-3.5 py-2 rounded-full shadow-xl border text-xs font-semibold " + (aiProgress.done ? "bg-emerald-600 border-emerald-700 text-white animate-pulse" : "bg-white border-indigo-200 text-indigo-900")}
+                    className={"fixed bottom-4 right-4 z-[60] flex items-center gap-2 px-3.5 py-2 rounded-full shadow-xl border text-xs font-semibold " + (aiProgress.done && aiProgress.batchEnd && aiProgress.batchEnd.problem ? "bg-amber-600 border-amber-700 text-white" : aiProgress.done ? "bg-emerald-600 border-emerald-700 text-white animate-pulse" : "bg-white border-indigo-200 text-indigo-900")}
                     title="Show the progress window" data-progress-tick={progressTick}>
                     {aiProgress.done ? <span aria-hidden="true">✓</span> : <span className="w-3 h-3 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />}
-                    {aiProgress.done ? "Done: see what happened" : (aiProgress.phase === "materials" ? "Building materials" : aiProgress.title) + " · " + Math.round(percent) + "%"}
+                    {aiProgress.done ? (aiProgress.batchEnd && aiProgress.batchEnd.problem ? "Not finished: see what's missing" : "Done: see what happened") : (aiProgress.phase === "materials" ? "Building materials" : aiProgress.title) + " · " + Math.round(percent) + "%"}
                     {queuedJob && <span className={"font-normal " + (aiProgress.done ? "text-emerald-50" : "text-slate-500")} data-queued-chip>· next: {queuedJob}</span>}
                   </button>
                 );
@@ -10911,18 +10967,20 @@
                 <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center z-[60] p-4" data-progress-tick={progressTick}>
                   <div className={"bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-indigo-100 space-y-4 " + (tasks || aiProgress.phase === "materials" ? "flex flex-col h-[min(38rem,calc(100dvh-2rem))]" : "max-h-[calc(100dvh-2rem)] overflow-y-auto")} data-progress-window>
                     <div className="flex items-center gap-3.5">
-                      {aiProgress.done
+                      {aiProgress.done && aiProgress.batchEnd && aiProgress.batchEnd.problem
+                        ? <div className="w-10 h-10 rounded-full bg-amber-600 text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden="true">!</div>
+                        : aiProgress.done
                         ? <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden="true">✓</div>
                         : <div className="w-10 h-10 rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin shrink-0" />}
                       <div>
                         <div className="text-[11px] font-semibold text-indigo-600 flex items-center gap-1.5">
                           {!aiProgress.done && <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />}
-                          {aiProgress.done ? "Done" : "Working"}
+                          {aiProgress.done ? (aiProgress.batchEnd && aiProgress.batchEnd.problem ? <span className="text-amber-800" data-not-finished>Not finished: some parts are missing</span> : "Done") : "Working"}
                         </div>
                         <h3 className="text-base font-bold text-slate-900">{aiProgress.title}</h3>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className={"flex items-center gap-2" + (aiProgress.done && aiProgress.batchEnd && aiProgress.batchEnd.problem ? " hidden" : "")}>
                       <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200" role="progressbar" aria-label={aiProgress.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
                         <div className={"h-full transition-all duration-500 ease-out rounded-full " + (aiProgress.done ? "bg-emerald-600" : "bg-indigo-600")} style={{ width: Math.max(2, percent) + "%" }} />
                       </div>
@@ -10961,7 +11019,7 @@
                               <span className="sr-only"> ({t.status === "done" ? "done" : t.status === "running" ? "in progress" : t.status === "failed" ? "failed" : t.status === "cancelled" ? "cancelled" : "waiting"})</span>
                               {(() => {
                                 const creep = (since, expect) => 1 - Math.exp(-Math.max(0, (now - since) / 1000) / Math.max(1, expect || 30));
-                                const pct = t.status === "done" || t.status === "failed" ? 100
+                                const pct = t.status === "done" ? 100 : t.status === "failed" ? 0 // nothing was made, so no bar
                                   : t.status === "running"
                                     ? (t.prog && t.prog.total ? ((t.prog.done + (t.prog.running || 1) * 0.92 * creep(t.prog.since, t.prog.expect)) / t.prog.total) * 100 : 92 * creep(t.since || now, t.expect))
                                     : 0;
@@ -10969,7 +11027,7 @@
                                 const color = t.status === "done" ? "bg-emerald-500" : t.status === "failed" ? "bg-rose-500" : t.status === "running" && r ? "bg-amber-500" : "bg-indigo-500";
                                 return (
                                   <span className="block h-1.5 w-full max-w-xs bg-slate-100 rounded-full overflow-hidden mt-1" aria-hidden="true" data-task-bar>
-                                    <span className={"block h-full rounded-full transition-all duration-500 " + color} style={{ width: Math.max(t.status === "pending" ? 0 : 3, Math.min(100, pct)) + "%" }} />
+                                    <span className={"block h-full rounded-full transition-all duration-500 " + color} style={{ width: Math.max(t.status === "pending" || t.status === "failed" ? 0 : 3, Math.min(100, pct)) + "%" }} />
                                   </span>
                                 );
                               })()}
