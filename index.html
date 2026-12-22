@@ -4,29 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-25" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-26" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-25"></script>
+  <script defer src="assets/theme.js?v=2027-02-26"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-25"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-26"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-25"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-25"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-25"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-25"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-25"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-25"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-25"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-25"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-25"></script>
-  <script defer src="assets/reading-text.js?v=2027-02-25"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-25"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-25"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-25"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-25"></script>
-  <script defer src="assets/student-questions.js?v=2027-02-25"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-25"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-26"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-26"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-26"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-26"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-26"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-26"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-26"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-26"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-26"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-02-26"></script>
+  <script defer src="assets/reading-text.js?v=2027-02-26"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-26"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-26"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-26"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-26"></script>
+  <script defer src="assets/student-questions.js?v=2027-02-26"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-26"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -904,6 +905,10 @@
         if (sentences.length >= 2) outcomes = sentences.slice(0, 12);
       }
 
+      // A clear list of outcomes under its own heading is used whole, as written.
+      const listed = window.SyllabusOutcomes.find(text);
+      if (listed.length >= 3) outcomes = listed.map(window.SyllabusOutcomes.tidy);
+
       if (!outcomes.length) {
         outcomes = ["Master foundational concepts and applied problem-solving in " + detectedCode];
       }
@@ -919,7 +924,7 @@
         courseTitle: detectedTitle,
         wasCodeFound,
         wasTitleFound,
-        outcomes: outcomes.slice(0, 14),
+        outcomes: listed.length >= 3 ? outcomes : outcomes.slice(0, 14),
         scheduleHints
       };
     }
@@ -4822,7 +4827,7 @@
         const wantKinds = Object.entries(plan.materials || {}).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).map(([k]) => k);
         // One row per thing being built. The assessments are written in one AI request, so their rows
         // run and finish together; each material is its own request.
-        const nQuiz = (() => { const c = questionCountsForPlan(plan); return c.multiple_choice + c.true_false + c.short_answer + c.matching; })();
+        const nQuiz = Object.values(questionCountsForPlan(plan)).reduce((t, n) => t + n, 0); // every question type
         // opts.retryParts: "quiz", "checkin" and/or "written": ask the AI again for just those, keep the rest.
         // ("questions", from modules built before the quiz was written in parts, means quiz + check-in.)
         // opts.rebuildParts: the instructor rebuilds just these from scratch and keeps the rest as it is:
@@ -5424,7 +5429,7 @@
               const left = bankSimilar.dropped - bankSimilar.replaced;
               parts.push(bankSimilar.dropped + " question bank question" + (bankSimilar.dropped === 1 ? " was" : "s were") + " too close to a quiz question or another bank question" +
                 (bankSimilar.replaced ? "; the AI rewrote " + (left ? bankSimilar.replaced : bankSimilar.dropped === 1 ? "it" : "them") : "") +
-                (left ? (bankSimilar.replaced ? ", and " : "; ") + left + (left === 1 ? " was" : " were") + " left out, so the bank is " + left + " short" : "") + ".");
+                (left ? (bankSimilar.replaced ? ", and " : "; ") + left + (left === 1 ? " was" : " were") + " left out, so the bank is " + left + " short. It works as it is, or have the AI write " + (left === 1 ? "one more" : left + " more") : "") + ".");
             }
             if (aiMissed.length) parts.push("Try again to have the AI write the rest.");
             note = parts.filter(Boolean).join(" ");
@@ -5541,7 +5546,9 @@
           });
           if (!batch) {
             studio.setGeneratedAssessment(built);
-            setInlineAssessTab(plan.include.quiz ? "quiz" : "scenario");
+            // A first build opens on the quiz. After a redo or an update, the tab being worked on stays open.
+            const has = { quiz: true, scenario: built.scenario, writing: built.discussion || built.assignment || built.skills, open_pedagogy: openPedagogyMode };
+            setInlineAssessTab((t) => (isBuiltNow && has[t] ? t : plan.include.quiz ? "quiz" : "scenario"));
           }
 
           // Supporting materials are built afterwards, in the background (runMaterialJob), so the
@@ -6308,21 +6315,29 @@
           let weekTitleByOutcome = null; // basic reader: outcome id -> the syllabus week it matches
           let usedAi = false;
           let aiFailReason = "";
+          let extraOutcomes = [];  // outcomes the syllabus states outside its outcomes list
+          let weeksInDoc = 0;
+          let listFound = false;
+          let allWeeks = [];
+          const docWording = {};   // outcome id -> its words in the syllabus, and whether they're there
 
           if (studio.apiKey) {
             try {
               const sourceLabel = importSourceType === "iai"
                 ? "Illinois Articulation Initiative (IAI) Course Description"
                 : "Existing College Course Syllabus";
+              const listed = window.SyllabusOutcomes.find(syllabusPasteText);
               const prompt =
-                "Extract a structured concept-progression curriculum map from this " + sourceLabel + ".\n" +
+                "Read the course's learning outcomes from this " + sourceLabel + ".\n" +
+                "Copy each outcome the document lists for the course, word for word, one node each, in the document's order. Don't merge, split, reword, shorten or leave out any, and don't add any it doesn't list. " +
+                "Don't use outcomes of the program, the college or a single week, or the course description or topic list. Only if the document lists no course outcomes, write them from its description and topics.\n" +
+                (listed.length >= 3 ? "The document's list has these " + listed.length + " outcomes; return exactly one node for each, in this order:\n" + listed.map((x, i) => (i + 1) + ". " + x).join("\n") + "\n" : "") +
                 "PREREQUISITE WARNING: Do NOT extract prerequisite or corequisite course numbers as the course code.\n" +
                 "Confirmed Course Code: " + finalCode + "\n" +
                 "Confirmed Course Title: " + finalTitle + "\n" +
                 "Target Modality: " + importModality + "\n" +
-                "Target Number of Modules: " + targetCount + "\n" +
-                "Document Text:\n" + syllabusPasteText.slice(0, 9000) + "\n\n" +
-                'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "Full student learning outcome statement", "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
+                "Document Text:\n" + syllabusPasteText.slice(0, 40000) + "\n\n" +
+                'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...] (every week in the schedule, or []), "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "The outcome, copied word for word", "week": number of the week that mostly teaches it (0 if there is no schedule), "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
 
               // If the AI doesn't answer, ask: try again, or carry on with the basic reader.
               let res = null;
@@ -6350,9 +6365,22 @@
                 const slug = finalCode.replace(/\s+/g, "-");
                 const idMap = new Map();
 
-                createdNodes = res.data.nodes.map((n, idx) => {
+                // The outcomes as the syllabus words them; the AI adds their names, levels and weeks.
+                const read = window.SyllabusOutcomes.match(res.data.nodes.filter((n) => n && (n.description || n.label)).map((n) => ({ ...n, description: String(n.description || n.label) })), syllabusPasteText);
+                extraOutcomes = read.extras;
+                listFound = read.listed;
+                const weekOfNode = {};
+                createdNodes = read.items.map((it, idx) => {
                   const uid = (importSourceType === "iai" ? "iai_" : "syl_") + ts + "_" + idx;
-                  idMap.set(n.id, uid);
+                  // An AI outcome that held more than this one (two merged) doesn't name it.
+                  const n = it.node || {};
+                  const same = it.node && String(n.description).length <= it.description.length * 1.4;
+                  if (n.id) idMap.set(n.id, uid);
+                  docWording[uid] = { original: it.original, inDoc: it.inDoc };
+                  const wk = parseInt(n.week, 10);
+                  if (wk >= 1 && scheduleHints[wk - 1]) weekOfNode[uid] = scheduleHints[wk - 1];
+                  if (!same || !n.label) n.label = labelFromStatement(it.description);
+                  n.description = it.description;
                   return {
                     id: uid,
                     origin: "iai",
@@ -6364,6 +6392,9 @@
                     oerIdea: n.oerIdea || ("OER reading and practice for " + n.label)
                   };
                 });
+                // Each outcome goes with its own week, not the week at its position in the list.
+                weeksInDoc = scheduleHints.length;
+                if (Object.keys(weekOfNode).length) { weekTitleByOutcome = weekOfNode; allWeeks = scheduleHints; scheduleHints = []; }
 
                 createdEdges = (res.data.edges || [])
                   .map((e) => ({
@@ -6440,7 +6471,11 @@
           setOutcomeReview({
             ctx: { code: finalCode, title: finalTitle, iaiCode: finalIaiCode, usedAi, aiFailReason, modality: importModality, weeks: importWeeks || null, identity: confirmedIdentity },
             // The basic reader names an outcome after its own sentence, so the name follows edits to the wording.
-            items: createdNodes.map((n) => ({ id: n.id, description: n.description, original: n.description, label: n.label, labelRule: usedAi ? "" : "line", bloom: n.bloom, week: (weekTitleByOutcome && weekTitleByOutcome[n.id]) || "", module: n.module, oerIdea: n.oerIdea, origin: n.origin })),
+            items: createdNodes.map((n) => ({ id: n.id, description: n.description, ...(docWording[n.id] || { original: n.description, inDoc: true }), label: n.label, labelRule: usedAi ? "" : "line", bloom: n.bloom, week: (weekTitleByOutcome && weekTitleByOutcome[n.id]) || "", module: n.module, oerIdea: n.oerIdea, origin: n.origin })),
+            extras: extraOutcomes,
+            listed: listFound,
+            weeksInDoc,
+            allWeeks,
             joined: [], // outcomes taught in the same module as the outcome above them
             count: targetCount,
             edges: createdEdges,
@@ -7881,6 +7916,12 @@
       };
 
       // Asks the AI again for only the parts it didn't write last time; the rest of the module stays.
+      // Bank questions the last build left out as too close to others, and not replaced.
+      const bankShortOf = (a) => (a && a.bankCheck ? Math.max(0, (a.bankCheck.dropped || 0) - (a.bankCheck.replaced || 0)) : 0);
+      const writeMissingBank = (mod) => {
+        const cur = modules.find((m) => m.moduleNumber === mod.moduleNumber) || mod;
+        return handleGenerateModuleAssessment(cur, cur.assessmentPlan, { retryParts: ["bank"] });
+      };
       const retryMissingParts = (mod) => {
         const cur = modules.find((m) => m.moduleNumber === mod.moduleNumber) || mod;
         const parts = (moduleAssessmentsRef.current[mod.moduleNumber] || {}).aiMissedParts || [];
@@ -9644,7 +9685,7 @@
               // Requests per module: the quiz in parts of up to 5, the check-in, the case/discussion/assignment,
               // and each material (slides take a plan plus about 3 parts; practice problems two parts). An update counts as a full build (an upper bound).
               const bp = normalizePlan(d.plan);
-              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return c.multiple_choice + c.true_false + c.short_answer + c.matching || 5; })() / 5));
+              const quizParts = Math.max(1, Math.ceil((() => { const c = questionCountsForPlan(bp); return Object.values(c).reduce((t, n) => t + n, 0) || 5; })() / 5));
               const matReqs = Object.entries(bp.materials).filter(([k, on]) => on && !(k === "practice" && !studio.apiKey)).reduce((t, [k]) => t + (k === "slides" ? 4 : k === "practice" ? 2 : 1), 0);
               const requests = pb.build.length * (quizParts + 2 + matReqs + (bp.activity === false ? 0 : 1) + (bankWanted(bp) ? 2 : 0) + (bp.include.passage ? 1 : 0)) +
                 pb.update.reduce((t, it) => t + Math.max(1, (it.u.quizAdd ? 1 : 0) + it.u.add.length + it.u.redo.length + (it.u.bankTopUp ? 1 : 0) + it.u.newMaterials.length), 0);
@@ -10435,7 +10476,7 @@
               const levels = [...new Set(items.map((it) => it.bloom).filter(Boolean))];
               const order = Object.keys(OUTCOME_VERBS);
               const lo = levels.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-              const weeksInDoc = (rv.scheduleHints || []).length || Object.keys(rv.weekTitleByOutcome || {}).length;
+              const weeksInDoc = rv.weeksInDoc || (rv.scheduleHints || []).length || Object.keys(rv.weekTitleByOutcome || {}).length;
               const countOptions = [...new Set([...MODULE_COUNT_PRESETS, clampModuleCount(rv.count, 16)])].sort((x, y) => x - y);
               const merged = units.some((u) => u.nodes.length > 1 && u.nodes.some((n, k) => k > 0 && !(rv.joined || []).includes(n.id)));
               return (
@@ -10458,11 +10499,26 @@
                         <p className="text-sm text-slate-600 mt-1 max-w-[70ch]">We found {items.length} outcome{items.length === 1 ? "" : "s"}. Edit the wording, change the order, add, remove or group them. The order here is the module order, and nothing is built until you choose <strong className="text-slate-900">Build modules</strong>.</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-slate-600">
-                        <span data-review-source>{rv.ctx.usedAi ? "Read and cleaned up by AI from your " + (importSourceType === "iai" ? "document" : "syllabus") + "." : "Taken straight from your " + (importSourceType === "iai" ? "document" : "syllabus") + "'s text" + (rv.ctx.aiFailReason ? " (the AI didn't answer)" : "") + ": check the wording."}</span>
-                        {rv.ctx.usedAi && (
-                          <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={Boolean(rv.showOriginal)} onChange={(e) => updateReview({ showOriginal: e.target.checked })} /> Show the original wording</label>
-                        )}
+                        <span data-review-source>{(() => {
+                          const doc = importSourceType === "iai" ? "document" : "syllabus";
+                          const read = items.filter((it) => !it.addedBy);
+                          const written = read.filter((it) => !it.inDoc).length;
+                          if (!rv.ctx.usedAi) return "Taken straight from your " + doc + "'s text" + (rv.ctx.aiFailReason ? " (the AI didn't answer)" : "") + ": check the wording.";
+                          if (!written) return "Word for word from your " + doc + ". The AI added only the short names and levels" + (rv.weekTitleByOutcome ? ", and matched them to weeks." : ".") + (rv.listed ? "" : " Check that none are missing.");
+                          return (written === read.length ? "The app couldn't find a list of outcomes in your " + doc + ", so the AI wrote these." : written + " of these " + (written === 1 ? "isn't" : "aren't") + " word for word in your " + doc + ".") + " Check them against it.";
+                        })()}</span>
+                        <label className="inline-flex items-center gap-1.5"><input type="checkbox" data-review-compare checked={Boolean(rv.showOriginal)} onChange={(e) => updateReview({ showOriginal: e.target.checked })} /> Compare with the {importSourceType === "iai" ? "document" : "syllabus"}</label>
                         <span className="flex-1" />
+                        {(() => {
+                          // Outcomes in the order the schedule teaches them; one with no week stays after the outcome above it.
+                          const num = (it) => { const k = Object.values(rv.weekTitleByOutcome || {}).length ? (rv.allWeeks || []).indexOf(it.week) : -1; return k; };
+                          let last = -1;
+                          const keyed = items.map((it, i) => { const k = num(it); if (k >= 0) last = k; return { it, k: last, i }; });
+                          const sorted = [...keyed].sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.it);
+                          return rv.ctx.usedAi && sorted.some((it, i) => it !== items[i]) ? (
+                            <button type="button" data-review-week-order onClick={() => updateReview({ items: sorted, orderNote: "Outcomes are in the order your schedule teaches them." })} className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 font-medium">Use my schedule's order</button>
+                          ) : null;
+                        })()}
                         {studio.apiKey && items.length >= 3 && (
                           <button type="button" data-review-ai-order disabled={Boolean(reviewBusy)} onClick={suggestReviewOrder} className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 font-medium disabled:opacity-50">{reviewBusy === "order" ? "Asking the AI…" : "Suggest an order (AI)"}</button>
                         )}
@@ -10493,9 +10549,14 @@
                                     placeholder="Students will be able to… (start with a verb)"
                                     className={"w-full px-2 py-1.5 text-[14px] border rounded-md resize-y " + (vague ? "border-amber-500" : "border-slate-300")} />
                                 </label>
-                                {rv.showOriginal && it.original && it.original !== it.description && (
-                                  <p className="text-[12px] text-slate-500" data-review-original>Original: {it.original}</p>
-                                )}
+                                {(rv.showOriginal || (rv.ctx.usedAi && !it.inDoc && !it.addedBy && items.some((x) => x.inDoc))) && (() => {
+                                  const doc = importSourceType === "iai" ? "document" : "syllabus";
+                                  const plain = (x) => String(x || "").replace(/\s+/g, " ").trim().replace(/[.;]$/, "").toLowerCase();
+                                  if (it.addedBy) return <p className="text-[12px] text-slate-600" data-review-original="none">Not from your {doc}: you added it.</p>;
+                                  if (!it.inDoc) return <p className="text-[12px] text-amber-800" data-review-original="ai">Not word for word in your {doc}: the AI wrote or reworded it.</p>;
+                                  if (plain(it.original) === plain(it.description)) return <p className="text-[12px] text-emerald-800" data-review-original="same">✓ Same as your {doc}</p>;
+                                  return <p className="text-[12px] text-slate-600" data-review-original="changed">In your {doc}: “{it.original}” <button type="button" data-review-restore className="ml-1 underline text-indigo-700" onClick={() => setItem(it.id, { description: window.SyllabusOutcomes.tidy(it.original) })}>Use this wording</button></p>;
+                                })()}
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-600">
                                   <label className="inline-flex items-center gap-1">Short name
                                     <input value={it.label || ""} data-review-label={it.id} placeholder={it.description ? labelFromStatement(it.description) : ""}
@@ -10532,6 +10593,15 @@
                           );
                         })}
                         <li className="px-3.5 py-2.5 space-y-2">
+                          {(rv.extras || []).length > 0 && (
+                            <div className="text-[13px] text-slate-700 space-y-1" data-review-extras>
+                              <p>Your {importSourceType === "iai" ? "document" : "syllabus"} also says this, outside its list of outcomes:</p>
+                              {rv.extras.map((x) => (
+                                <p key={x} className="flex items-start gap-2"><span className="flex-1">{x}</span>
+                                  <button type="button" className="underline text-indigo-700" aria-label={"Add outcome: " + x} onClick={() => updateReview((cur) => ({ items: [...cur.items, { ...newItem(x), original: x, inDoc: true, addedBy: undefined, origin: "iai" }], extras: cur.extras.filter((y) => y !== x) }))}>Add</button></p>
+                              ))}
+                            </div>
+                          )}
                           <div className="flex flex-wrap gap-2">
                             <button type="button" data-review-add onClick={addOne} className="px-3 py-2 rounded-md border border-dashed border-slate-400 bg-white text-slate-800 font-medium">+ Add an outcome</button>
                             <button type="button" data-review-paste-toggle onClick={() => updateReview({ pasting: !rv.pasting })} className="px-1 py-2 text-indigo-700 underline">Paste several at once</button>
@@ -10559,7 +10629,7 @@
                           </label>
                         </div>
                         <p className="px-3.5 pt-2 text-[12px] text-slate-500">Updates as you edit. {merged ? "There are more outcomes than modules, so some share a module." : groups.length < clampModuleCount(rv.count, 16) ? "With more modules than outcomes, some outcomes take two or more weeks." : "One outcome, or one group, per module."}</p>
-                        <ol className="px-3.5 py-2 max-h-[55vh] overflow-y-auto">
+                        <ol tabIndex={0} aria-label="Module preview" className="px-3.5 py-2 max-h-[55vh] overflow-y-auto">
                           {preview.map((m) => (
                             <li key={m.n} data-review-module={m.n} className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 py-1.5 border-b border-slate-100 text-[13px]">
                               <span className="text-slate-500 text-right tabular-nums">{m.n}</span>
@@ -12152,7 +12222,7 @@
                                             )}
                                           </div>
 
-                                          <H n="3">Class and notes</H>
+                                          <H n="3">Class time</H>
                                           <div className="pl-1 space-y-1.5">
                                             <label className="flex items-center gap-1.5 text-[12px] text-slate-800" data-plan-activity={mod.moduleNumber}
                                               title={baseActivity(mod) ? "This module already has one; Suggest another beside it writes a new one." : "A short activity for class time (or an online one)"}>
@@ -12161,12 +12231,17 @@
                                                 onChange={(e) => updatePlan({ activity: e.target.checked })} />
                                               {meetingsFor(mod) > 1 ? "A plan for each of the " + meetingsFor(mod) + " class meetings" : "In-class activity"}{baseActivity(mod) ? " (has one)" : ""}
                                             </label>
+                                          </div>
+
+                                          <H n="4">{studio.apiKey ? "Notes for the AI (optional)" : "Notes (optional)"}</H>
+                                          <div className="pl-1 space-y-1.5" data-plan-notes={mod.moduleNumber}>
+                                            <p className="text-[12px] text-slate-700">Anything else to know about this whole module? These apply to everything above, not just the class activity.</p>
                                             <textarea
-                                              rows={1}
-                                              aria-label="Anything else you want? (optional)"
+                                              rows={2}
+                                              aria-label="Notes for the whole module (optional)"
                                               value={modPlan.notes}
                                               onChange={(e) => updatePlan({ notes: e.target.value })}
-                                              placeholder="Anything else? (optional) e.g., Use nursing examples. Emphasize interpreting results. No proofs."
+                                              placeholder="e.g., Use nursing examples. Emphasize interpreting results. No proofs."
                                               className="w-full p-2 border border-slate-300 rounded-md text-[12px]"
                                             />
                                             <p className="text-[10px] text-slate-500">
@@ -12177,7 +12252,7 @@
                                             {planAiReads && planAiReads.n === mod.moduleNumber && <AiReadsLine list={planAiReads.list} />}
                                           </div>
 
-                                          <H n="4">Review and build</H>
+                                          <H n="5">Review and build</H>
                                           {!isModBuilt && (() => {
                                             // What Build will make, in one list.
                                             const c = questionCountsForPlan(modPlan);
@@ -12299,6 +12374,11 @@
                                               const words = { quiz: "the missing questions", checkin: "the check-in", written: "the case and prompts" };
                                               return ps.length > 1 ? "the missing parts" : words[ps[0]] || "the missing parts";
                                             })()}
+                                          </button>
+                                        )}
+                                        {studio.apiKey && bankShortOf(activeAssessData) > 0 && !(activeAssessData.aiMissedParts || []).includes("bank") && (
+                                          <button type="button" data-write-bank disabled={generatingModNum === mod.moduleNumber} onClick={() => writeMissingBank(mod)} className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50 whitespace-nowrap">
+                                            Have AI write the missing bank question{bankShortOf(activeAssessData) === 1 ? "" : "s"}
                                           </button>
                                         )}
                                       </div>
