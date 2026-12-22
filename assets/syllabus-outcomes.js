@@ -75,20 +75,33 @@
     return out.map(clean).filter(okLength);
   }
 
-  // The course's outcomes as listed, or [] when there's no clear list of three or more.
-  function find(text) {
+  // Every list the syllabus gives for the course: [{ kind: "outcomes" | "objectives", items }].
+  function lists(text) {
     const t = String(text || "");
+    const out = [];
     let m;
     HEADING.lastIndex = 0;
     while ((m = HEADING.exec(t))) {
       const lineStart = t.lastIndexOf("\n", m.index) + 1;
       const before = t.slice(Math.max(lineStart, m.index - 60), m.index + m[0].length);
       if (NOT_COURSE.test(before) && !/\bcourse\s+(?:student\s+)?(?:learning\s+)?(?:outcomes?|objectives?)/i.test(before)) continue;
-      const items = itemsIn(t.slice(m.index + m[0].length, m.index + m[0].length + 9000));
-      if (items.length >= 3) return [...new Set(items)].slice(0, 40);
+      const items = [...new Set(itemsIn(t.slice(m.index + m[0].length, m.index + m[0].length + 9000)))].slice(0, 40);
+      // The heading and its "students will be able to:" line both lead to the same list.
+      if (items.length < 2 || out.some((l) => l.items.some((x) => x === items[0] && l.items.includes(items[items.length - 1])))) continue;
+      out.push({ kind: /objective|competenc/i.test(m[0]) ? "objectives" : "outcomes", items });
     }
-    return [];
+    return out;
   }
+  // Some syllabi list a few broad course outcomes and, separately, the more specific learning objectives.
+  // main: the list modules are built from; goals: the broad outcomes above it, when the syllabus has both.
+  function read(text) {
+    const all = lists(text);
+    const outcomes = all.find((l) => l.kind === "outcomes"), objectives = all.find((l) => l.kind === "objectives" && l.items.length >= 3);
+    if (outcomes && objectives) return { main: objectives.items, goals: outcomes.items };
+    const only = all.find((l) => l.items.length >= 3);
+    return { main: only ? only.items : [], goals: [] };
+  }
+  const find = (text) => read(text).main;
 
   const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const wordsOf = (s) => new Set(norm(s).split(" ").filter((w) => w.length > 2));
@@ -98,12 +111,20 @@
 
   // nodes: the AI's outcomes ({ description, … }). Returns { items: [{ node (or null), description, original,
   // inDoc }], extras: outcomes the AI quoted from elsewhere in the document, listed: whether a list was found }.
-  function match(nodes, text) {
+  // goals: broad outcomes the syllabus lists separately (quoted by the AI when the app couldn't find the list).
+  function match(nodes, text, aiGoals = []) {
     const doc = " " + norm(text) + " ";
-    const listed = find(text);
+    const { main: listed, goals: found } = read(text);
     const quoted = (d) => { const q = norm(d); return q.split(" ").length >= 2 && doc.includes(" " + q + " "); };
     const own = (n) => { const inDoc = quoted(n.description); return { node: n, description: inDoc ? tidy(n.description) : String(n.description || "").trim(), original: inDoc ? clean(n.description) : "", inDoc }; };
-    if (listed.length < 3) return { items: nodes.map(own), extras: [], listed: false };
+    const isMain = (g) => listed.some((l) => norm(l) === norm(g));
+    const quotedGoals = (Array.isArray(aiGoals) ? aiGoals : []).map(String).filter((g) => quoted(g));
+    const goals = (found.length ? found : quotedGoals.length >= 2 && !quotedGoals.every(isMain) ? quotedGoals : []).map(tidy);
+    if (listed.length < 3) {
+      // Without a list the app can read, an AI outcome that's really one of the broad ones isn't taught twice.
+      const rest = goals.length ? nodes.filter((n) => !goals.some((g) => norm(g) === norm(n.description))) : nodes;
+      return rest.length >= 3 ? { items: rest.map(own), extras: [], listed: false, goals } : { items: nodes.map(own), extras: [], listed: false, goals: [] };
+    }
     const used = new Set();
     const items = listed.map((item) => {
       let best = -1, score = 0.6;
@@ -116,9 +137,9 @@
       return { node: best >= 0 ? nodes[best] : null, description: tidy(item), original: item, inDoc: true };
     });
     const inList = " " + listed.map(norm).join(" | ") + " ";
-    const extras = nodes.filter((n, i) => !used.has(i) && quoted(n.description) && !inList.includes(" " + norm(n.description) + " ") && !listed.some((l) => share(l, n.description) >= 0.5)).map((n) => tidy(n.description));
-    return { items, extras: [...new Set(extras)], listed: true };
+    const extras = nodes.filter((n, i) => !used.has(i) && quoted(n.description) && !inList.includes(" " + norm(n.description) + " ") && !listed.some((l) => share(l, n.description) >= 0.5) && !goals.some((g) => share(g, n.description) >= 0.5)).map((n) => tidy(n.description));
+    return { items, extras: [...new Set(extras)], listed: true, goals };
   }
 
-  global.SyllabusOutcomes = { find, match, tidy };
+  global.SyllabusOutcomes = { find, read, match, tidy };
 })(window);
