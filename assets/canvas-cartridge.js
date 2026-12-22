@@ -55,6 +55,7 @@
     new_dropdowns: "fill_in_multiple_blanks_question",
     ordering: "ordering_question",
     categorization: "categorization_question",
+    passage: "text_only_question", // a passage or case shown before its questions (New Quizzes: a stimulus)
     formula: "calculated_question"
   };
   const CC_PROFILE = {
@@ -105,7 +106,7 @@
     return q;
   }
 
-  function questionItem(qIn, ident, forCc) {
+  function questionItem(qIn, ident, forCc, stimulusId = "") {
     // Common Cartridge has no matching type: other LMSs get the pairs to match as an essay question.
     const q = forCc && qIn.type === "matching"
       ? (() => {
@@ -125,6 +126,10 @@
         : forCc && qIn.type === "dropdowns"
         ? { ...qIn, type: "essay", html: para(String(qIn.text || "").replace(/\[(b\d+)\]/g, (m, b) => "_____ (" + mixed((qIn.blanks || {})[b] || []).join(" / ") + ")")) }
         : qIn;
+    if (q.type === "passage") {
+      return '<item ident="' + ident + '" title="' + x(q.title || "Passage") + '"><itemmetadata><qtimetadata>' + meta("question_type", QTYPE.passage) + meta("points_possible", 0) +
+        meta("original_answer_ids", "") + (q.stimulus ? meta("passage", "false") : "") + '</qtimetadata></itemmetadata><presentation><material' + (q.stimulus ? ' orientation="left"' : "") + '><mattext texttype="text/html">' + x("<div>" + q.html + "</div>") + "</mattext></material></presentation></item>";
+    }
     const type = QTYPE[q.type] ? q.type : "essay";
     const pts = q.points != null ? q.points : 1;
     const choices = type === "true_false" ? ["True", "False"] : (q.choices || []);
@@ -135,7 +140,7 @@
       '<item ident="' + ident + '" title="Question">' +
       "<itemmetadata><qtimetadata>" +
       (forCc ? meta("cc_profile", CC_PROFILE[type]) + meta("cc_weighting", pts) : meta("question_type", QTYPE[type]) + meta("points_possible", pts) + meta("original_answer_ids", type === "new_dropdowns" ? JSON.stringify(answerIds) : answerIds.join(",")) +
-        (type === "categorization" ? meta("score_method", "all_or_nothing") : "")) +
+        (type === "categorization" ? meta("score_method", "all_or_nothing") : "") + (stimulusId ? meta("parent_stimulus_item_ident", stimulusId) : "")) +
       "</qtimetadata></itemmetadata>";
     // New Quizzes marks a drop-down in the text by the blank's own id.
     const stem = type === "new_dropdowns" ? { ...q, html: q.html && q.html.replace(/\[(b\d+)\]/g, (m, b) => "[" + uuidFor(ident + "|" + b) + "]"), text: String(q.text || "").replace(/\[(b\d+)\]/g, (m, b) => "[" + uuidFor(ident + "|" + b) + "]") } : q;
@@ -273,6 +278,23 @@
       "      </section>"
     ].join(NL);
   }
+  // A quiz's items. A passage comes before its questions (fromPassage); New Quizzes attaches them to it. Common
+  // Cartridge has no text-only item, so other LMSs get the passage at the top of its first question.
+  function quizItems(questions, id, forCc) {
+    let stimulus = "", lead = "";
+    const out = [];
+    questions.forEach((q, i) => {
+      const ident = id + "_q" + (i + 1);
+      if (q.type === "passage") {
+        stimulus = q.stimulus && !forCc ? ident : "";
+        if (forCc) { lead = q.html; return; }
+      } else if (!q.fromPassage) { stimulus = ""; lead = ""; }
+      const shown = forCc && lead && q.type !== "passage" ? { ...q, html: lead + (q.html || para(q.text)) } : q;
+      if (q.type !== "passage") lead = "";
+      out.push("      " + questionItem(shown, ident, forCc, q.type !== "passage" && q.fromPassage ? stimulus : ""));
+    });
+    return out;
+  }
   function qtiXml(id, title, questions, forCc, { attempts = -1, groups = [] } = {}) {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -282,7 +304,7 @@
       "    <qtimetadata>" + (forCc ? meta("cc_profile", "cc.exam.v0p1") + meta("qmd_assessmenttype", "Examination") + meta("qmd_scoretype", "Percentage") : "") +
         meta("cc_maxattempts", attempts === -1 ? "unlimited" : attempts) + "</qtimetadata>",
       '    <section ident="root_section">',
-      questions.map((q, i) => "      " + questionItem(q, id + "_q" + (i + 1), forCc)).join(NL),
+      quizItems(questions, id, forCc).join(NL),
       ...groups.map(groupSection),
       "    </section>",
       "  </assessment>",
@@ -659,6 +681,27 @@
   }
   // engine: "new" writes ordering and categorization as New Quizzes questions (Canvas converts the quiz on import);
   // otherwise they become matching questions, since Classic Quizzes has neither.
+  // A passage set ({ title, text, dataset, image, questions }) as quiz questions: the passage, then its questions.
+  function passageHtml(p) {
+    return (p.title ? "<h3>" + x(p.title) + "</h3>" : "") + (p.image && p.image.url ? imageHtml(p.image) : "") +
+      String(p.text || "").split(/\n{2,}/).filter((t) => t.trim()).map(para).join("") + (p.dataset ? datasetTableHtml(p.dataset) : "") + (p.credit ? "<p><small>" + x(p.credit) + "</small></p>" : "");
+  }
+  const passageReady = (p) => Boolean(p && (String(p.text || "").trim() || p.dataset || (p.image && p.image.url)) && (p.questions || []).some((q) => q && String(q.question || "").trim()));
+  function passageQuestions(p, opts = {}) {
+    if (!passageReady(p)) return [];
+    return [{ type: "passage", title: p.title || "Read this, then answer the questions", html: passageHtml(p), points: 0, stimulus: opts.engine === "new" },
+      ...quizQuestionsFromItems(p.questions, opts).map((q) => ({ ...q, fromPassage: true }))];
+  }
+  // The same set as ordinary questions, for files that can't hold a separate passage: it leads the first question.
+  function passageAsItems(p) {
+    if (!passageReady(p)) return [];
+    const t = p.title || "the passage";
+    const table = p.dataset ? [p.dataset.title, (p.dataset.columns || []).join(" | "), ...(p.dataset.rows || []).slice(0, 40).map((r) => r.join(" | "))].filter(Boolean).join("\n") : "";
+    const qs = p.questions.filter((q) => q && String(q.question || "").trim());
+    return qs.map((q, i) => ({ ...q, ...(i === 0 && p.image && p.image.url && !q.image ? { image: p.image } : {}),
+      question: i === 0 ? "Read this, then answer " + (qs.length > 1 ? "this and the next " + (qs.length - 1) + " question" + (qs.length > 2 ? "s" : "") : "the question") + ".\n\n" + (p.title ? p.title + "\n\n" : "") + [p.text, table, p.credit].filter((v) => String(v || "").trim()).join("\n\n") + "\n\n" + q.question
+        : "(About \u201c" + t + "\u201d) " + q.question }));
+  }
   function quizQuestionsFromItems(items, { feedback = true, engine = "classic" } = {}) {
     return (items || []).filter((q) => q && q.question).map((q0) => {
       const q = engine === "new" ? q0 : asMatching(q0);
@@ -703,7 +746,7 @@
   const mentionsData = (t) => /\b(data ?set|the data|this data|these data|data (?:below|provided|given|from)|table (?:below|provided)|spreadsheet|csv|sample of \d+|the following (?:data|values|observations|table))\b/i.test(String(t || ""));
 
   global.CanvasCartridge = {
-    asMatching, mixed,
+    asMatching, mixed, passageQuestions, passageAsItems, passageReady,
     createPackage, pageHtml, qtiXml, quizFiles, questionItem, moduleMetaXml, slugify,
     pageLink, quizLink, assignmentLink, discussionLink, fileLink, imageHtml,
     flashcardsPageBody, flashcardsDeckHtml, practiceQuestions, quizQuestionsFromItems, datasetCsv, datasetTableHtml, mentionsData
