@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-17" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-18" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-17"></script>
+  <script defer src="assets/theme.js?v=2027-02-18"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-17"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-18"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-17"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-17"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-17"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-17"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-17"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-17"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-17"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-17"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-17"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-17"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-17"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-17"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-17"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-18"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-18"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-18"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-18"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-18"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-18"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-18"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-18"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-18"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-18"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-18"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-18"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-18"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3304,9 +3304,9 @@
       return list.map((x, i) => ({ x: String(x || ""), i })).filter((o) => o.x.trim()).map((o) => "Class " + (o.i + 1) + ": " + o.x).join("\n");
     }
     // The class plans: one box per meeting, or the one activity box when the module meets once (or has no meetings).
-    function MeetingsField({ id, value, meetings, onChange, placeholder }) {
+    function MeetingsField({ id, value, meetings, byClass, onChange, placeholder }) {
       const list = splitMeetings(value, meetings);
-      if (meetings <= 1 && list.length <= 1) {
+      if (!byClass || (meetings <= 1 && list.length <= 1)) {
         return <textarea id={id} rows={3} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="w-full p-2 border border-slate-300 rounded-md bg-white leading-relaxed" />;
       }
       return (
@@ -4290,7 +4290,13 @@
         return own > 0 ? own : courseLectureMinutes();
       };
       // Class meetings in a module: its own number if set, else meetings per week × its weeks; 1 until the course says.
+      // Only when the course plans class time by class (Course settings); by module (the default) counts as one.
+      const planByClass = () => {
+        const pl = studio.generatedModulePlan || {};
+        return !isAsyncCourse() && (pl.classPlanning === "class" || (pl.classPlanning === undefined && parseFloat(pl.meetingsPerWeek) > 0));
+      };
       const meetingsFor = (mod) => {
+        if (!planByClass()) return 1;
         if (isAsyncCourse()) return 1;
         const own = parseInt(mod && mod.meetings, 10);
         if (own > 0) return Math.min(20, own);
@@ -9678,7 +9684,7 @@
                           return (
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
-                              <MeetingsField meetings={meetingsFor(m)} value={text} placeholder="What students do together this week." onChange={(v) => updateModuleFn(n, { activeLearning: v })} />
+                              <MeetingsField byClass={planByClass()} meetings={meetingsFor(m)} value={text} placeholder="What students do together this week." onChange={(v) => updateModuleFn(n, { activeLearning: v })} />
                               <div className="flex gap-2 flex-wrap">
                                 <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "Suggest a different one" : "Suggest one"}</button>
                                 <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
@@ -10552,13 +10558,23 @@
 
                       {!isAsyncCourse() && (
                         <div>
-                          <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="meetings-per-week">Class meetings</label>
+                          <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="class-planning">Plan class time</label>
                           <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                            <input id="meetings-per-week" data-meetings-per-week type="number" min="1" max="7" step="1" value={studio.generatedModulePlan?.meetingsPerWeek ?? ""} placeholder="–"
-                              onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), meetingsPerWeek: e.target.value })}
-                              title="How many times a week the class meets. Each module gets a plan per meeting, and slides and notes are split by class. A module can set its own number."
-                              className="w-16 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
-                            a week{parseFloat(studio.generatedModulePlan?.meetingsPerWeek) > 0 ? " (" + meetingsFor({}) + " per module)" : ""}
+                            <select id="class-planning" data-class-planning value={planByClass() ? "class" : "module"}
+                              onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), classPlanning: e.target.value, ...(e.target.value === "class" && !(parseFloat(studio.generatedModulePlan?.meetingsPerWeek) > 0) ? { meetingsPerWeek: "2" } : {}) })}
+                              title="By module: one in-class activity and one lecture's slides and notes for each module. By class: a plan for every class meeting, with slides and notes split by class."
+                              className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800">
+                              <option value="module">By module</option>
+                              <option value="class">By class</option>
+                            </select>
+                            {planByClass() && (
+                              <>
+                                <input data-meetings-per-week aria-label="Class meetings a week" type="number" min="1" max="7" step="1" value={studio.generatedModulePlan?.meetingsPerWeek ?? ""}
+                                  onChange={(e) => commitPlan({ ...(studio.generatedModulePlan || {}), classPlanning: "class", meetingsPerWeek: e.target.value })}
+                                  className="w-14 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800" />
+                                a week ({meetingsFor({})} per module)
+                              </>
+                            )}
                           </div>
                         </div>
                       )}
@@ -11280,7 +11296,7 @@
                                     <label className="block text-xs font-semibold text-slate-600" htmlFor={"activity-" + mod.moduleNumber}>
                                       {meetingsFor(mod) > 1 ? "Class meetings" : "In-class activity"} ({studio.courseModality || "In-Person"})
                                     </label>
-                                    {!isAsyncCourse() && (
+                                    {planByClass() && (
                                       <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-600" title="How many times the class meets during this module. Blank uses Course settings' meetings per week.">
                                         Meets
                                         <input type="number" min="1" max="20" data-module-meetings={mod.moduleNumber} aria-label={"Class meetings in Module " + mod.moduleNumber} value={mod.meetings ?? ""} placeholder={String(meetingsFor({ ...mod, meetings: "" }))}
@@ -11292,7 +11308,7 @@
                                       {suggestingActivity === mod.moduleNumber ? "Suggesting…" : meetingsFor(mod) > 1 ? (baseActivity(mod) ? "Suggest a new plan" : "Suggest a plan") : baseActivity(mod) ? "Suggest another" : "Suggest one"}
                                     </button>
                                   </div>
-                                  <MeetingsField id={"activity-" + mod.moduleNumber} meetings={meetingsFor(mod)}
+                                  <MeetingsField id={"activity-" + mod.moduleNumber} byClass={planByClass()} meetings={meetingsFor(mod)}
                                     value={baseActivity(mod)}
                                     placeholder="What students do together in class (or live online) this week."
                                     onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: v })} />
