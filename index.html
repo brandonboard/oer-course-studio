@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-19" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-20" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-19"></script>
+  <script defer src="assets/theme.js?v=2027-02-20"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-19"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-20"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-19"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-19"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-19"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-19"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-19"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-19"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-19"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-19"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-19"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-19"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-19"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-19"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-19"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-20"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-20"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-20"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-20"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-20"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-20"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-20"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-20"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-20"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-20"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-20"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-20"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-20"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1205,7 +1205,7 @@
       quizDraw: "same",
       // A cumulative exam at the end of this module: covering Modules `from` to this one, `count` questions, from
       // earlier quizzes and banks ("reuse"), new questions ("new"), or half and half ("mix"); `recent` weights later modules more.
-      exam: { from: 1, count: 30, source: "mix", recent: false },
+      exam: { from: 1, count: 30, source: "mix", recent: false, draw: "same" },
       // Supporting materials to generate together with the assessments.
       materials: { slides: false, notes: false, study_guide: false, flashcards: false, practice: false },
       // Write the in-class activity when building: null = yes when the module has none yet.
@@ -1329,6 +1329,33 @@
         kept.slice(0, share[i]).forEach((q) => picked.push({ ...q, examFrom: m.moduleNumber }));
       });
       return { picked, short: Math.max(0, want - picked.length) };
+    }
+    // A module's questions an exam can reuse: its quiz and bank.
+    const examPoolFor = (a) => [...((a && a.quiz) || []), ...((a && a.bank) || [])].filter((q) => q && String(q.question || "").trim());
+    // The exam in Canvas when its reused questions are a random draw: a group per covered module that picks as
+    // many as the exam reuses from it, out of that module's quiz and bank. The same for every student: new
+    // questions, reused ones edited in the exam, and ones worth more than a point (a group's questions must all
+    // be worth the same). Questions removed from the exam, and near-copies of its fixed ones, can't be drawn.
+    // A module with nothing to spare keeps its questions fixed.
+    function examDraws(exam, assessments) {
+      const qs = (exam && exam.questions) || [];
+      const onePoint = (q) => !["matching", "fill_in_blanks", "dropdowns"].includes(q.type);
+      const drawable = (q) => !q.examNew && !q.examEdited && q.examFrom && onePoint(q);
+      let fixed = qs.filter((q) => !drawable(q));
+      const byMod = {};
+      qs.filter(drawable).forEach((q) => { (byMod[q.examFrom] = byMod[q.examFrom] || []).push(q); });
+      const gone = new Set([...((exam && exam.removed) || []), ...qs.map((q) => q.examOrig).filter(Boolean)]);
+      const groups = [];
+      const poolOf = (k) => dropSimilar(examPoolFor(assessments[k]).filter((q) => onePoint(q) && !gone.has(q.question)), fixed).kept;
+      const mods = Object.keys(byMod).map(Number).sort((a, b) => a - b);
+      const stay = mods.filter((k) => poolOf(k).length <= byMod[k].length);
+      fixed = [...fixed, ...stay.flatMap((k) => byMod[k])];
+      mods.filter((k) => !stay.includes(k)).forEach((k) => {
+        const pool = poolOf(k);
+        if (pool.length > byMod[k].length) groups.push({ moduleNumber: k, pick: byMod[k].length, pool });
+        else fixed = [...fixed, ...byMod[k]];
+      });
+      return { fixed, groups };
     }
     // Splits the question count across the chosen types (e.g. 5 over MC + T/F -> 3 + 2).
     const PASSAGE_KINDS = [
@@ -3145,11 +3172,14 @@
       );
     }
     // The module's cumulative exam: its questions grouped by the module each covers, marked reused or new.
-    function ExamPanel({ exam, moduleNumber, onChange, onDownload, redo, startOpen = false }) {
+    function ExamPanel({ exam, moduleNumber, assessments = null, onChange, onDownload, redo, startOpen = false }) {
       const [open, setOpen] = useState(startOpen);
       const qs = (exam && exam.questions) || [];
       const [editing, setEditing] = useState(null);
-      const save = () => { onChange({ ...exam, questions: qs.map((x) => (x === editing.orig ? { ...editing.q, needsReview: false } : x)) }); setEditing(null); };
+      const save = () => { onChange({ ...exam, questions: qs.map((x) => (x === editing.orig ? { ...editing.q, needsReview: false, ...(x.examNew ? {} : { examEdited: true, examOrig: x.examOrig || x.question }) } : x)) }); setEditing(null); };
+      const removeQ = (q) => onChange({ ...exam, questions: qs.filter((x) => x !== q), ...(q.examNew ? {} : { removed: [...(exam.removed || []), q.examOrig || q.question] }) });
+      // Passed only when the plan has Canvas draw the reused questions.
+      const draws = open && assessments ? examDraws(exam, assessments) : null;
       const groups = [];
       qs.forEach((q) => { const k = q.examFrom || 0; let g = groups.find((x) => x.k === k); if (!g) { g = { k, items: [] }; groups.push(g); } g.items.push(q); });
       groups.sort((a, b) => a.k - b.k);
@@ -3166,6 +3196,14 @@
             {pending > 0 && (
               <p className="text-[11px] text-amber-900">{pending} new question{pending === 1 ? "" : "s"} to review.{" "}
                 <button type="button" data-exam-review-all className="font-semibold underline" onClick={() => onChange({ ...exam, questions: qs.map((q) => ({ ...q, needsReview: false })) })}>Mark all reviewed</button></p>
+            )}
+            {draws && (
+              <div className="text-[11px] text-slate-700" data-exam-draws>
+                {draws.groups.length > 0 ? (
+                  <>In Canvas, each student gets {draws.groups.map((g) => g.pick + " of Module " + g.moduleNumber + "’s " + g.pool.length).join(", ")} questions at random
+                    {draws.fixed.length > 0 ? ", plus " + draws.fixed.length + " that everyone gets" : ""}. The reused questions below stand in for the random ones. Edit one and everyone gets it; remove one and it won&rsquo;t be drawn.</>
+                ) : <>In Canvas, everyone gets the same questions: the covered modules don&rsquo;t have more to draw from. Add question banks to them for a random draw.</>}
+              </div>
             )}
             {groups.map((g) => (
               <div key={g.k} data-exam-group={g.k}>
@@ -3184,13 +3222,13 @@
                       ) : (
                         <>
                           <p className="font-semibold text-slate-900"><MathText text={q.question} />{" "}
-                            <span className={"text-[10px] font-semibold " + (q.examNew ? "text-indigo-700" : "text-slate-500")}>{q.examNew ? (q.needsReview ? "new, to review" : "new") : "reused"}</span></p>
+                            <span className={"text-[10px] font-semibold " + (q.examNew ? "text-indigo-700" : "text-slate-500")}>{q.examNew ? (q.needsReview ? "new, to review" : "new") : q.examEdited ? "reused, edited" : "reused"}</span></p>
                           <div className="text-[12px]"><QuestionAnswers q={q} /></div>
                         </>
                       )}
                       <span className="flex gap-3 text-[11px]">
                         {!(editing && editing.orig === q) && <button type="button" data-exam-edit onClick={() => setEditing({ orig: q, q: { ...q } })} className="font-semibold text-slate-700 hover:underline">Edit</button>}
-                        <button type="button" data-exam-remove onClick={() => onChange({ ...exam, questions: qs.filter((x) => x !== q) })} className="font-semibold text-rose-700 hover:underline">Remove</button>
+                        <button type="button" data-exam-remove onClick={() => removeQ(q)} className="font-semibold text-rose-700 hover:underline">Remove</button>
                       </span>
                     </li>
                   ))}
@@ -4677,7 +4715,7 @@
         const examSpan = examRange(plan.exam, mod.moduleNumber);
         const examPools = (curQuiz, curBank) => examSpan.list.map((k) => {
           const a = k === mod.moduleNumber ? { quiz: curQuiz, bank: curBank } : moduleAssessmentsRef.current[k] || {};
-          return { moduleNumber: k, questions: [...(a.quiz || []), ...(a.bank || [])].filter((q) => q && String(q.question || "").trim())
+          return { moduleNumber: k, questions: examPoolFor(a)
             .map(({ needsReview, outcomeId, outcomeLabel, examFrom, ...q }) => q) };
         });
         const examMods = (studio.generatedModulePlan?.modules || []).filter((m) => examSpan.list.includes(m.moduleNumber));
@@ -5143,7 +5181,7 @@
                 examErr = (res.find((r) => r.status === "rejected") || {}).reason || (res.flatMap((r) => (r.status === "fulfilled" ? r.value.fails : []))[0] || {}).err || null;
                 fresh = dropSimilar(got, [...reuse.picked, ...pools.flatMap((p) => p.questions)]).kept.slice(0, need);
               }
-              examBuilt = { questions: [...reuse.picked, ...fresh], from: examSpan.from, to: examSpan.to, source: ex.source, count: ex.count, builtAt: new Date().toISOString() };
+              examBuilt = { questions: [...reuse.picked, ...fresh], from: examSpan.from, to: examSpan.to, source: ex.source, count: ex.count, builtAt: new Date().toISOString(), ...(keptExam.length && prev.exam.removed ? { removed: prev.exam.removed } : {}) };
               const shortBy = ex.count - examBuilt.questions.length;
               if (shortBy > 0) aiMissed.push({ part: "exam", what: shortBy + " exam question" + (shortBy === 1 ? "" : "s"), why: examErr ? friendlyWhy(examErr) : "the rest were too close to questions already in the course", rows: ["assess:exam"] });
             }
@@ -8764,7 +8802,7 @@
           // Each module: overview, readings, materials, check-in, graded work, quiz.
           let slideFailures = 0;
           let banksExported = 0, reviewsExported = 0, examsExported = 0;
-          const randomDraws = [];
+          const randomDraws = [], examDrawMods = [];
           const checkInsFromBook = [];
           const noCheckIn = [];
           let oldPractice = 0;
@@ -8890,9 +8928,17 @@
             let modExam = null;
             if (a && a.exam && (a.exam.questions || []).length && normalizePlan(m.assessmentPlan).include.exam) {
               const sp = a.exam.from === a.exam.to ? "Module " + a.exam.to : "Modules " + a.exam.from + "–" + a.exam.to;
+              const drawn = normalizePlan(m.assessmentPlan).exam.draw === "random" ? examDraws(a.exam, moduleAssessments) : { fixed: a.exam.questions, groups: [] };
+              const examGroups = drawn.groups.map((g) => {
+                const bankId = "bank_exam_" + n + "_m" + g.moduleNumber;
+                pkg.bank({ id: bankId, title: "Module " + n + " Exam · Module " + g.moduleNumber + " questions", questions: canvasQs(g.pool, { feedback: false }) });
+                banksExported += 1;
+                return { id: "grp_exam_" + n + "_m" + g.moduleNumber, title: "Module " + g.moduleNumber + " questions (random draw)", bankId, pick: g.pick, points: 1 };
+              });
+              if (examGroups.length) examDrawMods.push(n);
               modExam = pkg.quiz({ id: "quiz_exam_" + n, title: "Module " + n + " Exam", practice: !graded, published: false,
-                questions: canvasQs(a.exam.questions, { feedback: false }), dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
-                description: "<p>Cumulative exam covering " + sp + ".</p>" });
+                questions: canvasQs(drawn.fixed, { feedback: false }), groups: examGroups, dueAt: graded ? CE.dueDateFor(m, lmsSchedule) : null,
+                description: "<p>Cumulative exam covering " + sp + "." + (examGroups.length ? " Some questions are drawn at random, so each student's exam is different." : "") + "</p>" });
               examsExported += 1;
             }
 
@@ -8946,6 +8992,7 @@
             (randomDraws.length ? " The quiz" + (randomDraws.length === 1 ? " in Module " : "zes in Modules ") + randomDraws.join(", ") + " draw" + (randomDraws.length === 1 ? "s" : "") + " each student's questions at random from the quiz and bank (Classic Quizzes question groups); check one in Canvas before publishing." : "") +
             (engine === "new" ? " When you import, tick \u201cConvert to New Quizzes\u201d: the ordering and sorting questions only work there." : "") +
             (examsExported ? " " + examsExported + " exam" + (examsExported === 1 ? " is" : "s are") + " in Graded work, unpublished." : "") +
+            (examDrawMods.length ? " The Module " + examDrawMods.join(", ") + " exam" + (examDrawMods.length === 1 ? " draws" : "s draw") + " reused questions at random for each student; preview " + (examDrawMods.length === 1 ? "it" : "them") + " in Canvas before publishing." : "") +
             (designOn("startHere") ? " The Start Here module is unpublished: fill in its yellow boxes, then publish it." : "") +
             (reviewsExported ? " " + reviewsExported + " spaced review quiz" + (reviewsExported === 1 ? "" : "zes") + " (ungraded) are in the modules' Practice sections." : ""));
         } catch (err) {
@@ -11855,6 +11902,15 @@
                                                       <input type="checkbox" aria-label="More questions from later modules" checked={Boolean(modPlan.exam.recent)} onChange={(e) => updatePlan({ exam: { ...modPlan.exam, recent: e.target.checked } })} />
                                                       More questions from later modules
                                                     </label>
+                                                    {(studio.apiKey ? modPlan.exam.source : "reuse") !== "new" && (
+                                                      <div className="flex flex-wrap items-center gap-2">
+                                                        In Canvas, the reused questions are
+                                                        <select aria-label="Exam reused questions in Canvas" value={modPlan.exam.draw === "random" ? "random" : "same"} onChange={(e) => updatePlan({ exam: { ...modPlan.exam, draw: e.target.value } })} className="border border-slate-300 rounded px-1.5 py-0.5 bg-white">
+                                                          <option value="same">the same for every student</option>
+                                                          <option value="random">a random draw for each student, from the modules&rsquo; quizzes and banks</option>
+                                                        </select>
+                                                      </div>
+                                                    )}
                                                     <p className="text-[10px] text-slate-500" data-exam-available>
                                                       {avail} question{avail === 1 ? "" : "s"} built so far in those modules&rsquo; quizzes and banks{(studio.apiKey ? modPlan.exam.source : "reuse") !== "new" ? " to draw from" : ""}.
                                                       {" "}Reused questions are picked at random, spread across the modules, skipping near-copies; new ones are checked against them.
@@ -11934,7 +11990,8 @@
                                             if (modPlan.include.exam) {
                                               const sp = examRange(modPlan.exam, mod.moduleNumber), ec = examCountsFor(modPlan.exam, Boolean(studio.apiKey));
                                               lines.push("A cumulative exam: " + ec.count + " questions covering Module" + (sp.from === sp.to ? " " + sp.to : "s " + sp.from + "–" + sp.to) +
-                                                (ec.source === "mix" ? ", half reused and half new" : ec.source === "new" ? ", all new" : ", all from their quizzes and banks") + (modPlan.exam.recent ? ", more from later modules" : ""));
+                                                (ec.source === "mix" ? ", half reused and half new" : ec.source === "new" ? ", all new" : ", all from their quizzes and banks") + (modPlan.exam.recent ? ", more from later modules" : "") +
+                                                (ec.source !== "new" && modPlan.exam.draw === "random" ? " (in Canvas, the reused ones are a random draw for each student)" : ""));
                                             }
                                             return (
                                               <div className="pl-1 text-[12px] text-slate-800" data-plan-review={mod.moduleNumber}>
@@ -12114,7 +12171,7 @@
                                             redo={redoMenu("passage", "passage and questions")} />
                                         )}
                                         {activeAssessData.exam && (
-                                          <ExamPanel exam={activeAssessData.exam} moduleNumber={mod.moduleNumber}
+                                          <ExamPanel exam={activeAssessData.exam} moduleNumber={mod.moduleNumber} assessments={modPlan.exam.draw === "random" ? moduleAssessments : null}
                                             onChange={(exam) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, exam })}
                                             onDownload={() => { const xml = buildStandardQti12Xml(studio.courseCode, studio.courseTitle, "Module " + mod.moduleNumber + " Exam", activeAssessData.exam.questions || []); downloadFile(studio.courseCode.replace(/\s+/g, "_") + "_Module" + mod.moduleNumber + "_exam_QTI12.xml", xml, "application/xml;charset=utf-8"); }}
                                             redo={redoMenu("exam", "exam")} />
