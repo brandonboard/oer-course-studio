@@ -4890,19 +4890,25 @@
         const retryQuizMissing = !rebuilding && retryParts && retryParts.includes("quiz")
           ? Math.max(1, nQuiz - ((existing && existing.quiz) || []).filter((q) => q && !q.fromBook && String(q.source || "").startsWith("AI")).length)
           : 0;
-        const assessExpect = studio.apiKey ? 40 : 2;
+        const assessExpect = studio.apiKey ? 25 : 2;
+        // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
+        const wantsActivity = (!retryParts || Boolean(upd)) && !baseActivity(mod) && (plan.activity === true || plan.activity == null);
         const assessRows = [
           quizTopUp ? { id: "assess:quiz", part: "quiz", label: "Quiz: " + upd.summary.find((x) => / to the quiz$/.test(x)).replace(/ to the quiz$/, "").replace(/^add/, "adding") } :
           nQuiz ? { id: "assess:quiz", part: "quiz", label: retryQuizMissing ? "Quiz: the " + retryQuizMissing + " missing question" + (retryQuizMissing === 1 ? "" : "s") : "Quiz (" + nQuiz + " question" + (nQuiz === 1 ? "" : "s") + ", written in parts of up to 5)" } : null,
           plan.include?.checkin !== false ? { id: "assess:check", part: "checkin", label: "Check-in (3 ungraded questions)" } : null,
-          wantW("scenario") ? { id: "assess:case", part: "written", label: "Applied case" + (studio.apiKey ? " and any data it needs" : " (template)") } : null,
-          wantW("discussion") ? { id: "assess:disc", part: "written", label: "Discussion prompt" } : null,
-          wantW("assignment") ? { id: "assess:written", part: "written", label: "Written assignment" } : null,
-          wantW("skills") && rebuilding ? { id: "assess:skills", part: "written", label: "Lab or skills activity" } : null,
+          // The case, discussion, assignment and lab activity are written together, so they're one step.
+          (() => {
+            const w = [wantW("scenario") && "applied case" + (studio.apiKey ? " and any data it needs" : ""), wantW("discussion") && "discussion prompt", wantW("assignment") && "written assignment", wantW("skills") && "lab or skills activity"].filter(Boolean);
+            if (!w.length) return null;
+            const t = w.length > 1 ? w.slice(0, -1).join(", ") + " and " + w[w.length - 1] : w[0];
+            return { id: "assess:work", part: "written", label: t.charAt(0).toUpperCase() + t.slice(1) + (studio.apiKey ? "" : w.length > 1 ? " (templates)" : " (template)") };
+          })(),
           doPassage ? { id: "assess:passage", part: "passage", label: "Passage with " + passageCount(plan) + " questions" + (studio.apiKey ? "" : " (empty, to fill in)") } : null,
+          bankWanted(plan) ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : (() => { const nO = Math.max(1, getModuleOerCoverageStatus(mod).mappedNodes.length); return "Question bank (" + bankPerOutcomeFor(plan, nO) * nO + " questions)"; })() } : null,
           doExam ? { id: "assess:exam", part: "exam", label: "Exam: " + examCountsFor(plan.exam, Boolean(studio.apiKey)).count + " questions covering Module" + (examSpan.from === examSpan.to ? " " + examSpan.to : "s " + examSpan.from + "–" + examSpan.to) } : null,
-          bankWanted(plan) ? { id: "assess:bank", part: "bank", label: upd && upd.bankTopUp && !rebuildSet.has("bank") ? "Question bank: adding " + upd.bankTopUp + " question" + (upd.bankTopUp === 1 ? "" : "s") : (() => { const nO = Math.max(1, getModuleOerCoverageStatus(mod).mappedNodes.length); return "Question bank (" + bankPerOutcomeFor(plan, nO) * nO + " questions)"; })() } : null
-        ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part)).map((r) => ({ ...r, group: "assess", expect: assessExpect }));
+          wantsActivity ? { id: "assess:activity", part: "activity", label: "In-class activity" } : null
+        ].filter(Boolean).filter((r) => !retryParts || retryParts.includes(r.part) || r.part === "activity").map((r) => ({ ...r, group: "assess", expect: assessExpect }));
         const steps = [
           { id: "read", label: (mod.oerReadings || []).length ? "Reading Module " + mod.moduleNumber + "'s book sections" : "Gathering Module " + mod.moduleNumber + "'s outcomes (no reading attached)", expect: 2 },
           ...assessRows,
@@ -4916,6 +4922,10 @@
             if (i < k && t.status !== "failed") t.status = "done";
             else if (i >= k && k >= 0 && (i === k || (group && t.group === group))) { t.status = "running"; t.since = now; t.note = note || ""; }
           });
+          paint();
+        };
+        const paint = () => {
+          const now = Date.now();
           const running = steps.filter((t) => t.status === "running");
           if (batch) {
             const doneCount = steps.filter((t) => t.status === "done").length;
@@ -4923,6 +4933,18 @@
           }
           setAiProgress((p) => ({ title: stepTitle, tasks: steps.map((t) => ({ ...t })), retry: null, step: studio.apiKey ? "Most steps take under a minute. If the AI provider is rate-limited or slow, the wait shows below." : "" , cancelling: p && p.cancelling,
             slowNote: "Slower than usual; the AI service may be busy. Any part the AI hasn't written after 4 minutes is filled in by the app without AI (simpler questions, or a template to finish), marked so you can try again for it later." }));
+        };
+        // While the AI writes, each step starts when its own request is sent and ends when its work is done.
+        // want: how many requests the step takes. The handle's sent() and done() count them.
+        const track = (id, want = 1) => {
+          const t = steps.find((x) => x.id === id);
+          let sent = 0, done = 0;
+          const show = () => { if (t && want > 1) { t.prog = { done, running: Math.max(1, sent - done), total: want, since: Date.now(), expect: 20 }; t.note = done ? done + " of " + want + " parts written" : ""; } paint(); };
+          return {
+            sent: () => { sent = Math.min(want, sent + 1); if (t && t.status === "pending") { t.status = "running"; t.since = Date.now(); } show(); },
+            part: () => { done = Math.min(want, done + 1); show(); },
+            end: (ok = true) => { if (t && t.status !== "done") { t.status = ok ? "done" : "failed"; t.prog = null; t.note = ""; if (!ok) t.failLine = "The AI didn't answer."; } paint(); }
+          };
         };
         // Redoing or removing a part loses its edits; adding never does. (Restore the previous version undoes either.)
         if (!batch && upd && upd.lost.length && !opts.fromRedoMenu) {
@@ -5035,7 +5057,8 @@
           // What the AI couldn't write this time, in words, for the module note and the banner.
           const aiMissed = [];
           if (studio.apiKey) {
-            stage("assess");
+            steps.forEach((t) => { if (t.id === "read") t.status = "done"; });
+            paint();
             const context =
               "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
               "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
@@ -5139,9 +5162,9 @@
               (avoid.length ? "These questions are already in the quiz; don't repeat or closely paraphrase them: " + avoid.map((q) => "\"" + String(q).slice(0, 160) + "\"").join("; ") + "\n" : "") +
               "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
             // A part whose reply was cut off or unreadable is tried once more as two smaller parts.
-            const askBatch = async (b, depth = 0, promptFor = quizPrompt) => {
+            const askBatch = async (b, depth = 0, promptFor = quizPrompt, step = null) => {
               try {
-                const r = await aiCall(promptFor(b), { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) });
+                const r = await aiCall(promptFor(b), { onSent: step ? step.sent : undefined, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) });
                 const qs = Array.isArray(r && r.data && r.data.quiz) ? r.data.quiz.filter((q) => q && q.question) : [];
                 if (!qs.length) { const e = new Error("no questions in the reply"); e.badJson = true; throw e; }
                 return { qs: qs.slice(0, total(b.counts)), fails: [] };
@@ -5150,7 +5173,7 @@
                 const list = flat(b.counts);
                 if (depth === 0 && list.length >= 2 && err && (err.truncated || err.badJson)) {
                   const half = Math.ceil(list.length / 2);
-                  const res = await Promise.allSettled([list.slice(0, half), list.slice(half)].map((l) => askBatch({ ...b, counts: fromFlat(l) }, 1, promptFor)));
+                  const res = await Promise.allSettled([list.slice(0, half), list.slice(half)].map((l) => askBatch({ ...b, counts: fromFlat(l) }, 1, promptFor, step)));
                   const stop = res.find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
                   if (stop) throw stop.reason;
                   return res.reduce((acc, r) => (r.status === "fulfilled" ? { qs: [...acc.qs, ...r.value.qs], fails: [...acc.fails, ...r.value.fails] } : acc), { qs: [], fails: [] });
@@ -5195,6 +5218,7 @@
             // Each outcome's bank is written in parts of up to 5 questions, one after another so later parts
             // can avoid earlier ones. A part that's cut off is tried again as two smaller parts; the outcome
             // counts as missed only if no part came back.
+            const bankStep = track("assess:bank", doBank ? Math.max(1, bankOutcomes.reduce((t, o) => t + Math.ceil((total(bankCounts) - (retryParts && !bankRedo ? aiBankFor(o).length : 0)) / BATCH), 0)) : 1);
             const bankAsk = async (o) => {
               const had = retryParts && !bankRedo ? aiBankFor(o) : [];
               const list = flat(bankCounts).slice(had.length);
@@ -5204,7 +5228,8 @@
               let qs = [];
               const fails = [];
               for (const part of parts) {
-                const r = await askBatch({ counts: fromFlat(part) }, 0, bankPrompt(o, [...had, ...qs]));
+                const r = await askBatch({ counts: fromFlat(part) }, 0, bankPrompt(o, [...had, ...qs]), bankStep);
+                bankStep.part();
                 qs = [...qs, ...r.qs];
                 fails.push(...r.fails);
               }
@@ -5214,17 +5239,24 @@
             // The passage and its questions, in one request (the questions depend on its details).
             const passageKind = PASSAGE_KINDS.find((k) => k.id === plan.passage.kind) || PASSAGE_KINDS[0];
             const pCounts = passageCounts(plan);
-            const passagePromise = !doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + withText(outcomeText.join(" ")) + (readText ? "The passage you write must be new: don't retell or copy the reading.\n" : "") +
+            const passageStep = track("assess:passage");
+            const startPassage = () => (!doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + withText(outcomeText.join(" ")) + (readText ? "The passage you write must be new: don't retell or copy the reading.\n" : "") +
               passageKind.ask + "\nThen write exactly " + total(pCounts) + " questions about it: " + typeLine(pCounts) + ". Every question must need the passage" + (passageKind.id === "data" ? " or its table" : "") + " to answer, and must go beyond finding a sentence in it: ask students to interpret, infer, compare or apply this module's ideas to it.\n" +
               qRules + quizShape.replace('Return JSON: { "quiz": [', 'Return JSON: { "title": "...", "text": "the passage, with a blank line between paragraphs", ' + (passageKind.id === "data" ? '"dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, ' : "") + '"quiz": ['),
-              { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => ({ ok: r && r.data }), (e) => { if (e && e.cancelled) throw e; return { err: e }; });
-            passagePromise.catch(() => {}); // a cancel is raised below, where it's awaited
+              { onSent: passageStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => { passageStep.end(); return { ok: r && r.data }; }, (e) => { passageStep.end(false); if (e && e.cancelled) throw e; return { err: e }; }));
+            let passagePromise = Promise.resolve(null);
             let passageBuilt = null;
-            const [quizRes, checkRes, wRes] = await Promise.allSettled([
-              doQuiz ? Promise.all(batches.map((b) => askBatch(b))) : Promise.resolve(null),
-              doCheck ? aiCall(checkPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null),
-              writtenPrompt && doW ? aiCall(writtenPrompt, { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }) : Promise.resolve(null)
-            ]);
+            // Sent in the order the steps are listed, two at a time.
+            const quizStep = track("assess:quiz", doQuiz ? batches.length : 1), checkStep = track("assess:check"), workStep = track("assess:work");
+            const ending = (step, p) => p.then((x) => { step.end(); return x; }, (e) => { step.end(false); throw e; });
+            const firstWork = [
+              doQuiz ? Promise.all(batches.map((b) => askBatch(b, 0, quizPrompt, quizStep).then((x) => { quizStep.part(); return x; }))).then((x) => { quizStep.end(!x.some((y) => y.fails.length)); return x; }) : Promise.resolve(null),
+              doCheck ? ending(checkStep, aiCall(checkPrompt, { onSent: checkStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })) : Promise.resolve(null),
+              writtenPrompt && doW ? ending(workStep, aiCall(writtenPrompt, { onSent: workStep.sent, capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) })) : Promise.resolve(null)
+            ];
+            passagePromise = startPassage();
+            passagePromise.catch(() => {}); // a cancel is raised below, where it's awaited
+            const [quizRes, checkRes, wRes] = await Promise.allSettled(firstWork);
             const cancelled = [quizRes, checkRes, wRes].find((r) => r.status === "rejected" && r.reason && r.reason.cancelled);
             if (cancelled) throw cancelled.reason;
             // The bank is written after the quiz, so it can be told what the quiz already asks.
@@ -5302,6 +5334,7 @@
               const leftOut = dropped.length - replaced.length;
               bankSimilar = { dropped: dropped.length, replaced: replaced.length };
             }
+            if (doBank) bankStep.end(!aiMissed.some((m) => m.part === "bank"));
             if (doPassage) {
               const r = await passagePromise;
               const d = (r && r.ok) || {};
@@ -5318,6 +5351,7 @@
             // The exam: reused questions from the covered modules, then new ones from the AI, each part focused on
             // one module so the exam spreads across them; new ones too close to anything reused or in the pools go.
             if (doExam) {
+              const examStep = track("assess:exam");
               const ex = examCountsFor(plan.exam, true);
               const pools = examPools(quiz, bank);
               // Try again keeps the exam's questions (and any edits) and asks only for the ones it's short.
@@ -5333,6 +5367,7 @@
                   "The exam covers these modules:\n" + examMods.map((m) => "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title) + (outcomesOf(m).length ? " (outcomes: " + outcomesOf(m).join(" | ") + ")" : "")).join("\n") + "\n" +
                   (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
                 const examTexts = {};
+                examStep.sent();
                 for (const m of examMods) examTexts[m.moduleNumber] = m.moduleNumber === mod.moduleNumber ? aiReadings : await readingsForAi(m);
                 const examTypes = questionCountsForPlan({ ...plan, quizCount: need, include: { ...plan.include, quiz: true } });
                 const list = total(examTypes) ? flat(examTypes) : Array.from({ length: need }, () => "multiple_choice");
@@ -5361,6 +5396,7 @@
               }
               examBuilt = { questions: [...reuse.picked, ...fresh], from: examSpan.from, to: examSpan.to, source: ex.source, count: ex.count, builtAt: new Date().toISOString(), ...(keptExam.length && prev.exam.removed ? { removed: prev.exam.removed } : {}) };
               const shortBy = ex.count - examBuilt.questions.length;
+              examStep.end(!shortBy);
               if (shortBy > 0) aiMissed.push({ part: "exam", what: shortBy + " exam question" + (shortBy === 1 ? "" : "s"), why: examErr ? friendlyWhy(examErr) : "the rest were too close to questions already in the course", rows: ["assess:exam"] });
             }
             // Check-in: its own small request.
@@ -5384,7 +5420,7 @@
               : wRes.status === "fulfilled" && wRes.value && wRes.value.data ? wRes.value.data : null;
             if (writtenPrompt && !wd) {
               console.warn("AI written work failed; using templates:", wRes.reason || wRes.value);
-              aiMissed.push({ part: "written", keys: WRITTEN_KEYS.filter((k) => wantW(k)), kept: WRITTEN_KEYS.filter((k) => wantW(k)).every((k) => writtenOnly && prev[k] && !prev[k].template), what: [wantW("scenario") && "the case", wantW("discussion") && "the discussion", wantW("assignment") && "the written assignment", wantW("skills") && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:case", "assess:disc", "assess:written"] });
+              aiMissed.push({ part: "written", keys: WRITTEN_KEYS.filter((k) => wantW(k)), kept: WRITTEN_KEYS.filter((k) => wantW(k)).every((k) => writtenOnly && prev[k] && !prev[k].template), what: [wantW("scenario") && "the case", wantW("discussion") && "the discussion", wantW("assignment") && "the written assignment", wantW("skills") && "the lab activity"].filter(Boolean).join(", ") || "the written work", why: friendlyWhy(wRes.status === "rejected" ? wRes.reason : "no usable reply"), rows: ["assess:work"] });
             }
             // An update removes the parts the plan no longer includes.
             if (upd && upd.remove.includes("quiz")) quiz = [];
@@ -5557,9 +5593,10 @@
           const materialKinds = upd ? upd.newMaterials : retryParts ? [] : wantMaterials.filter((k) => !(mod.materials || []).some((m) => m.source === "generated" && m.type === k));
           updateModuleFn(mod.moduleNumber, { assessmentPlan: plan });
           // The in-class activity, when chosen (by default, when the module has none yet). It never replaces one.
-          if ((!retryParts || upd) && !baseActivity(mod) && (plan.activity === true || plan.activity == null)) {
-            if (batch) batch.report("Writing the in-class activity");
-            await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true });
+          if (wantsActivity) {
+            const activityStep = track("assess:activity");
+            await suggestActivity(mod, { capMs: PART_CAP_MS, noAsk: true, onSent: activityStep.sent });
+            activityStep.end();
           }
           if (batch) return { built, aiMissed, materialKinds, sections };
           const CEx = window.CourseExtras;
@@ -7204,6 +7241,8 @@
       const aiCall = (prompt, extra = {}) => {
         // Each request owns its own wait notice, so one finishing doesn't wipe another's.
         const callId = ++aiCallSeq.current;
+        const { onSent, ...rest } = extra;
+        extra = rest;
         if (!extra.onRetry) {
           extra = { ...extra, onRetry: (info) => setAiProgress((p) => {
             if (!p) return p;
@@ -7211,6 +7250,7 @@
             return { ...p, retry: { ...info, at: Date.now(), callId } };
           }) };
         }
+        if (onSent) { const onRetry = extra.onRetry; extra = { ...extra, onRetry: (info) => { if (info && info.reason === "sent") onSent(); onRetry(info); } }; }
         const st = aiCancelRef.current;
         if (st.cancelled) { const err = new Error("Cancelled."); err.cancelled = true; return Promise.reject(err); }
         if (!st.controller) st.controller = new AbortController();
@@ -8710,7 +8750,7 @@
               : "Suggest one active-learning activity for a " + modality + " college class session.\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
               "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReading: " + ((mod.oerReadings || [])[0] || "none attached; base the activity on the outcomes") +
               "\nWrite 2-3 plain sentences an instructor can use as-is: what students do, in what groups, and what they produce. Avoid jargon." +
-              (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.'), callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
+              (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.'), callOpts.capMs ? { onSent: callOpts.onSent, capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
             text = nMeet > 1
               ? joinMeetings((Array.isArray(res && res.data && res.data.meetings) ? res.data.meetings : []).slice(0, nMeet).map((x) => [String((x && x.topic) || "").trim().replace(/[.\s]+$/, ""), String((x && x.activity) || "").trim()].filter(Boolean).join(". ").replace(/\s*\n\s*/g, " ")))
               : String((res && res.data && res.data.activity) || "").trim();
