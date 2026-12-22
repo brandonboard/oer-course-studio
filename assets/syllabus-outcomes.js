@@ -13,8 +13,11 @@
   const NOT_COURSE = /\b(?:program(?:me)?|general\s+education|gen\s*ed|institutional|college-?wide|college|degree|week(?:ly)?|module|unit|chapter|lesson)(?:'s|s)?\s+(?:student\s+)?(?:level\s+)?(?:learning\s+)?(?:outcomes?|objectives?|goals|competencies)/i;
   const first = (s) => (String(s).trim().match(/^[A-Za-z-]+/) || [""])[0].toLowerCase();
   const isVerb = (s) => VERBS.has(first(s).replace(/ly$/, "")) || VERBS.has((String(s).trim().split(/\s+/)[1] || "").toLowerCase()) && /ly$/.test(first(s));
-  const LEAD = /^(?:upon[^,:]{0,80},\s*)?(?:the\s+)?(?:students?|learners?|you)\s+(?:will|should|can)\s+(?:be\s+able\s+to\s+)?/i;
-  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim().replace(BULLET, "").replace(/^and\s+/i, "").replace(/[;,]\s*(?:and|or)?\s*$/i, "").trim();
+  const LEAD = /^(?:(?:(?:course|student)\s+)?(?:learning\s+)?(?:outcomes?|objectives?)\s+)?(?:upon[^,:]{0,80},\s*)?(?:the\s+)?(?:students?|learners?|you)\s+(?:will|should|can)\s+(?:be\s+able\s+to\s+)?/i;
+  // A heading and "…the student will be able to:" run together with the first outcome (PDF and Word text): drop them.
+  const INTRO = /^(?:.{0,240}?\b)?(?:(?:be\s+)?able\s+to(?:\s+do\s+the\s+following)?|(?:students?|learners?|you)\s+will(?:\s+learn\s+to)?|learn\s+to)\s*:\s*(?=\S)/i;
+  const HEAD = /^(?:(?:course|student|general)\s+)*(?:learning\s+)?(?:outcomes?|objectives?|competencies|goals)\s*:\s*(?=\S)/i;
+  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim().replace(INTRO, "").replace(HEAD, "").replace(LEAD, "").trim().replace(BULLET, "").replace(/^and\s+/i, "").replace(/[;,]\s*(?:and|or)?\s*$/i, "").trim();
   const okLength = (s) => s.length >= 8 && s.length <= 400;
 
   function itemsIn(block) {
