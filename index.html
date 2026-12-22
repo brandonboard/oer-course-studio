@@ -7,30 +7,30 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-03-04" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-05" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-03-04"></script>
+  <script defer src="assets/theme.js?v=2027-03-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-03-04"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-05"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-03-04"></script>
-  <script defer src="assets/ai-providers.js?v=2027-03-04"></script>
-  <script defer src="assets/studio-store.js?v=2027-03-04"></script>
-  <script defer src="assets/studio-shell.js?v=2027-03-04"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-03-04"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-03-04"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-03-04"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-03-04"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-03-04"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-03-04"></script>
-  <script defer src="assets/reading-text.js?v=2027-03-04"></script>
-  <script defer src="assets/openstax-content.js?v=2027-03-04"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-03-04"></script>
-  <script defer src="assets/slide-design.js?v=2027-03-04"></script>
-  <script defer src="assets/course-extras.js?v=2027-03-04"></script>
-  <script defer src="assets/student-questions.js?v=2027-03-04"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-03-04"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-03-05"></script>
+  <script defer src="assets/ai-providers.js?v=2027-03-05"></script>
+  <script defer src="assets/studio-store.js?v=2027-03-05"></script>
+  <script defer src="assets/studio-shell.js?v=2027-03-05"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-03-05"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-05"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-05"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-05"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-03-05"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-03-05"></script>
+  <script defer src="assets/reading-text.js?v=2027-03-05"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-05"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-05"></script>
+  <script defer src="assets/slide-design.js?v=2027-03-05"></script>
+  <script defer src="assets/course-extras.js?v=2027-03-05"></script>
+  <script defer src="assets/student-questions.js?v=2027-03-05"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-03-05"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -7116,11 +7116,12 @@
           "Return JSON {" + (only ? "" : '"situation":"...","task":"...","product":"...","mustInclude":["..."],"choices":"...",') + '"milestones":[{"title":"...","module":N,"deliverable":"...","feeds":"...","minutes":N}]' + (only ? "" : ',"rubric":[{"criterion":"...","description":"...","points":N}]') + "}. " +
           (only ? "" : "Together, the earlier milestones must produce everything in mustInclude. Rubric criteria grade those pieces of work, by what a strong one does. ") +
           "Milestones must use modules between " + p.startModule + " and " + p.dueModule + "; minutes are realistic student time outside class.";
+        let again = false;
         aiWait("AI drafting your project", (only ? "Rewriting the milestones for “" : "Writing the description, milestones (Modules " + p.startModule + "–" + p.dueModule + ") and rubric for “") + p.title + "”…", 10, 88, 20);
         try {
           const res = await aiCall(prompt);
           const d = res?.data;
-          if (!d) return null;
+          if (!d || (only && !(Array.isArray(d.milestones) && d.milestones.length))) throw new Error("the AI's reply had nothing usable");
           setAiProgress({ title: "AI drafting your project", step: "Placing milestones in your modules…", percent: 90 });
           const CE = window.CourseExtras;
           const clamp = (n) => Math.max(p.startModule, Math.min(p.dueModule, parseInt(n, 10) || p.dueModule));
@@ -7135,12 +7136,14 @@
           // The new rubric keeps the criterion for communicating in the chosen format.
           return p.formatChoice && p.formatChoice.on ? { ...draft, rubric: CE.withFormatChoice({ ...p, ...draft }, true, studio.courseCode + " " + studio.courseTitle).rubric } : draft;
         } catch (err) {
-          if (err && err.cancelled) studio.setStatusBanner("Cancelled.");
-          else studio.setStatusBanner("The AI draft didn't work: " + (err?.message || "unknown error") + ". Click Draft with AI on the project to try again.");
-          return null;
+          if (err && err.cancelled) { studio.setStatusBanner("Cancelled. The project wasn't changed."); return null; }
+          const choice = await stopAndAsk(only ? "Milestones weren't rewritten" : "The project wasn't drafted", "Nothing in the project changed: " + String(err?.message || "unknown error").replace(/[.\s]+$/, "") + ".");
+          again = choice === "retry";
         } finally {
           setAiProgress(null);
+          aiProgressRef.current = null;
         }
+        return again ? handleAiDraftProject(p, only) : null;
       };
 
       // ---- Supporting materials (per module) ----
@@ -7752,7 +7755,13 @@
               (target ? target.label + ": " + target.description : studio.courseTitle) + "\n" +
               "Existing nodes:\n" + studio.graph.nodes.map((n) => n.id + ": " + n.label).join("\n") + "\n" +
               'Return JSON: { "newNodes": [{ "id": "sub_1", "origin": "subconcept", "label": "...", "module": "...", "bloom": "Understand|Apply", "description": "...", "oerIdea": "..." }], "newEdges": [{ "source": "...", "target": "...", "label": "builds_into" }] }';
-            const res = await aiCall(prompt);
+            let res = null, why = "";
+            try { res = await aiCall(prompt); } catch (e) { if (e && e.cancelled) return; why = String((e && e.message) || "unknown error").replace(/[.\s]+$/, ""); }
+            if (!res?.data?.newNodes?.length) {
+              const choice = await stopAndAsk("No lesson topics added", "Your map is unchanged: " + (why || "the AI's reply had nothing usable") + ".");
+              if (choice === "retry") setTimeout(() => handleExpandSubconcepts(singleNode), 50);
+              return;
+            }
             if (res?.data?.newNodes?.length) {
               const ts = Date.now().toString(36);
               const slug = (studio.courseCode || "IAI").replace(/\s+/g, "-");
@@ -7784,6 +7793,7 @@
         } finally {
           setIsExpandingSubconcepts(false);
           setAiProgress(null);
+          aiProgressRef.current = null;
         }
       };
 
@@ -8260,6 +8270,15 @@
       // weren't fully built, until it's closed. Items: { mod, plan, retryParts? }.
       const batchEndRef = useRef(null);
       const answerBatchEnd = (v) => { const r = batchEndRef.current; batchEndRef.current = null; if (r) r(v); };
+      // A job that failed outright: its window stays open and says why, with Try again. Resolves "retry" or "close".
+      const stopAndAsk = async (title, why) => {
+        const choice = await new Promise((resolve) => {
+          batchEndRef.current = resolve;
+          setAiProgress({ title, step: why, done: true, percent: 100, batchEnd: { retryCount: 1, retryLabel: "Try again", problem: true, failed: true } });
+        });
+        batchEndRef.current = null;
+        return choice;
+      };
       const runModuleBatch = async (items, title, extraMaterials = []) => {
         if (await busyElsewhere(title, () => runModuleBatch(items, title, extraMaterials))) return [];
         if (!aiLimitOk("This work")) return [];
@@ -9001,6 +9020,17 @@
 
       // An in-class activity for a module: AI-written when a key is set, otherwise a plain starting point.
       const [suggestingActivity, setSuggestingActivity] = useState(null);
+      // Problems with small AI requests (an activity, a dataset), shown where the button was pressed, with Try again
+      // beside them: { "activity:3": "why" }. Bigger jobs say so in the progress window instead.
+      const [aiIssues, setAiIssues] = useState({});
+      const setAiIssue = (key, why = "") => setAiIssues((p) => { const n = { ...p }; if (why) n[key] = why; else delete n[key]; return n; });
+      useEffect(() => { setAiIssues({}); }, [activeProjectId]);
+      const aiIssueLine = (key, again, busy = false) => (aiIssues[key] ? (
+        <p className="text-[11px] text-rose-800 flex items-center gap-2 flex-wrap" role="alert" data-ai-issue={key}>
+          <span>{aiIssues[key]}</span>
+          <button type="button" data-ai-issue-retry onClick={again} disabled={busy} className="px-2 py-0.5 rounded border border-rose-300 bg-white font-semibold disabled:opacity-50">Try again</button>
+        </p>
+      ) : null);
       const suggestActivity = async (mod, callOpts = {}) => {
         const outs = (mod.conceptIds || []).map((cid) => (studio.graph.nodes || []).find((n) => n.id === cid)).filter(Boolean);
         const topic = outs.map((o) => o.label).join(", ") || OerRemixCore.stripModulePrefix(mod.title);
@@ -9008,9 +9038,12 @@
         const modality = studio.courseModality || "In-Person";
         const nMeet = meetingsFor(mod);
         const withReading = async (prompt) => prompt + window.ReadingText.block(await readingsForAi(mod), { query: outs.map((o) => o.description || o.label).join(" ") });
-        let text = "";
+        let text = "", aiWhy = "";
         if (studio.apiKey && !callOpts.noAsk && !(await okToStartAi("An in-class activity for Module " + mod.moduleNumber))) return null;
+        const issueKey = "activity:" + mod.moduleNumber;
+        const had = baseActivity(mod);
         if (studio.apiKey) {
+          setAiIssue(issueKey);
           setSuggestingActivity(mod.moduleNumber);
           try {
             const res = await aiCall(await withReading(nMeet > 1
@@ -9027,9 +9060,13 @@
               ? joinMeetings((Array.isArray(res && res.data && res.data.meetings) ? res.data.meetings : []).slice(0, nMeet).map((x) => [String((x && x.topic) || "").trim().replace(/[.\s]+$/, ""), String((x && x.activity) || "").trim()].filter(Boolean).join(". ").replace(/\s*\n\s*/g, " ")))
               : String((res && res.data && res.data.activity) || "").trim();
           } catch (e) {
-            if (callOpts.onFail) callOpts.onFail();
-            if (!(e && e.cancelled)) studio.setStatusBanner("Couldn't get a suggestion: " + String(e?.message || "unknown error").replace(/[.\s]+$/, "") + ". A starting point was filled in instead.", { label: "Try again", run: () => suggestActivity(mod) });
+            aiWhy = e && e.cancelled ? "cancelled" : String(e?.message || "unknown error").replace(/[.\s]+$/, "");
           } finally { setSuggestingActivity(null); }
+          if (!text) {
+            if (callOpts.onFail) callOpts.onFail();
+            if (aiWhy !== "cancelled") setAiIssue(issueKey, "The AI didn't write an activity (" + (aiWhy || "its reply was empty") + "). " + (had ? "Yours is still there." : "A simple starting point is there instead."));
+            if (had || aiWhy === "cancelled") return; // never replace an activity with a stand-in
+          }
         }
         if (!text && nMeet > 1) {
           // Without AI: the readings (or outcomes) in order across the meetings, each with a plain activity to edit.
@@ -9079,8 +9116,21 @@
         const res = await aiCall(prompt);
         const ds = normalizeDataset(res?.data);
         if (!ds) return "The AI reply didn't include a usable table. Try again, or paste your own data.";
-        updateInlineModuleAssessment(mod.moduleNumber, { ...assess, scenario: { ...sc, dataset: ds } });
+        // Only the dataset: anything edited while the AI was writing stays.
+        const mn = mod.moduleNumber;
+        setModuleAssessments((prev) => (prev[mn] && prev[mn].scenario ? { ...prev, [mn]: { ...prev[mn], scenario: { ...prev[mn].scenario, dataset: ds } } } : prev));
         return "";
+      };
+
+      // The same, from the export check: stays there, shows it's working, and says what went wrong beside the button.
+      const [writingData, setWritingData] = useState(null);
+      const writeDatasetHere = async (n) => {
+        const m = modules.find((x) => x.moduleNumber === n);
+        if (!m || !moduleAssessments[n]) return;
+        setAiIssue("data:" + n); setWritingData(n);
+        try { const msg = await writeCaseDataset(m, moduleAssessments[n]); if (msg) setAiIssue("data:" + n, "No dataset yet: the AI's reply had no usable table."); }
+        catch (e) { if (!(e && e.cancelled)) setAiIssue("data:" + n, "No dataset yet: " + String((e && e.message) || "unknown error").replace(/[.\s]+$/, "") + "."); }
+        finally { setWritingData(null); }
       };
 
       const openCanvasExport = () => {
@@ -10528,6 +10578,7 @@
                             <div key={n} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-walk-activity={n}>
                               <strong>Module {n}: {OerRemixCore.stripModulePrefix(m.title)}</strong>
                               <MeetingsField byClass={planByClass()} meetings={meetingsFor(m)} value={text} placeholder="What students do together this week." onChange={(v) => updateModuleFn(n, { activeLearning: v })} />
+                              {aiIssueLine("activity:" + n, () => suggestActivity(m), suggestingActivity === n)}
                               <div className="flex gap-2 flex-wrap">
                                 <button type="button" data-walk-suggest={n} disabled={suggestingActivity === n} onClick={() => suggestActivity(m)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{suggestingActivity === n ? "Suggesting…" : text ? "Suggest a different one" : "Suggest one"}</button>
                                 <button type="button" data-walk-activity-good={n} disabled={!text.trim()} onClick={() => setWalkActivityMods((l) => (l || []).filter((x) => x !== n))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold disabled:opacity-40">✓ Looks good</button>
@@ -10546,12 +10597,12 @@
                       <div className="space-y-2" data-walk-data>
                         <p className="text-slate-600">These applied cases ask students to work with data, but none is attached, so students couldn&rsquo;t do them as written.</p>
                         {cur.nums.map((n) => (
-                          <div key={n} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2">
+                          <div key={n} className="border border-slate-200 rounded-lg px-3 py-2 space-y-1" data-walk-data-row={n}><div className="flex items-center justify-between gap-2">
                             <span>Module {n}: {OerRemixCore.stripModulePrefix((modOf(n) || {}).title || "")}</span>
                             {studio.apiKey
-                              ? <button type="button" onClick={() => writeCaseDataset(modOf(n), moduleAssessments[n])} className="px-2.5 py-1 rounded border border-slate-300 font-semibold">Write a dataset here</button>
+                              ? <button type="button" data-walk-write-data={n} disabled={writingData === n} onClick={() => writeDatasetHere(n)} className="px-2.5 py-1 rounded border border-slate-300 font-semibold disabled:opacity-50">{writingData === n ? "Writing…" : "Write a dataset here"}</button>
                               : goBtn("Add data in Module " + n, openWork(n, "scenario"))}
-                          </div>
+                          </div>{aiIssueLine("data:" + n, () => writeDatasetHere(n), writingData === n)}</div>
                         ))}
                       </div>
                     );
@@ -11069,7 +11120,7 @@
                       <div>
                         <div className="text-[11px] font-semibold text-indigo-600 flex items-center gap-1.5">
                           {!aiProgress.done && <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />}
-                          {aiProgress.done ? (aiProgress.batchEnd && aiProgress.batchEnd.problem ? <span className="text-amber-800" data-not-finished>Not finished: some parts are missing</span> : "Done") : "Working"}
+                          {aiProgress.done ? (aiProgress.batchEnd && aiProgress.batchEnd.problem ? <span className="text-amber-800" data-not-finished>{aiProgress.batchEnd.failed ? "Didn\u2019t work" : "Not finished: some parts are missing"}</span> : "Done") : "Working"}
                         </div>
                         <h3 className="text-base font-bold text-slate-900">{aiProgress.title}</h3>
                       </div>
@@ -12202,6 +12253,7 @@
                                     value={baseActivity(mod)}
                                     placeholder="What students do together in class (or live online) this week."
                                     onChange={(v) => handleUpdateSingleModule(mod.moduleNumber, { activeLearning: v })} />
+                                  {aiIssueLine("activity:" + mod.moduleNumber, () => suggestActivity(mod), suggestingActivity === mod.moduleNumber)}
                                   <AnnotationPanel mod={mod} onChange={(annotation) => handleUpdateSingleModule(mod.moduleNumber, { annotation })} />
                                 </div>
                               </div>
