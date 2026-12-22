@@ -13,17 +13,22 @@
   // ---- Multi-week projects ---------------------------------------------------------
 
   // App assumptions for student time per milestone (editable in the app).
+  // Each milestone makes a piece of the final product; `feeds` tells students how they'll use it there.
   const MILESTONE_DEFAULTS = {
-    proposal: { title: "Proposal", deliverable: "A short proposal: topic, question and plan (about 1 page).", minutes: 60, points: 5 },
-    draft: { title: "Draft", deliverable: "A full working draft for feedback.", minutes: 180, points: 10 },
-    review: { title: "Peer review", deliverable: "Written feedback on two classmates' drafts.", minutes: 60, points: 5 },
+    proposal: { title: "Proposal", deliverable: "A short proposal: topic, question and plan (about 1 page).", minutes: 60, points: 5, feeds: "Your topic, question and plan set the direction for everything after it." },
+    draft: { title: "Draft", deliverable: "A full working draft for feedback.", minutes: 180, points: 10, feeds: "You'll revise this draft into the final product." },
+    review: { title: "Peer review", deliverable: "Written feedback on two classmates' drafts.", minutes: 60, points: 5, feeds: "Use the feedback you get to revise your own draft." },
     final: { title: "Final submission", deliverable: "The finished project, revised from feedback.", minutes: 240, points: null } // null: the rubric total
   };
 
-  function defaultMilestones(start, due) {
+  // The draft milestone when students choose their format: made in that format, not as a paper first.
+  const FORMAT_DRAFT = "A working draft in the format you chose: draft pages, a script with a rough cut, or sample slides. It should have all your main points and evidence.";
+  function defaultMilestones(start, due, anyFormat = false) {
     const s = Math.min(start, due), d = Math.max(start, due);
     const span = d - s + 1;
-    const pick = (key, module) => ({ id: uid("ms"), module, ...MILESTONE_DEFAULTS[key] });
+    const pick = (key, module) => ({ id: uid("ms"), module, ...MILESTONE_DEFAULTS[key],
+      ...(anyFormat && key === "proposal" ? { deliverable: "A short proposal: topic, question, plan and the format you'll use (about 1 page, or 2 minutes recorded)." } : {}),
+      ...(anyFormat && key === "draft" ? { deliverable: FORMAT_DRAFT } : {}) });
     if (span <= 1) return [pick("final", d)];
     if (span === 2) return [pick("proposal", s), pick("final", d)];
     if (span === 3) return [pick("proposal", s), pick("draft", s + 1), pick("final", d)];
@@ -262,14 +267,63 @@
   // rubric criterion for communicating in the chosen format, so the other criteria grade the thinking.
   function withFormatChoice(project, on, courseText) {
     const rubric = (project.rubric || []).filter((r) => r.criterion !== COMMUNICATION_CRITERION);
-    if (!on) return { ...project, formatChoice: { ...(project.formatChoice || {}), on: false }, rubric };
+    // Suggested milestones nobody has edited follow the choice; anything else is left alone.
+    const mine = (list) => (list || []).map((m) => [m.title, m.deliverable].join("|")).join("||");
+    const untouched = mine(project.milestones) === mine(defaultMilestones(project.startModule, project.dueModule, !on));
+    const fresh = untouched ? defaultMilestones(project.startModule, project.dueModule, on) : [];
+    const milestones = untouched ? project.milestones.map((m, i) => ({ ...m, deliverable: fresh[i].deliverable })) : project.milestones;
+    if (!on) return { ...project, milestones, formatChoice: { ...(project.formatChoice || {}), on: false }, rubric };
     const total = rubric.reduce((t, r) => t + (parseFloat(r.points) || 0), 0);
     const pts = Math.max(5, Math.round((total || 50) * 0.15 / 5) * 5);
     return {
       ...project,
+      milestones,
       formatChoice: { on: true, formats: (project.formatChoice && (project.formatChoice.formats || []).length) ? project.formatChoice.formats : formatsFor(courseText) },
-      rubric: [...rubric, { criterion: COMMUNICATION_CRITERION, description: "Clear, well organized and suited to its audience in the chosen format; meets that format's length and accessibility requirements.", points: pts }]
+      rubric: [...rubric, { id: uid("rb"), criterion: COMMUNICATION_CRITERION, description: "Clear, well organized and suited to its audience in the chosen format; meets that format's length and accessibility requirements.", points: pts }]
     };
+  }
+  // A project description as HTML: blank lines between paragraphs, "- " lines as a list, "Heading:" lines bold.
+  function descriptionHtml(text) {
+    return String(text || "").split(/\n\s*\n/).map((block) => {
+      const out = [];
+      let items = [];
+      const flush = () => { if (items.length) out.push("<ul>" + items.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>"); items = []; };
+      block.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l) => {
+        if (/^[-•]\s+/.test(l)) { items.push(l.replace(/^[-•]\s+/, "")); return; }
+        flush();
+        out.push(/^[A-Z][^.:]{2,40}:$/.test(l) ? "<p><strong>" + esc(l.slice(0, -1)) + "</strong></p>" : "<p>" + esc(l) + "</p>");
+      });
+      flush();
+      return out.join("");
+    }).join("");
+  }
+  // For the AI: a real assignment, not a summary of the outcomes.
+  function projectPrompt(outcomes) {
+    return "Design one concrete assignment, not a summary of the outcomes. A student who reads it must know exactly what to do and what they'll hand in.\n" +
+      "- situation: 2-4 sentences setting up a specific, believable scenario or problem with real details (a kind of organization, place, people, numbers or a constraint), and the student's role in it.\n" +
+      "- task: 2-3 sentences telling the student (as \"you\") what to work out, decide, make or argue, ending in one question the project answers.\n" +
+      "- product: 1-2 sentences naming what they'll hand in at the end and who it's for.\n" +
+      "- mustInclude: one entry for each outcome listed above, in that order. Say the specific piece of work in this project that shows it, using this scenario (for example \"A one-page comparison of two ownership forms for your business, with the one you chose and why\"). Never restate the outcome.\n" +
+      "- choices: 1-2 sentences on what students decide for themselves.\n" +
+      ((outcomes || []).length > 1 ? "Every outcome must be needed to finish the task; choose a scenario where they fit together.\n" : "") +
+      "Leave out phrases like \"this comprehensive project\", \"apply concepts\", \"demonstrate mastery\" or \"bridges theory and practice\", and don't mention module numbers, outcomes, milestones or the course code.\n";
+  }
+  // The AI's assignment as the description text an instructor edits.
+  function descriptionFromAi(d) {
+    const t = (x) => String(x || "").trim();
+    const list = (Array.isArray(d.mustInclude) ? d.mustInclude : []).map((x) => t(x && typeof x === "object" ? x.work || x.piece || x.text || x.description : x)).filter(Boolean);
+    const parts = [t(d.situation), t(d.task) && "Your task:\n" + t(d.task), t(d.product) && "What you'll hand in:\n" + t(d.product),
+      list.length && "It must include:\n" + list.map((x) => "- " + x.replace(/^[-•]\s*/, "")).join("\n"), t(d.choices) && "What you decide:\n" + t(d.choices)].filter(Boolean);
+    return t(d.situation) && t(d.task) ? parts.join("\n\n") : t(d.description);
+  }
+  // For the AI: milestones that build the final product piece by piece, whatever format each student picks.
+  function milestonePrompt(project) {
+    const fc = project.formatChoice, formats = fc && fc.on ? (fc.formats || []).map((f) => f.label).filter(Boolean) : [];
+    return "The final milestone is the finished product, and it must be a culmination: students assemble, revise and finish what they already made in the earlier milestones, not start something new. " +
+      "Every earlier milestone makes a piece that goes into the final product (its question, evidence, analysis, outline or script, a draft of part of it, feedback on it). Don't ask for a separate finished product along the way that isn't used later. " +
+      "In \"feeds\", tell students in one sentence how that piece is used in the final product (leave it empty for the final milestone).\n" +
+      (formats.length ? "Each student chooses the final product's format: " + formats.join(", ") + ". Every milestone must work for every format. Early ones make content any format needs (question, evidence, key points) and can be handed in as brief notes, a table or a short recording, never as a report. Have students name their format in the first milestone. " +
+        "Later ones are made in the student's chosen format, such as an outline, script or storyboard, then a draft section, rough cut or sample slides. Don't name one format as if everyone uses it.\n" : "");
   }
   function formatChoiceHtml(project, heading = "h2") {
     const fc = project && project.formatChoice;
@@ -861,7 +915,7 @@
     uid, esc, MILESTONE_DEFAULTS, defaultMilestones, draftRubric, newProject, milestonesForModule,
     newOpenPedagogyProject, milestonePoints, dueDateFor, assignmentXml, discussionXml, rubricHtml,
     defaultRubric, normalizeRubric, rubricTotal, rubricTableHtml, rubricsXml,
-    FORMAT_LIBRARY, COMMUNICATION_CRITERION, formatsFor, withFormatChoice, formatChoiceHtml,
+    milestonePrompt, projectPrompt, descriptionFromAi, descriptionHtml, FORMAT_LIBRARY, COMMUNICATION_CRITERION, formatsFor, withFormatChoice, formatChoiceHtml,
     MODULE_FORMATS, withModuleFormats, choiceOf, hasChoice, choiceHtml, choiceText, choicePrompt, keepChoice,
     MATERIAL_TYPES, typeInfo, findSuggestions, generateMaterial, aiPrompt, cleanHtml, practiceHtml,
     parseFormula, formulaInstance, checkFormulaQuestion, seededRandom,
