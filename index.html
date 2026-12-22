@@ -4,30 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-27" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-28" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-27"></script>
+  <script defer src="assets/theme.js?v=2027-02-28"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-27"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-28"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-27"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-27"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-27"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-27"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-27"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-27"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-27"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-27"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-27"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-02-27"></script>
-  <script defer src="assets/reading-text.js?v=2027-02-27"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-27"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-27"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-27"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-27"></script>
-  <script defer src="assets/student-questions.js?v=2027-02-27"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-27"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-28"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-28"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-28"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-28"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-28"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-28"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-28"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-28"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-28"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-02-28"></script>
+  <script defer src="assets/reading-text.js?v=2027-02-28"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-28"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-28"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-28"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-28"></script>
+  <script defer src="assets/student-questions.js?v=2027-02-28"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-28"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -3035,6 +3035,61 @@
       );
     }
 
+    // The course's broad outcomes (when it has them apart from the learning objectives modules teach): their
+    // wording, which objectives support each, and whether those are assessed.
+    function CourseOutcomesPanel({ goals, rows, onGoals, onSupports }) {
+      const [adding, setAdding] = useState(false);
+      const [text, setText] = useState("");
+      const add = () => {
+        const lines = text.split(/\n+/).map((l) => window.SyllabusOutcomes.tidy(l)).filter((l) => l.length > 3);
+        if (lines.length) onGoals([...goals, ...lines.map((t, i) => ({ id: "co_" + Date.now().toString(36) + "_" + i, text: t }))]);
+        setText(""); setAdding(false);
+      };
+      return (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3 text-[12px]" data-course-outcomes aria-labelledby="course-outcomes-title">
+          <div>
+            <h2 id="course-outcomes-title" className="text-lg font-bold text-slate-900">Course outcomes</h2>
+            <p className="text-slate-600">{goals.length ? "The broad goals of the course. Each is met through the learning objectives your modules teach." : "Does your syllabus list a few broad course outcomes apart from its learning objectives? Add them here, then mark which objectives support each one."}</p>
+          </div>
+          {goals.length > 0 && (
+            <ol className="space-y-2">
+              {goals.map((g, gi) => {
+                const mine = rows.filter((r) => (r.node.supports || []).includes(g.id));
+                const graded = mine.filter((r) => r.mods.length && Object.values(r.cells).some((c) => c.kinds.length)).length;
+                return (
+                  <li key={g.id} className="border border-slate-200 rounded-lg p-3 space-y-1.5" data-course-outcome={g.id}>
+                    <div className="flex items-start gap-2">
+                      <span className="font-semibold text-slate-600 pt-1">{gi + 1}.</span>
+                      <textarea rows={1} aria-label={"Course outcome " + (gi + 1)} defaultValue={g.text} key={g.id + g.text} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== g.text) onGoals(goals.map((x) => (x.id === g.id ? { ...x, text: t } : x))); }} className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded text-[13px] font-semibold text-slate-900 resize-y" />
+                      <button type="button" className="text-rose-700 font-semibold pt-1" aria-label={"Remove course outcome " + (gi + 1)} onClick={() => onGoals(goals.filter((x) => x.id !== g.id))}>Remove</button>
+                    </div>
+                    <p className={mine.length ? "text-slate-600" : "text-amber-800 font-semibold"}>{mine.length ? mine.length + " learning objective" + (mine.length === 1 ? " supports" : "s support") + " it; " + (!graded ? "none has graded work yet." : graded === mine.length ? "all have graded work." : graded + " of them " + (graded === 1 ? "has" : "have") + " graded work.") : "No learning objective supports this yet."}</p>
+                    <details>
+                      <summary className="cursor-pointer font-semibold text-indigo-700">Choose the objectives that support it</summary>
+                      <div className="mt-1.5 grid md:grid-cols-2 gap-1">
+                        {rows.map(({ node }) => (
+                          <label key={node.id} className="flex items-start gap-1.5 text-slate-800"><input type="checkbox" className="mt-0.5" checked={(node.supports || []).includes(g.id)}
+                            onChange={(e) => onSupports(node.id, e.target.checked ? [...(node.supports || []), g.id] : (node.supports || []).filter((x) => x !== g.id))} /><span>{node.description || node.label}</span></label>
+                        ))}
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {adding ? (
+            <div className="space-y-1.5">
+              <label className="block font-semibold text-slate-700">Course outcomes, one per line
+                <textarea rows={4} data-course-outcomes-text value={text} onChange={(e) => setText(e.target.value)} className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-normal text-[13px]" /></label>
+              <div className="flex gap-2"><button type="button" data-course-outcomes-add onClick={add} className="px-3 py-1.5 rounded bg-indigo-600 text-white font-semibold">Add these</button>
+                <button type="button" onClick={() => setAdding(false)} className="px-3 py-1.5 rounded border border-slate-300 font-semibold">Cancel</button></div>
+            </div>
+          ) : <button type="button" data-course-outcomes-open onClick={() => setAdding(true)} className="font-semibold text-indigo-700 underline">+ Add course outcomes</button>}
+        </section>
+      );
+    }
+
     // Student-written questions (optional): an assignment that asks for them, and a review list that turns what
     // students submit into bank questions. Nothing reaches the bank until the instructor adds it.
     // sq: { on, each, instructions, waiting: [question] }, kept as assessment.studentQuestions.
@@ -5079,6 +5134,7 @@
             const context =
               "Course: " + studio.courseCode + " - " + studio.courseTitle + " (" + (studio.courseModality || "In-Person") + ")\n" +
               "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title) + "\n" +
+              (goalsFor(mappedNodes).length ? "Broad course outcomes this module builds toward (for direction; assess the module's own objectives): " + goalsFor(mappedNodes).map((g) => g.text).join(" | ") + "\n" : "") +
               "Module outcomes: " + outcomeText.join(" | ") + "\n" +
               "Students: " + (STUDENT_LEVELS.find((x) => x.id === studentLevelId) || STUDENT_LEVELS[2]).audience + "\n" +
               (thinReading ? "Assigned reading: " + sectionList + " (this page has almost no text; it is probably a video or image page). Write from standard, widely taught college-level knowledge of the outcomes above; name specific works, people and dates only when you are sure of them.\n" : "") +
@@ -5982,6 +6038,9 @@
           return { ...p, startModule: clamp(p.startModule), dueModule: clamp(p.dueModule), milestones: (p.milestones || []).map((ms) => ({ ...ms, module: clamp(ms.module) })) };
         });
         if (!ctx.fresh && studio.generatedModulePlan?.lmsSchedule) plan.lmsSchedule = studio.generatedModulePlan.lmsSchedule;
+        // The course's broad outcomes, above the learning objectives modules teach.
+        const goals = ctx.courseOutcomes || (ctx.fresh ? [] : studio.generatedModulePlan?.courseOutcomes || []);
+        if (goals.length) plan.courseOutcomes = goals;
         if (studio.generatedModulePlan?.slideStyle) plan.slideStyle = studio.generatedModulePlan.slideStyle;
         if (ctx.moduleTitles.length) {
           // Syllabus week lists often read "Module 3: Topic"; the app adds "Module 3:" itself.
@@ -6373,6 +6432,8 @@
           let weeksInDoc = 0;
           let listFound = false;
           let allWeeks = [];
+          let courseGoals = [];    // broad course outcomes listed apart from the learning objectives
+          const supportsOf = {};   // learning objective id -> the course outcomes it supports
           const docWording = {};   // outcome id -> its words in the syllabus, and whether they're there
 
           if (studio.apiKey) {
@@ -6380,18 +6441,20 @@
               const sourceLabel = importSourceType === "iai"
                 ? "Illinois Articulation Initiative (IAI) Course Description"
                 : "Existing College Course Syllabus";
-              const listed = window.SyllabusOutcomes.find(syllabusPasteText);
+              const { main: listed, goals: listedGoals } = window.SyllabusOutcomes.read(syllabusPasteText);
               const prompt =
                 "Read the course's learning outcomes from this " + sourceLabel + ".\n" +
                 "Copy each outcome the document lists for the course, word for word, one node each, in the document's order. Don't merge, split, reword, shorten or leave out any, and don't add any it doesn't list. " +
                 "Don't use outcomes of the program, the college or a single week, or the course description or topic list. Only if the document lists no course outcomes, write them from its description and topics.\n" +
-                (listed.length >= 3 ? "The document's list has these " + listed.length + " outcomes; return exactly one node for each, in this order:\n" + listed.map((x, i) => (i + 1) + ". " + x).join("\n") + "\n" : "") +
+                "Some documents list two levels: a few broad course outcomes, and more specific course learning objectives. Then the nodes are the specific learning objectives, and the broad outcomes go in \"courseOutcomes\", also word for word; in each node's \"supports\", give the numbers of the course outcomes it builds toward (1 is the first). With only one list, leave both empty.\n" +
+                (listedGoals.length ? "The document's broad course outcomes:\n" + listedGoals.map((x, i) => (i + 1) + ". " + x).join("\n") + "\n" : "") +
+                (listed.length >= 3 ? "The document's " + (listedGoals.length ? "learning objectives are these " : "list has these ")  + listed.length + "; return exactly one node for each, in this order:\n" + listed.map((x, i) => (i + 1) + ". " + x).join("\n") + "\n" : "") +
                 "PREREQUISITE WARNING: Do NOT extract prerequisite or corequisite course numbers as the course code.\n" +
                 "Confirmed Course Code: " + finalCode + "\n" +
                 "Confirmed Course Title: " + finalTitle + "\n" +
                 "Target Modality: " + importModality + "\n" +
                 "Document Text:\n" + syllabusPasteText.slice(0, 40000) + "\n\n" +
-                'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...] (every week in the schedule, or []), "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "The outcome, copied word for word", "week": number of the week that mostly teaches it (0 if there is no schedule), "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
+                'Return strict JSON: { "iaiCode": "...", "scheduleHints": ["Week 1 topic", ...] (every week in the schedule, or []), "courseOutcomes": ["..."], "nodes": [{ "id": "n1", "label": "Short title (max 6 words)", "module": "Unit/Module theme", "bloom": "Remember|Understand|Apply|Analyze|Evaluate|Create", "description": "The outcome, copied word for word", "week": number of the week that mostly teaches it (0 if there is no schedule), "supports": [1], "oerIdea": "Suggested activity or reading" }], "edges": [{ "source": "n1", "target": "n2", "label": "builds_into" }] }';
 
               // If the AI doesn't answer, ask: try again, or carry on with the basic reader.
               let res = null;
@@ -6420,7 +6483,8 @@
                 const idMap = new Map();
 
                 // The outcomes as the syllabus words them; the AI adds their names, levels and weeks.
-                const read = window.SyllabusOutcomes.match(res.data.nodes.filter((n) => n && (n.description || n.label)).map((n) => ({ ...n, description: String(n.description || n.label) })), syllabusPasteText);
+                const read = window.SyllabusOutcomes.match(res.data.nodes.filter((n) => n && (n.description || n.label)).map((n) => ({ ...n, description: String(n.description || n.label) })), syllabusPasteText, res.data.courseOutcomes);
+                courseGoals = read.goals.map((text, i) => ({ id: "co_" + ts + "_" + i, text }));
                 extraOutcomes = read.extras;
                 listFound = read.listed;
                 const weekOfNode = {};
@@ -6431,6 +6495,7 @@
                   const same = it.node && String(n.description).length <= it.description.length * 1.4;
                   if (n.id) idMap.set(n.id, uid);
                   docWording[uid] = { original: it.original, inDoc: it.inDoc };
+                  supportsOf[uid] = [...new Set((Array.isArray(n.supports) ? n.supports : []).map((x) => courseGoals[parseInt(x, 10) - 1]).filter(Boolean).map((g) => g.id))];
                   const wk = parseInt(n.week, 10);
                   if (wk >= 1 && scheduleHints[wk - 1]) weekOfNode[uid] = scheduleHints[wk - 1];
                   if (!same || !n.label) n.label = labelFromStatement(it.description);
@@ -6467,6 +6532,7 @@
           if (!createdNodes.length) {
             scheduleHints = localParsed.scheduleHints || [];
             const slug = finalCode.replace(/\s+/g, "-");
+            courseGoals = window.SyllabusOutcomes.read(syllabusPasteText).goals.map((text, i) => ({ id: "co_" + ts + "_" + i, text: window.SyllabusOutcomes.tidy(text) }));
 
             createdNodes = localParsed.outcomes.map((line, idx) => {
               const shortLabel = line.length > 52 ? line.slice(0, 49).trim() + "..." : line.replace(/\.$/, "");
@@ -6525,8 +6591,10 @@
           setOutcomeReview({
             ctx: { code: finalCode, title: finalTitle, iaiCode: finalIaiCode, usedAi, aiFailReason, modality: importModality, weeks: importWeeks || null, identity: confirmedIdentity },
             // The basic reader names an outcome after its own sentence, so the name follows edits to the wording.
-            items: createdNodes.map((n) => ({ id: n.id, description: n.description, ...(docWording[n.id] || { original: n.description, inDoc: true }), label: n.label, labelRule: usedAi ? "" : "line", bloom: n.bloom, week: (weekTitleByOutcome && weekTitleByOutcome[n.id]) || "", module: n.module, oerIdea: n.oerIdea, origin: n.origin })),
+            items: createdNodes.map((n) => ({ id: n.id, description: n.description, ...(docWording[n.id] || { original: n.description, inDoc: true }), supports: supportsOf[n.id] || [], label: n.label, labelRule: usedAi ? "" : "line", bloom: n.bloom, week: (weekTitleByOutcome && weekTitleByOutcome[n.id]) || "", module: n.module, oerIdea: n.oerIdea, origin: n.origin })),
             extras: extraOutcomes,
+            goals: courseGoals,
+            level: courseGoals.length ? "objectives" : "", // which of the syllabus's two lists modules are built from
             listed: listFound,
             weeksInDoc,
             allWeeks,
@@ -6639,6 +6707,7 @@
             id: it.id,
             origin: it.origin || "iai",
             ...(it.addedBy ? { addedBy: "instructor" } : {}),
+            ...(rv.level === "objectives" && (it.supports || []).length ? { supports: it.supports } : {}),
             label,
             module: it.week || it.module || "Core Outcomes",
             bloom: it.bloom || inferBloomFromText(description),
@@ -6723,6 +6792,7 @@
             conceptTitles: weekTitleByOutcome,
             weeks: importWeeks || null,
             fresh: true,
+            courseOutcomes: rv.level === "objectives" ? (rv.goals || []).map((g) => ({ ...g, text: String(g.text).trim() })).filter((g) => g.text) : [],
             groups
           });
           // The sample course: remove it or keep it as a reference, as chosen.
@@ -6860,6 +6930,11 @@
 
       // ---- Multi-week projects (stored with the module plan) ----
       const courseProjects = studio.generatedModulePlan?.projects || [];
+      const courseOutcomes = studio.generatedModulePlan?.courseOutcomes || [];
+      // With course outcomes above them, what modules teach are the learning objectives.
+      const objectiveWord = courseOutcomes.length ? "learning objective" : "outcome";
+      const goalsFor = (nodes) => courseOutcomes.filter((g) => (nodes || []).some((n) => (n.supports || []).includes(g.id)));
+      const setSupports = (nodeId, ids) => studio.setGraph((g) => ({ ...g, nodes: (g.nodes || []).map((n) => (n.id === nodeId ? { ...n, supports: ids } : n)) }));
       const setCourseProjects = (next) => commitPlan({ ...(studio.generatedModulePlan || {}), projects: next });
       const lmsSchedule = studio.generatedModulePlan?.lmsSchedule || { firstDay: "", dueWeekday: 0, dueTime: "23:59", gradedItems: true };
       const setLmsSchedule = (patch) => commitPlan({ ...(studio.generatedModulePlan || {}), lmsSchedule: { ...lmsSchedule, ...patch } });
@@ -8625,6 +8700,8 @@
         if (mod.pacing) lines.push("<p><strong>When:</strong> " + escapeXml(mod.pacing) + "</p>");
         if (mappedNodes.length) {
           lines.push("<h2>What you'll be able to do</h2><p>By the end of this module, you'll be able to:</p><ul>" + mappedNodes.map((n) => "<li>" + escapeXml(studentObjective(n) || n.label) + "</li>").join("") + "</ul>");
+          const goals = goalsFor(mappedNodes);
+          if (goals.length) lines.push("<p><strong>This builds toward the course outcome" + (goals.length === 1 ? "" : "s") + ":</strong></p><ul>" + goals.map((g) => "<li>" + escapeXml(g.text) + "</li>").join("") + "</ul>");
         }
         const readingCount = getResolvedRemixItems(mod.moduleNumber).filter((i) => i.type === "oer").length || (mod.oerReadings || []).length;
         const li = (x) => "<li>" + a(x.link, x.title, x.external) + escapeXml(x.minutes || "") + "</li>";
@@ -9014,7 +9091,8 @@
               ["welcome", "Welcome to " + studio.courseCode,
                 fill("a short welcome in your own voice (2–3 sentences), and a welcome video if you make one.") +
                 "<h2>About this course</h2><p>" + esc(studio.courseCode + ": " + studio.courseTitle) + ".</p>" +
-                (outsAll.length ? "<h2>What you'll be able to do</h2><p>By the end of this course, you'll be able to:</p><ul>" + outsAll.map((n) => "<li>" + esc(studentObjective(n) || n.label) + "</li>").join("") + "</ul>" : "") +
+                (courseOutcomes.length ? "<h2>Course outcomes</h2><p>By the end of this course, you'll be able to:</p><ol>" + courseOutcomes.map((g) => "<li>" + esc(g.text) + "</li>").join("") + "</ol>" : "") +
+                (outsAll.length ? (courseOutcomes.length ? "<h2>Learning objectives</h2><p>Along the way, you'll learn to:</p><ul>" : "<h2>What you'll be able to do</h2><p>By the end of this course, you'll be able to:</p><ul>") + outsAll.map((n) => "<li>" + esc(studentObjective(n) || n.label) + "</li>").join("") + "</ul>" : "") +
                 "<h2>Your course materials</h2><p>This course uses open educational resources (OER): every reading is free and online, and yours to keep. You'll find them in each module, and all of them on the <strong>Open Educational Resources (OER)</strong> page under Course Information.</p>"],
               ["how", "How this course works",
                 "<p>The course has " + modules.length + " modules" + (studio.generatedModulePlan?.weeks ? " over " + studio.generatedModulePlan.weeks + " weeks" : "") + ". Each one is laid out the same way:</p><ul>" +
@@ -9414,7 +9492,7 @@
           const oerLinks = resolveOerLinksForModule(m, safeOerSources, mappedNodes, studio.nodeOerAuditMap);
 
           htmlLines.push("<h2>Module " + m.moduleNumber + ": " + escapeXml(OerRemixCore.stripModulePrefix(m.title)) + " (" + escapeXml(m.pacing || "") + ")</h2>");
-          htmlLines.push("<h3>Module Learning Outcomes</h3><ul>");
+          htmlLines.push("<h3>Module Learning " + (courseOutcomes.length ? "Objectives" : "Outcomes") + "</h3><ul>");
           mappedNodes.forEach((n) => htmlLines.push("<li><strong>[" + escapeXml(n.bloom) + "]</strong> " + escapeXml(n.description || n.label) + "</li>"));
           htmlLines.push("</ul>");
 
@@ -9458,8 +9536,8 @@
           "# " + studio.courseCode + ": " + studio.courseTitle,
           (associatedIaiCode ? "**IAI Descriptor Code:** " + associatedIaiCode + " | " : "") + "**Modality:** " + (studio.courseModality || "In-Person") + " | **Modules:** " + modules.length + (openPedagogyMode ? " | **Open Pedagogy Enabled**" : ""),
           "",
-          "## Course Learning Outcomes",
-          ...studio.graph.nodes.filter((n) => n.origin !== "subconcept").map((n, i) => (i + 1) + ". [" + n.bloom + "] " + (n.description || n.label)),
+          ...(courseOutcomes.length ? ["## Course Outcomes", ...courseOutcomes.map((g, i) => (i + 1) + ". " + g.text), "", "## Course Learning Objectives"] : ["## Course Learning Outcomes"]),
+          ...studio.graph.nodes.filter((n) => n.origin !== "subconcept").map((n, i) => (i + 1) + ". [" + n.bloom + "] " + (n.description || n.label) + (goalsFor([n]).length ? " (supports course outcome " + goalsFor([n]).map((g) => courseOutcomes.indexOf(g) + 1).join(", ") + ")" : "")),
           "",
           "## Aligned Zero-Cost OER Textbooks & Direct Links",
           ...(safeOerSources.length
@@ -10575,6 +10653,18 @@
               const lo = levels.sort((x, y) => order.indexOf(x) - order.indexOf(y));
               const weeksInDoc = rv.weeksInDoc || (rv.scheduleHints || []).length || Object.keys(rv.weekTitleByOutcome || {}).length;
               const countOptions = [...new Set([...MODULE_COUNT_PRESETS, clampModuleCount(rv.count, 16)])].sort((x, y) => x - y);
+              const word = rv.level === "objectives" ? "learning objective" : "outcome";
+              // Building from the other list: each list keeps its own edits while switching.
+              const useLevel = (level) => updateReview((cur) => {
+                if (cur.level === level) return {};
+                const saved = { ...(cur.saved || {}), [cur.level]: { items: cur.items, joined: cur.joined } };
+                const goalItems = (cur.goals || []).map((g) => ({ id: g.id, description: g.text, original: g.text, inDoc: true, label: labelFromStatement(g.text), labelAuto: true, bloom: inferBloomFromText(g.text), week: "", origin: "iai" }));
+                const next = level === "outcomes" ? { items: goalItems, joined: (saved.outcomes || {}).joined || [] } : saved.objectives;
+                // Edits made to the outcomes as a module list carry back to the goals.
+                const goals = level === "objectives" ? cur.items.map((it) => ({ id: it.id, text: it.description })) : cur.goals;
+                return { level, saved, goals, reasons: {}, orderNote: "", ...next };
+              });
+              const setGoal = (id, text) => updateReview((cur) => ({ goals: cur.goals.map((g) => (g.id === id ? { ...g, text } : g)) }));
               const merged = units.some((u) => u.nodes.length > 1 && u.nodes.some((n, k) => k > 0 && !(rv.joined || []).includes(n.id)));
               return (
                 <div className="fixed inset-0 z-[55] bg-slate-50 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="review-title" data-outcome-review>
@@ -10592,8 +10682,8 @@
                   <div className="max-w-7xl mx-auto px-6 pt-5 pb-28 flex flex-wrap items-start gap-4">
                     <div className="flex-[999_1_560px] min-w-0 space-y-3">
                       <div>
-                        <h2 id="review-title" className="text-xl font-semibold text-slate-900">Check your course outcomes</h2>
-                        <p className="text-sm text-slate-600 mt-1 max-w-[70ch]">We found {items.length} outcome{items.length === 1 ? "" : "s"}. Edit the wording, change the order, add, remove or group them. The order here is the module order, and nothing is built until you choose <strong className="text-slate-900">Build modules</strong>.</p>
+                        <h2 id="review-title" className="text-xl font-semibold text-slate-900">Check your {word === "outcome" ? "course outcomes" : "learning objectives"}</h2>
+                        <p className="text-sm text-slate-600 mt-1 max-w-[70ch]">We found {items.length} {word}{items.length === 1 ? "" : "s"}{word === "outcome" ? "" : " and " + rv.goals.length + " course outcome" + (rv.goals.length === 1 ? "" : "s")}. Edit the wording, change the order, add, remove or group them. The order here is the module order, and nothing is built until you choose <strong className="text-slate-900">Build modules</strong>.</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-slate-600">
                         <span data-review-source>{(() => {
@@ -10621,6 +10711,33 @@
                         )}
                       </div>
                       {rv.orderNote && <p className="text-[13px] text-slate-700" data-review-order-note role="status">{rv.orderNote}</p>}
+
+                      {rv.level && (
+                        <section className="bg-white border border-slate-300 rounded-xl px-4 py-3 space-y-3 text-[13px] text-slate-700" data-review-levels aria-labelledby="review-levels-title">
+                          <div>
+                            <h3 id="review-levels-title" className="text-sm font-semibold text-slate-900">Your {importSourceType === "iai" ? "document" : "syllabus"} has two lists</h3>
+                            <p>Course outcomes are the broad goals of the course. Learning objectives are the specific skills taught along the way, so they usually make better modules.</p>
+                          </div>
+                          <fieldset className="flex flex-wrap gap-x-5 gap-y-1">
+                            <legend className="font-semibold text-slate-900 mb-1">Build modules from</legend>
+                            <label className="inline-flex items-center gap-1.5"><input type="radio" name="review-level" data-review-level="objectives" checked={rv.level === "objectives"} onChange={() => useLevel("objectives")} /> The {(rv.level === "objectives" ? items : rv.saved.objectives.items).length} learning objectives</label>
+                            <label className="inline-flex items-center gap-1.5"><input type="radio" name="review-level" data-review-level="outcomes" checked={rv.level === "outcomes"} onChange={() => useLevel("outcomes")} /> The {(rv.level === "outcomes" ? items : rv.goals).length} course outcomes only</label>
+                          </fieldset>
+                          {rv.level === "objectives" ? (
+                            <div className="space-y-1.5">
+                              <p className="font-semibold text-slate-900">Course outcomes</p>
+                              {rv.goals.map((g, gi) => (
+                                <div key={g.id} className="flex items-start gap-2">
+                                  <span className="w-5 text-right pt-1.5 text-slate-500 tabular-nums">{gi + 1}</span>
+                                  <textarea rows={1} aria-label={"Course outcome " + (gi + 1)} data-review-goal={g.id} value={g.text} onChange={(e) => setGoal(g.id, e.target.value)} className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded-md text-[14px] text-slate-900 resize-y" />
+                                  <button type="button" aria-label={"Remove course outcome " + (gi + 1)} onClick={() => updateReview((cur) => ({ goals: cur.goals.filter((x) => x.id !== g.id), items: cur.items.map((it) => ({ ...it, supports: (it.supports || []).filter((x) => x !== g.id) })) }))} className="w-8 h-8 rounded-md border border-slate-300 bg-white text-rose-700">✕</button>
+                                </div>
+                              ))}
+                              <p className="text-[12px] text-slate-600">Under each learning objective, tick the course outcomes it supports.{rv.ctx.usedAi ? " The AI suggested these: check them." : ""}</p>
+                            </div>
+                          ) : <p>The learning objectives won't be part of the course. Switch back any time before you build.</p>}
+                        </section>
+                      )}
 
                       <ol className="bg-white border border-slate-300 rounded-xl divide-y divide-slate-200" data-review-list>
                         {items.map((it, i) => {
@@ -10673,6 +10790,15 @@
                                     </label>
                                   )}
                                 </div>
+                                {rv.level === "objectives" && rv.goals.length > 0 && (
+                                  <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-600" data-review-supports={it.id}>
+                                    <legend className="float-left mr-3">Supports course outcome</legend>
+                                    {rv.goals.map((g, gi) => (
+                                      <label key={g.id} className="inline-flex items-center gap-1" title={g.text}><input type="checkbox" aria-label={"Course outcome " + (gi + 1) + ": " + g.text} checked={(it.supports || []).includes(g.id)}
+                                        onChange={(e) => setItem(it.id, { supports: e.target.checked ? [...(it.supports || []), g.id] : (it.supports || []).filter((x) => x !== g.id) })} /> {gi + 1}</label>
+                                    ))}
+                                  </fieldset>
+                                )}
                                 {rv.reasons && rv.reasons[it.id] && <p className="text-[12px] text-slate-600">Moved: {rv.reasons[it.id]}</p>}
                                 {vague && (
                                   <div className="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5" data-review-vague>
@@ -10700,7 +10826,7 @@
                             </div>
                           )}
                           <div className="flex flex-wrap gap-2">
-                            <button type="button" data-review-add onClick={addOne} className="px-3 py-2 rounded-md border border-dashed border-slate-400 bg-white text-slate-800 font-medium">+ Add an outcome</button>
+                            <button type="button" data-review-add onClick={addOne} className="px-3 py-2 rounded-md border border-dashed border-slate-400 bg-white text-slate-800 font-medium">+ Add {word === "outcome" ? "an" : "a"} {word}</button>
                             <button type="button" data-review-paste-toggle onClick={() => updateReview({ pasting: !rv.pasting })} className="px-1 py-2 text-indigo-700 underline">Paste several at once</button>
                           </div>
                           {rv.pasting && (
@@ -10725,21 +10851,23 @@
                             </select>
                           </label>
                         </div>
-                        <p className="px-3.5 pt-2 text-[12px] text-slate-500">Updates as you edit. {merged ? "There are more outcomes than modules, so some share a module." : groups.length < clampModuleCount(rv.count, 16) ? "With more modules than outcomes, some outcomes take two or more weeks." : "One outcome, or one group, per module."}</p>
+                        <p className="px-3.5 pt-2 text-[12px] text-slate-500">Updates as you edit. {merged ? "There are more " + word + "s than modules, so some share a module." : groups.length < clampModuleCount(rv.count, 16) ? "With more modules than " + word + "s, some take two or more weeks." : "One " + word + ", or one group, per module."}</p>
                         <ol tabIndex={0} aria-label="Module preview" className="px-3.5 py-2 max-h-[55vh] overflow-y-auto">
                           {preview.map((m) => (
                             <li key={m.n} data-review-module={m.n} className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 py-1.5 border-b border-slate-100 text-[13px]">
                               <span className="text-slate-500 text-right tabular-nums">{m.n}</span>
-                              <span className="text-slate-900">{m.title}{m.part ? " (" + m.part + ")" : ""}<span className="block text-[12px] text-slate-500">Week {m.n}{m.count > 1 ? " · " + m.count + " outcomes" : ""}</span></span>
+                              <span className="text-slate-900">{m.title}{m.part ? " (" + m.part + ")" : ""}<span className="block text-[12px] text-slate-500">Week {m.n}{m.count > 1 ? " · " + m.count + " " + word + "s" : ""}</span></span>
                             </li>
                           ))}
                         </ol>
                       </section>
                       <section className="bg-white border border-slate-300 rounded-xl px-3.5 py-3 text-[13px] text-slate-700 space-y-1" data-review-checks>
                         <h3 className="text-sm font-semibold text-slate-900 mb-1">Checks</h3>
-                        <p>{vagueIds.length ? <span className="text-amber-700">!</span> : <span className="text-emerald-700">✓</span>} {vagueIds.length ? vagueIds.length + " outcome" + (vagueIds.length === 1 ? " starts" : "s start") + " with a verb that's hard to assess" : "Every outcome starts with a measurable verb"}</p>
+                        <p>{vagueIds.length ? <span className="text-amber-700">!</span> : <span className="text-emerald-700">✓</span>} {vagueIds.length ? vagueIds.length + " " + word + (vagueIds.length === 1 ? " starts" : "s start") + " with a verb that's hard to assess" : "Every " + word + " starts with a measurable verb"}</p>
                         <p><span className="text-emerald-700">✓</span> {lo.length ? "Levels from " + lo[0] + (lo.length > 1 ? " to " + lo[lo.length - 1] : "") : "No levels set yet"}</p>
                         {weeksInDoc > 0 && <p>{weeksInDoc === clampModuleCount(rv.count, 16) ? <span className="text-emerald-700">✓</span> : <span className="text-slate-500">·</span>} Your {importSourceType === "iai" ? "document" : "syllabus"} lists {weeksInDoc} week{weeksInDoc === 1 ? "" : "s"}{weeksInDoc === clampModuleCount(rv.count, 16) ? ", one per module" : ""}</p>}
+                        {rv.level === "objectives" && rv.goals.map((g, gi) => (items.some((it) => (it.supports || []).includes(g.id)) ? null
+                          : <p key={g.id} data-goal-unsupported={g.id}><span className="text-amber-700">!</span> No learning objective supports course outcome {gi + 1} yet</p>))}
                         {empty > 0 && <p><span className="text-amber-700">!</span> {empty} empty outcome{empty === 1 ? "" : "s"} will be left out</p>}
                       </section>
                     </aside>
@@ -10952,7 +11080,7 @@
                     {buildConfirmation.iaiCode ? " (IAI: " + buildConfirmation.iaiCode + ")" : ""} — generated{" "}
                     <strong>{buildConfirmation.moduleCount} {buildConfirmation.modality} modules</strong>
                     {buildConfirmation.weeks && buildConfirmation.weeks !== buildConfirmation.moduleCount ? " over " + buildConfirmation.weeks + " weeks" : ""} from{" "}
-                    <strong>{buildConfirmation.outcomeCount} extracted learning outcomes</strong>{" "}
+                    <strong>{buildConfirmation.outcomeCount} {courseOutcomes.length ? "learning objectives" : "learning outcomes"}</strong>{" "}
                     ({buildConfirmation.usedAi ? "AI-assisted"
                       : buildConfirmation.aiFailReason ? "basic reader, because the AI didn't answer; check the outcomes and module titles"
                       : "basic reader: outcomes and weeks come straight from your text, so check them" + (studio.apiKey ? "" : "; an AI key drafts cleaner ones")}).
@@ -11825,10 +11953,10 @@
                                   const full = st.filter((x) => x === "full").length;
                                   return (
                                     <span>
-                                      <span className="text-xs font-semibold text-indigo-800 mr-2">Learning outcomes</span>
+                                      <span className="text-xs font-semibold text-indigo-800 mr-2">{courseOutcomes.length ? "Learning objectives" : "Learning outcomes"}</span>
                                       {mappedNodes.length === 0 ? <span className="text-slate-500">None in this module yet</span> : (
                                         <span className="text-slate-700">
-                                          {mappedNodes.length} outcome{mappedNodes.length === 1 ? "" : "s"} · {!safeOerSources.length ? "no book added yet" : (mappedNodes.length === 1
+                                          {mappedNodes.length} {objectiveWord}{mappedNodes.length === 1 ? "" : "s"} · {!safeOerSources.length ? "no book added yet" : (mappedNodes.length === 1
                                             ? [full && "covered by the book", part && "partly covered by the book", gaps && "not found in the book"]
                                             : [full && full + " covered by the book", part && part + " partly covered", gaps && gaps + " not found"]).filter(Boolean).join(", ") || (safeOerSources.length ? "not checked yet" : "no book added yet")}
                                         </span>
@@ -11838,6 +11966,7 @@
                                 })()}
                               >
                                 <p className="text-[11px] text-slate-500">From the OER Library&rsquo;s coverage check.</p>
+                                {goalsFor(mappedNodes).length > 0 && <p className="text-[12px] text-slate-700" data-module-goals={mod.moduleNumber}><strong>Supports course outcome{goalsFor(mappedNodes).length === 1 ? "" : "s"}:</strong> {goalsFor(mappedNodes).map((g) => (courseOutcomes.indexOf(g) + 1) + ". " + g.text.replace(/[.;]$/, "")).join("; ")}</p>}
                                 {mappedNodes.length > 0 ? (
                                   <ul className="space-y-1">
                                     {mappedNodes.map((n) => {
@@ -13741,6 +13870,8 @@
                     </div>
                     <button type="button" onClick={() => handleDownloadAllModulesQti("Course")} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold">All quiz questions (QTI 1.2)</button>
                   </div>
+                  <CourseOutcomesPanel goals={courseOutcomes} rows={alignmentRows()}
+                    onGoals={(list) => { commitPlan({ ...(studio.generatedModulePlan || {}), courseOutcomes: list }); }} onSupports={setSupports} />
                   {(() => {
                     // Outcome alignment: one row per outcome, one column per module. Each cell shows whether the
                     // outcome is taught there, how the reading covers it, and the graded work there.
@@ -13764,8 +13895,8 @@
                     return (
                       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" data-alignment-map>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <h2 className="text-lg font-bold text-slate-900">Outcome alignment</h2>
-                          <button type="button" data-new-outcome="map" onClick={() => openNewOutcome(null)} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new outcome</button>
+                          <h2 className="text-lg font-bold text-slate-900">{courseOutcomes.length ? "Learning objective alignment" : "Outcome alignment"}</h2>
+                          <button type="button" data-new-outcome="map" onClick={() => openNewOutcome(null)} className="text-[11px] font-semibold text-indigo-700 hover:underline">+ Write a new {objectiveWord}</button>
                         </div>
                         <div className="flex flex-wrap gap-1.5 text-[12px]" role="group" aria-label="Show outcomes by status" data-align-summary>
                           <button type="button" aria-pressed={!alignFilter} onClick={() => setAlignFilter(null)} className={"px-2 py-0.5 rounded-full border " + (!alignFilter ? "bg-slate-800 text-white border-slate-800" : "border-slate-300 text-slate-700")}>All {rows.length}</button>
@@ -13779,7 +13910,7 @@
                             <caption className="sr-only">Outcomes by module: reading coverage and graded work in each module</caption>
                             <thead>
                               <tr className="text-slate-600">
-                                <th scope="col" className="p-1.5 border-b min-w-[16rem]">Outcome</th>
+                                <th scope="col" className="p-1.5 border-b min-w-[16rem]">{courseOutcomes.length ? "Learning objective" : "Outcome"}</th>
                                 {modules.map((m) => <th key={m.moduleNumber} scope="col" className="p-1.5 border-b text-center w-12"><button type="button" onClick={() => goToModule(m.moduleNumber)} title={OerRemixCore.stripModulePrefix(m.title)} className="text-indigo-700 hover:underline">M{m.moduleNumber}</button></th>)}
                                 <th scope="col" className="p-1.5 border-b">Status</th>
                               </tr>
