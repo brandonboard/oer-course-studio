@@ -441,7 +441,7 @@
               h(
                 "p",
                 { className: "text-[12px] text-slate-500 leading-relaxed" },
-                "Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and an outline of each reading: section titles, plus headings, learning objectives and key terms when the book has them (an uploaded PDF may have only chapter titles). The keyword coverage check runs in your browser."
+                "Your key stays in this browser. The AI sees your course details and outcomes, any syllabus you import, and your assigned readings: the full text of books whose license allows it, and only the section titles, learning objectives and key terms of others, including OpenStax. The OER Library shows which for each book, and you can turn it off. The keyword coverage check runs in your browser."
               ),
               h(
                 "div",
@@ -565,7 +565,7 @@
               h(
                 "p",
                 { className: "text-slate-600 leading-relaxed" },
-                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and supporting materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Prompts include your course details and outcomes, any syllabus you import, and the titles, headings, learning objectives and key terms of your readings, never the text of your OER books. The keyword coverage check doesn't use AI; the optional AI review sends only each book's outline."
+                "Everything works without AI, but functionality is limited without a key. A key lets the app draft outcomes, quiz questions, projects and supporting materials. Google Gemini is recommended because it has a free tier (use a personal Google account; Waubonsee accounts can't create keys). Your key stays in this browser and is sent only to the provider you choose. Prompts include your course details and outcomes, any syllabus you import, and your assigned readings: the full text of books whose license allows it, and only the section titles, learning objectives and key terms of others, including OpenStax. The keyword coverage check doesn't use AI; the optional AI review sends only each book's outline."
               ),
               h(
                 "div",

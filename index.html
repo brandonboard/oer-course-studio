@@ -4,28 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-24" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-25" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-24"></script>
+  <script defer src="assets/theme.js?v=2027-02-25"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-24"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-25"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-24"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-24"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-24"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-24"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-24"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-24"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-24"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-24"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-24"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-24"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-24"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-24"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-24"></script>
-  <script defer src="assets/student-questions.js?v=2027-02-24"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-24"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-25"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-25"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-25"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-25"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-25"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-25"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-25"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-25"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-25"></script>
+  <script defer src="assets/reading-text.js?v=2027-02-25"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-25"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-25"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-25"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-25"></script>
+  <script defer src="assets/student-questions.js?v=2027-02-25"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-25"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -2968,6 +2969,50 @@
       );
     }
 
+    // Whether the AI reads a book's full text, on its card in the OER Library, with the instructor's say in it.
+    function BookAiText({ src, onChange }) {
+      const [p, setP] = useState(null);
+      useEffect(() => {
+        let live = true;
+        (async () => {
+          const rec = window.ReadingText.isOpenStax(src) ? null : src.contentId ? await window.OerRemixPublish.OerContentStore.get(src.contentId).catch(() => null)
+            : String(src.content || "").trim().length > 200 ? { chapters: [{ text: String(src.content) }] } : null;
+          const now = window.ReadingText.policy(src, rec);
+          if (live) setP({ now: { ...now, skipped: now.ok ? rec.chapters.filter((c) => !window.ReadingText.policy(src, rec, c).ok).length : 0 }, plain: window.ReadingText.policy({ ...src, aiText: undefined }, rec) });
+        })();
+        return () => { live = false; };
+      }, [src.id, src.contentId, src.license, src.aiText, src.url]);
+      if (!p) return null;
+      const box = (checked, set, text) => (
+        <label className="flex items-start gap-1.5 text-[11px] text-slate-700"><input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => onChange(set(e.target.checked))} /><span>{text}</span></label>
+      );
+      return (
+        <div className="space-y-1" data-book-ai-text={p.now.ok ? "full" : "outline"}>
+          <p className="text-[11px] text-slate-600">
+            {p.now.ok ? <><strong>AI reads the full text</strong> of the sections you assign{p.now.skipped ? ", except " + p.now.skipped + " that " + (p.now.skipped === 1 ? "includes text from OpenStax or has" : "include text from OpenStax or have") + " a different license" : ""}.</>
+              : <><strong>AI reads the outline only</strong>: {p.now.reason}.</>}
+          </p>
+          {p.plain.ok && box(src.aiText !== "off", (on) => (on ? undefined : "off"), "Let the AI read this book’s text")}
+          {!p.plain.ok && p.plain.canConfirm && box(src.aiText === "confirmed", (on) => (on ? "confirmed" : undefined), "I wrote this, or I have permission to use its text with AI")}
+        </div>
+      );
+    }
+    // What the AI reads for a module, in a sentence or two. list: ReadingText.summary or forModule results.
+    function AiReadsLine({ list, past = false }) {
+      if (!list || !list.length) return null;
+      const full = list.filter((x) => x.status === "full"), part = list.filter((x) => x.status !== "full");
+      const reasons = [...new Set(part.map((x) => x.reason))];
+      return (
+        <div className="text-[11px] text-slate-600 space-y-0.5" data-ai-reads={full.length ? (part.length ? "some" : "full") : "outline"}>
+          {full.length > 0 && <p><strong>{past ? "The AI read the full text of:" : "The AI will read the full text of:"}</strong> {full.map((x) => x.label + (x.skipped ? " (except " + x.skipped + " section" + (x.skipped === 1 ? "" : "s") + " it may not use)" : "")).join("; ")}
+            {full.some((x) => x.long) && (past ? ". It's too long for one request, so each request got the parts that best fit what it was writing." : ". It's too long for one request, so each request gets the parts that best fit what it's writing.")}</p>}
+          {reasons.map((why) => (
+            <p key={why}><strong>{past ? "Outline only:" : "Outline only (titles, objectives, key terms):"}</strong> {part.filter((x) => x.reason === why).map((x) => x.label).join("; ")}, because {why}.</p>
+          ))}
+        </div>
+      );
+    }
+
     // Student-written questions (optional): an assignment that asks for them, and a review list that turns what
     // students submit into bank questions. Nothing reaches the bank until the instructor adds it.
     // sq: { on, each, instructions, waiting: [question] }, kept as assessment.studentQuestions.
@@ -3740,7 +3785,7 @@
             {notice && <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" role="status" data-material-notice>{notice}</p>}
             {!onOpenPlan && <p className="text-[10px] text-slate-500">
               {hasAi
-                ? "The AI writes from each reading's outline (section titles, plus objectives, headings and key terms when the book has them) and your outcomes."
+                ? "The AI writes from your outcomes and the module's readings: the full text where it's allowed, or the outline (the OER Library shows which for each book)."
                 : "Without an AI key, drafts come from the book's section titles, objectives, headings and glossary; practice problems need a key."}{" "}
               Drafts carry the book&rsquo;s license and attribution.
             </p>}
@@ -4502,6 +4547,28 @@
         return out;
       };
 
+      // What the AI may read for a module: each reading's full text, or its outline and why (assets/reading-text.js).
+      const readingsForAi = async (mod) => {
+        const items = (remixData.remixPlan[mod.moduleNumber] || []).filter((i) => i && i.type === "oer" && i.edited);
+        const sources = window.OerRemixPublish.readerSources(safeOerSources, remixData);
+        return window.ReadingText.forModule({
+          readings: mod.oerReadings || [],
+          sources,
+          // Students read the instructor's adapted version, so the AI does too.
+          editFor: async (label) => { const it = items.find((i) => OerRemixCore.readingLabel(i, sources) === label); return it ? window.OerRemixPublish.loadEditHtml(activeProjectId, it) : null; }
+        }).catch((e) => { console.warn("Couldn't load the reading text for the AI.", e); return []; });
+      };
+
+      const [planAiReads, setPlanAiReads] = useState(null); // { n, list } for the module whose plan is open
+      const planReadsMod = planOpenModNum != null ? modules.find((m) => m.moduleNumber === planOpenModNum) : null;
+      const planReadsSig = studio.apiKey && planReadsMod ? planOpenModNum + "|" + (planReadsMod.oerReadings || []).join("|") + "|" + safeOerSources.map((x) => [x.id, x.license, x.aiText, x.contentId].join(",")).join(";") : "";
+      useEffect(() => {
+        if (!planReadsSig) { setPlanAiReads(null); return; }
+        let live = true;
+        readingsForAi(planReadsMod).then((list) => { if (live) setPlanAiReads({ n: planReadsMod.moduleNumber, list: window.ReadingText.summary(list) }); });
+        return () => { live = false; };
+      }, [planReadsSig]);
+
       // Words in each reading, looked up in the book's section data (any section, not only ones the
       // keyword check matched), so readings picked by the AI review or typed in are counted too.
       const [readingSizes, setReadingSizes] = useState({}); // reading label -> { words, equations }
@@ -4877,13 +4944,16 @@
 
         try {
           const sections = await moduleSections(mod);
+          const aiReadings = studio.apiKey ? await readingsForAi(mod) : [];
+          const readText = window.ReadingText.hasText(aiReadings);
+          const textMixed = readText && aiReadings.some((x) => x.status !== "full"); // some readings are outline only
           const namedReading = sections.length
             ? sections.map((x) => x.bookTitle + " " + x.number + " " + x.title).join("; ")
             : (mod.oerReadings || []).join("; ") || verifiedReading || "";
           // No reading attached: the AI writes from the outcomes and general knowledge, and says so.
           const noReading = !namedReading;
           // A reading read as full text but with almost no words (a video or image page) gives the AI nothing to work from.
-          const thinReading = !noReading && sections.length > 0 && sections.every((x) => !x.number && typeof x.words === "number") &&
+          const thinReading = !noReading && !readText && sections.length > 0 && sections.every((x) => !x.number && typeof x.words === "number") &&
             sections.reduce((t, x) => t + x.words, 0) < ((window.OerCoverage && window.OerCoverage.MIN_READING_WORDS) || 120);
           const sectionList = namedReading || "this module";
           const objectives = sections.flatMap((x) => x.objectives || []);
@@ -4971,9 +5041,13 @@
               (objectives.length ? "Learning objectives of those sections: " + objectives.join(" | ") + "\n" : "") +
               (sections.length ? "Key terms in those sections: " + sections.flatMap((x) => x.terms || []).slice(0, 30).join(", ") + "\n" : "") +
               (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "") + sequenceContext(mod);
+            // The reading's text for one request, chosen for what it asks about when the reading is long.
+            const withText = (query, part = 0, of = 1) => context + window.ReadingText.block(aiReadings, { query, part, of });
             const total = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
             const typeLine = (c) => QUESTION_TYPES.filter((t) => c[t.id]).map((t) => c[t.id] + " " + t.label.toLowerCase()).join(", ");
-            const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : "Only test ideas covered by that reading.\n") +
+            const qRules = (noReading ? "Only test ideas named in the module outcomes.\n" : readText
+                ? "Test only what the reading text explains, so a student who read it carefully could answer. " + (textMixed ? "Some assigned readings have no text here; for those, test only the ideas named in their titles, objectives and key terms above. " : "") + "Don't refer to \"the text\", \"the passage\" or a page in the question. In each rationale, name the part of the reading that has the answer.\n"
+                : "Only test ideas covered by that reading.\n") +
               "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
               levelGuidance(opts.levelFeedback || levelFeedback, "quiz") +
               oneOffLine;
@@ -4987,7 +5061,9 @@
               '; for categorization use options [], give 2-4 groups with 2-4 short items each in "categories": [{ "name": "...", "items": ["..."] }], where every item clearly belongs to exactly one group, and 0-2 extras that belong to none in "distractors": ["..."]; if there are extras, say so in the question' +
               '; for essay use options [], ask a question that takes a paragraph or more, and put what a strong answer includes in rationale (grading notes)' +
               '; for formula (each student gets different numbers) write the question with each changing number as [name] (plain text, no LaTeX in this question), give "variables": [{ "name": "dose", "min": 50, "max": 500, "decimals": 0 }] with realistic ranges, the plain-text "formula" for the answer using only those names, + - * / ^, sqrt, sin, cos, tan, exp, ln, log, pi (trig in radians: write degrees as x*pi/180), the allowed "tolerance" and "answerDecimals"; put units in the question and the worked method in rationale.';
-            const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : "AI, using " + sectionList;
+            const source = noReading ? "AI, no reading attached" : thinReading ? "AI; the reading has almost no text" : readText
+              ? "AI, from the text of " + aiReadings.filter((x) => x.status === "full").map((x) => x.label).join("; ") + (textMixed ? " (and the outline of the module's other readings)" : "")
+              : "AI, using the outline of " + sectionList;
             const normQ = (q) => {
               const extra = normalizeExtraType(q, source);
               if (extra) return extra;
@@ -5053,7 +5129,7 @@
               return buckets.map((b, k) => ({ counts: fromFlat(b), part: k + 1, of: n, focus: n > 1 && focus.length >= n ? focus.filter((_, i) => i % n === k) : [] }));
             })();
             const avoid = keptQuiz.map((q) => q.question);
-            const quizPrompt = (b) => "Write quiz questions for one module of a college course.\n" + context + qRules +
+            const quizPrompt = (b) => "Write quiz questions for one module of a college course.\n" + withText((b.focus.length ? b.focus : outcomeText).join(" "), (b.part || 1) - 1, b.of || 1) + qRules +
               (b.of > 1 ? "This is part " + b.part + " of " + b.of + " of the quiz" + (b.focus.length ? "; focus on: " + b.focus.join(" | ") : "") + ".\n" : "") +
               (avoid.length ? "These questions are already in the quiz; don't repeat or closely paraphrase them: " + avoid.map((q) => "\"" + String(q).slice(0, 160) + "\"").join("; ") + "\n" : "") +
               "Write exactly " + total(b.counts) + " question" + (total(b.counts) === 1 ? "" : "s") + ": " + typeLine(b.counts) + ".\n" + quizShape;
@@ -5078,12 +5154,12 @@
               }
             };
             const checkPrompt = "Write 3 quick check-in questions for one module of a college course, for students to self-check before the quiz: multiple choice with 4 options, on the module's core ideas, each with a rationale explaining the right answer.\n" +
-              context + qRules +
+              withText(outcomeText.join(" ")) + qRules +
               ((prev.quiz || []).length && retryParts ? "Make them different from the quiz questions.\n" : "") +
               'Return JSON: { "checkIn": [{ "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "rationale": "..." }] }.';
             const discDesign = pickDiscussionDesign(plan, mod.moduleNumber, prev.discussion && prev.discussion.design);
             const writtenPrompt = wantsWritten
-              ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + context +
+              ? "Write the applied work for one module of a college course, following the instructor's plan exactly.\n" + withText(outcomeText.join(" ")) +
                 (noReading ? "Base everything on the module outcomes.\n" : "Base everything on that reading.\n") +
                 (wantW("scenario") ? "Include an applied case/problem (" + pages(plan.scenarioPages) + "-page response). If it asks students to analyze data, include that data in \"dataset\" (10-40 rows of realistic values); otherwise leave \"dataset\" out and don't refer to data students aren't given. Never include a table that states the answers the prompt asks students to work out.\n" : "") +
                 (wantW("discussion") ? "Include a discussion prompt designed as \"" + discDesign.label + "\": " + discDesign.ask +
@@ -5106,7 +5182,7 @@
             // The quiz the bank must not repeat: the one written in this build (the bank waits for it), else the
             // module's current quiz.
             let quizForBank = (prev.quiz || []).slice();
-            const bankPrompt = (o, avoidQs) => (b) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + context + qRules +
+            const bankPrompt = (o, avoidQs) => (b) => "Write questions for a question bank for one module of a college course. The instructor will draw random questions from it.\n" + withText(o.description || o.label, avoidQs.length, Math.max(1, avoidQs.length + 1)) + qRules +
               "Focus only on this outcome: " + (o.description || o.label) + "\n" +
               "Vary the difficulty: a few recall questions, most applying the idea.\n" +
               "Don't repeat or closely paraphrase these questions, and don't ask the same thing with different wording: " + [...quizForBank.slice(0, 40), ...avoidQs].map((q) => "\"" + String(q.question || "").slice(0, 120) + "\"").join("; ") + "\n" +
@@ -5133,7 +5209,7 @@
             // The passage and its questions, in one request (the questions depend on its details).
             const passageKind = PASSAGE_KINDS.find((k) => k.id === plan.passage.kind) || PASSAGE_KINDS[0];
             const pCounts = passageCounts(plan);
-            const passagePromise = !doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + context +
+            const passagePromise = !doPassage ? Promise.resolve(null) : aiCall("Write a passage with questions for one module of a college course quiz.\n" + withText(outcomeText.join(" ")) + (readText ? "The passage you write must be new: don't retell or copy the reading.\n" : "") +
               passageKind.ask + "\nThen write exactly " + total(pCounts) + " questions about it: " + typeLine(pCounts) + ". Every question must need the passage" + (passageKind.id === "data" ? " or its table" : "") + " to answer, and must go beyond finding a sentence in it: ask students to interpret, infer, compare or apply this module's ideas to it.\n" +
               qRules + quizShape.replace('Return JSON: { "quiz": [', 'Return JSON: { "title": "...", "text": "the passage, with a blank line between paragraphs", ' + (passageKind.id === "data" ? '"dataset": { "title": "...", "columns": ["..."], "rows": [["..."]] }, ' : "") + '"quiz": ['),
               { capMs: PART_CAP_MS, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) }).then((r) => ({ ok: r && r.data }), (e) => { if (e && e.cancelled) throw e; return { err: e }; });
@@ -5251,6 +5327,8 @@
                   "Students: " + (STUDENT_LEVELS.find((x) => x.id === studentLevelId) || STUDENT_LEVELS[2]).audience + "\n" +
                   "The exam covers these modules:\n" + examMods.map((m) => "Module " + m.moduleNumber + ": " + OerRemixCore.stripModulePrefix(m.title) + (outcomesOf(m).length ? " (outcomes: " + outcomesOf(m).join(" | ") + ")" : "")).join("\n") + "\n" +
                   (plan.notes ? "Instructor's notes (follow these): " + plan.notes + "\n" : "");
+                const examTexts = {};
+                for (const m of examMods) examTexts[m.moduleNumber] = m.moduleNumber === mod.moduleNumber ? aiReadings : await readingsForAi(m);
                 const examTypes = questionCountsForPlan({ ...plan, quizCount: need, include: { ...plan.include, quiz: true } });
                 const list = total(examTypes) ? flat(examTypes) : Array.from({ length: need }, () => "multiple_choice");
                 // at least one part per covered module (when there are enough questions), so each gets new ones
@@ -5263,6 +5341,7 @@
                 list.forEach((t, i) => parts[i % nParts].push(t));
                 const avoidText = [...reuse.picked, ...pools.flatMap((p) => p.questions)].slice(0, 60).map((q) => "\"" + String(q.question || "").slice(0, 100) + "\"").join("; ");
                 const examPrompt = (focus) => (b) => "Write questions for a cumulative exam in a college course.\n" + examContext +
+                  window.ReadingText.block(examTexts[focus], { query: outcomesOf(examMods.find((m) => m.moduleNumber === focus) || mod).join(" ") }) +
                   "These questions should focus on Module " + focus + ", and a few can connect it to ideas from other modules on the exam.\n" +
                   "Make every wrong option plausible to a student who skimmed the material: no joke, absurd or obviously off-topic options.\n" +
                   "Most questions should ask students to apply ideas, not just recall them.\n" + levelGuidance(opts.levelFeedback || levelFeedback, "quiz") + oneOffLine +
@@ -5428,6 +5507,8 @@
             oerGroundedTo: sectionList,
             include: { ...plan.include },
             planNote: note,
+            // What the AI read for this build: each reading's text or only its outline, and why.
+            ...(studio.apiKey ? { aiRead: window.ReadingText.summary(aiReadings) } : {}),
             // The readings these were built from, to flag them if the module's reading changes later.
             readingsAtBuild: [...(mod.oerReadings || [])],
             generatedAt: new Date().toISOString()
@@ -6769,20 +6850,20 @@
       const deckMetaFor = (mod) => ({ title: "Module " + mod.moduleNumber + ": " + OerRemixCore.stripModulePrefix(mod.title), footer: (studio.courseCode ? studio.courseCode + " · " : "") + "Module " + mod.moduleNumber });
 
       // Builds one kind of material for a module. Returns { items, note } without saving.
-      // Only titles, objectives, headings and key terms go to the AI.
+      // The caller adds the reading's text to each request when the AI may read it (assets/reading-text.js).
       // call: how to send AI requests (the overlay's aiCall, or a background job's own call).
       // onStep(text): progress within a material, e.g. which part of a deck is being written.
       // Returns { items, note, aiFailed }: aiFailed says why the AI part didn't work, when it didn't.
       const planRef = useRef(null);
       planRef.current = studio.generatedModulePlan;
-      const buildMaterialItems = async (mod, kind, sections, outs, call = aiCall, onStep = () => {}) => {
+      const buildMaterialItems = async (mod, kind, sections, outs, call = aiCall, onStep = () => {}, readText = false) => {
         let aiFailed = "";
         const CE = window.CourseExtras;
         const SD = window.SlideDesign;
         const course = studio.courseCode + " - " + studio.courseTitle;
         const cleanTitle = OerRemixCore.stripModulePrefix(mod.title);
         const base = { id: CE.uid("mat"), type: kind, source: "generated", draft: true, createdAt: new Date().toISOString(), minutes: "", instructorOnly: Boolean(CE.MATERIAL_TYPES.find((t) => t.id === kind)?.instructorOnly) };
-        const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from the section titles, objectives and key terms of: " + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
+        const credit = "<p style='font-size:0.85em;color:#555'>AI-drafted from " + (readText ? "" : "the section titles, objectives and key terms of: ") + CE.esc((mod.oerReadings || []).join("; ")) + ".</p>";
         if (studio.apiKey) {
           try {
             if (kind === "slides" && SD) {
@@ -6999,6 +7080,7 @@
         const redo = []; // kinds to try again
         try {
           const sections = sectionsIn || await moduleSections(mod);
+          const aiReadings = studio.apiKey ? await readingsForAi(mod) : [];
           const outs = getModuleOerCoverageStatus(mod).mappedNodes;
           while (materialQueue.current[n] && materialQueue.current[n].length) {
             const kind = materialQueue.current[n].shift();
@@ -7006,12 +7088,12 @@
             setJobItem(n, kind, { status: "running", since: Date.now(), step: "", retry: null, note: "", aiFailed: "", partial: false });
             const oneOff = materialNotes.current[n + ":" + kind];
             delete materialNotes.current[n + ":" + kind];
-            const call = (prompt) => studio.callAiJson(prompt + (oneOff ? "\nFor this version, the instructor asks (follow this): " + oneOff : ""), null, {
+            const call = (prompt) => studio.callAiJson(prompt + window.ReadingText.block(aiReadings, { query: prompt.slice(0, 6000) }) + (oneOff ? "\nFor this version, the instructor asks (follow this): " + oneOff : ""), null, {
               signal: ctl.signal, timeoutMs,
               onRetry: (info) => setJobItem(n, kind, { retry: info && info.reason !== "sent" ? { ...info, at: Date.now() } : null })
             });
             try {
-              const { items, note, aiFailed, partial } = await buildMaterialItems(mod, kind, sections, outs, call, (step) => setJobItem(n, kind, { step }));
+              const { items, note, aiFailed, partial } = await buildMaterialItems(mod, kind, sections, outs, call, (step) => setJobItem(n, kind, { step }), window.ReadingText.hasText(aiReadings));
               if (ctl.signal.aborted || projectAtStart !== activeProjectIdRef.current) { setJobItem(n, kind, { status: "cancelled" }); continue; }
               if (items.length) {
                 // Remember when the AI didn't finish, so the export check can list it until it's rebuilt.
@@ -8572,12 +8654,13 @@
         const reading = (mod.oerReadings || [])[0] || "the module's reading";
         const modality = studio.courseModality || "In-Person";
         const nMeet = meetingsFor(mod);
+        const withReading = async (prompt) => prompt + window.ReadingText.block(await readingsForAi(mod), { query: outs.map((o) => o.description || o.label).join(" ") });
         let text = "";
         if (studio.apiKey && !callOpts.noAsk && !(await okToStartAi("An in-class activity for Module " + mod.moduleNumber))) return null;
         if (studio.apiKey) {
           setSuggestingActivity(mod.moduleNumber);
           try {
-            const res = await aiCall(nMeet > 1
+            const res = await aiCall(await withReading(nMeet > 1
               ? "Plan the class meetings for one module of a college course (" + modality + ").\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
                 "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReadings: " + ((mod.oerReadings || []).join("; ") || "none attached; base the plan on the outcomes") +
                 "\nThe module meets " + nMeet + " times, about " + lectureMinutesFor(mod) + " minutes of lecture each. Spread the readings and outcomes across the meetings in a sensible order, covering all of them." +
@@ -8586,7 +8669,7 @@
               : "Suggest one active-learning activity for a " + modality + " college class session.\nCourse: " + studio.courseCode + " - " + studio.courseTitle +
               "\nModule: " + OerRemixCore.stripModulePrefix(mod.title) + "\nOutcomes: " + outs.map((o) => o.description || o.label).join(" | ") + "\nReading: " + ((mod.oerReadings || [])[0] || "none attached; base the activity on the outcomes") +
               "\nWrite 2-3 plain sentences an instructor can use as-is: what students do, in what groups, and what they produce. Avoid jargon." +
-              (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.', callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
+              (baseActivity(mod) ? " Make it different from: " + baseActivity(mod) : "") + '\nReturn JSON { "activity": "..." }.'), callOpts.capMs ? { capMs: callOpts.capMs, timeoutMs: Math.min(90000, (window.AiProviders && window.AiProviders.timeoutMs) || 90000) } : {});
             text = nMeet > 1
               ? joinMeetings((Array.isArray(res && res.data && res.data.meetings) ? res.data.meetings : []).slice(0, nMeet).map((x) => [String((x && x.topic) || "").trim().replace(/[.\s]+$/, ""), String((x && x.activity) || "").trim()].filter(Boolean).join(". ").replace(/\s*\n\s*/g, " ")))
               : String((res && res.data && res.data.activity) || "").trim();
@@ -12088,9 +12171,10 @@
                                             />
                                             <p className="text-[10px] text-slate-500">
                                               {studio.apiKey
-                                                ? (safeOerSources.length ? "The AI writes from each reading's outline (section titles, plus objectives, headings and key terms when the book has them), your outcomes and these notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
+                                                ? (safeOerSources.length ? "The AI writes from the module's readings, your outcomes and these notes." : "No book attached yet: the AI writes from the module's outcomes and your notes.")
                                                 : "Without an AI key, questions come from the reading's key terms and learning objectives, written work is a template, and materials come from the book's titles, objectives, headings and glossary."}
                                             </p>
+                                            {planAiReads && planAiReads.n === mod.moduleNumber && <AiReadsLine list={planAiReads.list} />}
                                           </div>
 
                                           <H n="4">Review and build</H>
@@ -12204,6 +12288,7 @@
 
                                 {isAssessDrawerOpen && activeAssessData && (
                                   <div className="p-4 border-t border-indigo-100 space-y-3 bg-white">
+                                    {activeAssessData.aiRead && <AiReadsLine past list={activeAssessData.aiRead} />}
                                     {activeAssessData.planNote && (
                                       <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-start justify-between gap-2 flex-wrap" data-plan-note={mod.moduleNumber}>
                                         <span className="flex-1 min-w-[12rem]">{activeAssessData.planNote}</span>
@@ -13103,7 +13188,7 @@
                           onChange={(e) => { handleUploadResource(e.target.files?.[0]); e.target.value = ""; }}
                           className="w-full text-[11px]"
                         />
-                        <p className="text-[10px] text-slate-500 mt-1">PDFs with chapter bookmarks work best. The text stays in this browser.</p>
+                        <p className="text-[10px] text-slate-500 mt-1">PDFs with chapter bookmarks work best. The file stays in this browser. If you use AI and the license allows it, the text of sections you assign goes to your AI provider.</p>
                       <details className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1" data-check-depth>
                         <summary className="cursor-pointer font-bold text-slate-800">Which kind of source to add (how deep the check goes)</summary>
                         <ul className="space-y-0.5">
@@ -13267,6 +13352,7 @@
                                       </p>
                                     );
                                   })()}
+                                  {studio.apiKey && <BookAiText src={src} onChange={(aiText) => studio.setOerSources(safeOerSources.map((x) => (x.id === src.id ? { ...x, aiText } : x)))} />}
                                   {src.url ? (
                                     <a href={src.url} target="_blank" rel="noreferrer" className="text-[11px] text-indigo-600 hover:underline inline-block font-semibold">
                                       Open “{src.title || "this resource"}” at {(() => { try { return new URL(src.url).hostname.replace(/^www\./, ""); } catch (e) { return "its website"; } })()} ↗<span className="sr-only"> (opens in a new tab)</span>
