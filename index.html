@@ -4,27 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OER Course Studio</title>
-  <link href="assets/fonts/inter.css?v=2027-02-23" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-02-24" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-02-23"></script>
+  <script defer src="assets/theme.js?v=2027-02-24"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-02-23"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-02-24"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-02-23"></script>
-  <script defer src="assets/ai-providers.js?v=2027-02-23"></script>
-  <script defer src="assets/studio-store.js?v=2027-02-23"></script>
-  <script defer src="assets/studio-shell.js?v=2027-02-23"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-02-23"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-02-23"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-02-23"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-02-23"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-02-23"></script>
-  <script defer src="assets/openstax-content.js?v=2027-02-23"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-02-23"></script>
-  <script defer src="assets/slide-design.js?v=2027-02-23"></script>
-  <script defer src="assets/course-extras.js?v=2027-02-23"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-02-23"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-02-24"></script>
+  <script defer src="assets/ai-providers.js?v=2027-02-24"></script>
+  <script defer src="assets/studio-store.js?v=2027-02-24"></script>
+  <script defer src="assets/studio-shell.js?v=2027-02-24"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-02-24"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-02-24"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-02-24"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-02-24"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-02-24"></script>
+  <script defer src="assets/openstax-content.js?v=2027-02-24"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-02-24"></script>
+  <script defer src="assets/slide-design.js?v=2027-02-24"></script>
+  <script defer src="assets/course-extras.js?v=2027-02-24"></script>
+  <script defer src="assets/student-questions.js?v=2027-02-24"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-02-24"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -1389,7 +1390,7 @@
       const sum = (c) => QUESTION_TYPES.reduce((t, x) => t + (c[x.id] || 0), 0);
       const per = bankPerOutcomeFor(plan, outcomeIds.length);
       const e = ex || {};
-      const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).length > 0,
+      const has = { quiz: (e.quiz || []).length > 0, checkin: (e.checkIn || []).length > 0, bank: (e.bank || []).some((q) => !q.studentWritten),
         scenario: Boolean(e.scenario), discussion: Boolean(e.discussion), assignment: Boolean(e.assignment), skills: Boolean(e.skills),
         passage: Boolean(e.passage), exam: Boolean(e.exam && (e.exam.questions || []).length) };
       const want = { quiz: sum(counts) > 0, checkin: p.include.checkin !== false, bank: per > 0,
@@ -1446,6 +1447,7 @@
     const TIME_ASSUMPTIONS = {
       objectiveQuestionMin: 1.5,   // app assumption: multiple choice or true/false
       shortAnswerMin: 6,           // app assumption
+      studentQuestionMin: 15,      // app assumption: one multiple-choice question with an explanation
       numericMin: 3,               // app assumption: a calculation
       essayMin: 20,                // app assumption: a paragraph-length answer
       argumentPageMin: 120,        // Rice/WFU: argument, minimal drafting, 250-word page
@@ -1502,6 +1504,10 @@
       }
       if (p.include.scenario) items.push({ label: "Applied case / problem", minutes: (parseFloat(p.scenarioPages) || 1) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.scenarioPages) || 1) + " page(s) of argument writing × 2 h (Rice estimator)" });
       if (p.include.assignment) items.push({ label: "Written assignment", minutes: (parseFloat(p.assignmentPages) || 2) * TIME_ASSUMPTIONS.argumentPageMin, basis: (parseFloat(p.assignmentPages) || 2) + " page(s) × 2 h (Rice estimator)" });
+      if (assess && assess.studentQuestions && assess.studentQuestions.on) {
+        const each = window.StudentQuestions.clampEach(assess.studentQuestions.each);
+        items.push({ label: "Writing questions", minutes: each * TIME_ASSUMPTIONS.studentQuestionMin, basis: each + " × " + TIME_ASSUMPTIONS.studentQuestionMin + " min (app assumption)" });
+      }
       if (p.include.discussion) items.push({ label: "Discussion", minutes: TIME_ASSUMPTIONS.discussionMin, basis: "250-word post + two 100-word replies at 250 words/hour" });
       if (p.include.exam) {
         const eq = (assess && assess.exam && assess.exam.questions) || [];
@@ -2962,6 +2968,103 @@
       );
     }
 
+    // Student-written questions (optional): an assignment that asks for them, and a review list that turns what
+    // students submit into bank questions. Nothing reaches the bank until the instructor adds it.
+    // sq: { on, each, instructions, waiting: [question] }, kept as assessment.studentQuestions.
+    function StudentQuestionsPanel({ sq, moduleNumber, existing, onChange, onApprove }) {
+      const SQ = window.StudentQuestions;
+      const cur = sq || {};
+      const waiting = cur.waiting || [];
+      const [text, setText] = useState("");
+      const [note, setNote] = useState("");
+      const [busy, setBusy] = useState(false);
+      const [editing, setEditing] = useState(null); // index in waiting
+      const set = (patch) => onChange({ ...cur, ...patch });
+      const similar = useMemo(() => {
+        const all = [...existing, ...waiting], alike = similarityWithin(all);
+        return waiting.map((q, i) => existing.some((x) => alike(q, x)) || waiting.slice(0, i).some((x) => alike(q, x)));
+      }, [waiting, existing]);
+      const take = (texts, unread = []) => {
+        const got = texts.flatMap((t) => SQ.parse(t));
+        const no = got.filter((q) => q.share === "no").length;
+        const have = new Set(waiting.map((q) => q.question.trim().toLowerCase()));
+        const add = got.filter((q) => q.share !== "no" && !have.has(q.question.trim().toLowerCase()) && have.add(q.question.trim().toLowerCase()));
+        if (add.length) set({ waiting: [...waiting, ...add] });
+        const again = got.length - no - add.length;
+        setNote([
+          add.length ? add.length + " question" + (add.length === 1 ? "" : "s") + " to review." : got.length ? "Nothing new to review." : "No questions found. Each one needs a line that starts with “Question:”.",
+          no ? no + " left out because the student wrote “Share: No”." : "",
+          again ? again + " already in this list." : "",
+          unread.length ? "Couldn’t read: " + unread.slice(0, 5).join(", ") + (unread.length > 5 ? " and " + (unread.length - 5) + " more" : "") + ". Open " + (unread.length === 1 ? "it" : "them") + " and paste the text here." : ""
+        ].filter(Boolean).join(" "));
+        return add.length;
+      };
+      const readFiles = async (files) => {
+        setBusy(true); setNote("");
+        try { const r = await SQ.readFiles(files); take(r.texts, r.unread); } finally { setBusy(false); }
+      };
+      const drop = (i) => { set({ waiting: waiting.filter((_, k) => k !== i) }); setEditing(null); };
+      return (
+        <details className="p-2.5 rounded-lg border border-slate-200 bg-white" data-student-questions={moduleNumber}>
+          <summary className="cursor-pointer font-bold text-slate-800">
+            Student-written questions (optional)
+            <span className="ml-2 font-normal text-[11px] text-slate-600">{[cur.on ? "assignment on" : "", waiting.length ? waiting.length + " to review" : ""].filter(Boolean).join(" · ") || "off"}</span>
+          </summary>
+          <div className="mt-2 space-y-3 text-[12px]">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" data-sq-on checked={Boolean(cur.on)} onChange={(e) => set({ on: e.target.checked })} />
+              <span>Ask students to write questions for this module<span className="block text-[11px] text-slate-600">Adds a 10-point assignment. It tells students how to format their questions, and lets them say no to sharing.</span></span>
+            </label>
+            {cur.on && (
+              <div className="pl-5 space-y-2">
+                <label className="flex items-center gap-2">Questions from each student
+                  <input type="number" min="1" max="10" value={cur.each === undefined ? 2 : cur.each} data-sq-each onChange={(e) => set({ each: e.target.value })} className="w-14 px-2 py-1 border border-slate-300 rounded bg-white" /></label>
+                <label className="block"><span className="block text-[11px] font-bold text-slate-600">Instructions</span>
+                  <textarea rows={4} data-sq-instructions value={cur.instructions === undefined ? SQ.defaultInstructions(cur.each) : cur.instructions} onChange={(e) => set({ instructions: e.target.value })} className="w-full p-2 border border-slate-300 rounded bg-white" /></label>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <div className="font-bold text-slate-800">Bring in what students wrote</div>
+              <p className="text-[11px] text-slate-600">In Canvas, open the assignment and choose Download Submissions, then add the .zip here. You can also add Word, text or web page files, or paste. The files stay in your browser, and student names aren&rsquo;t saved unless a student asked for credit.</p>
+              <input type="file" multiple accept=".zip,.docx,.txt,.md,.html,.htm" disabled={busy} data-sq-files aria-label={"Student question files for Module " + moduleNumber} onChange={(e) => { const f = e.target.files; if (f && f.length) readFiles(f).then(() => { e.target.value = ""; }); }} className="text-[11px]" />
+              <textarea rows={4} value={text} data-sq-paste aria-label="Paste student questions" placeholder={SQ.FORMAT.slice(0, 7).join("\n")} onChange={(e) => setText(e.target.value)} className="w-full p-2 border border-slate-300 rounded bg-white" />
+              <button type="button" data-sq-read disabled={busy || !text.trim()} onClick={() => { if (take([text])) setText(""); }} className="px-3 py-1 rounded border border-slate-300 bg-white font-semibold disabled:opacity-50">{busy ? "Reading…" : "Read these questions"}</button>
+              {note && <p role="status" data-sq-note className="text-slate-700">{note}</p>}
+            </div>
+            {waiting.length > 0 && (
+              <ol className="space-y-2" data-sq-waiting>
+                {waiting.map((q, i) => {
+                  const wrong = SQ.problem(q);
+                  return (
+                    <li key={i} className="p-2.5 rounded-lg border border-slate-200 space-y-1.5" data-sq-item>
+                      {editing === i
+                        ? <QuestionEditFields q={q} name={"sq-" + moduleNumber + "-" + i} onChange={(patch) => set({ waiting: waiting.map((x, k) => (k === i ? { ...x, ...patch, ...("correctIndex" in patch ? { noAnswer: false } : {}) } : x)) })} />
+                        : <><p className="font-semibold text-slate-900"><MathText text={q.question} /></p>{q.noAnswer ? <ul className="list-disc pl-5">{(q.options || []).map((o, k) => <li key={k}>{o}</li>)}</ul> : <QuestionAnswers q={q} />}</>}
+                      {wrong && <p className="text-amber-900" data-sq-problem>{wrong} Edit it before you add it.</p>}
+                      {similar[i] && <p className="text-amber-900" data-sq-similar>Very close to a question you already have.</p>}
+                      {q.share !== "yes" && <p className="text-amber-900" data-sq-share>The student didn&rsquo;t say whether this can be shared. Ask before you add it.</p>}
+                      {q.credit && <p className="text-slate-600">Asked to be credited as: {q.credit}</p>}
+                      <span className="flex flex-wrap gap-3">
+                        <button type="button" data-sq-add disabled={Boolean(wrong)} onClick={() => { setEditing(null); onApprove(q, waiting.filter((_, k) => k !== i)); }} className="font-semibold text-emerald-800 underline disabled:opacity-50">Add to the question bank</button>
+                        <button type="button" data-sq-edit onClick={() => setEditing(editing === i ? null : i)} className="font-semibold text-slate-700 underline">{editing === i ? "Done editing" : "Edit"}</button>
+                        <button type="button" data-sq-discard onClick={() => drop(i)} className="font-semibold text-rose-700 underline">Discard</button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        </details>
+      );
+    }
+    // A reviewed student question as a bank question. The credit goes in the feedback students see after answering.
+    function studentBankQuestion(q) {
+      const { share, credit, noAnswer, ...rest } = q;
+      const why = String(q.rationale || "").trim();
+      return { ...rest, rationale: [why, credit ? "Question by " + credit.replace(/\.+$/, "") + "." : ""].filter(Boolean).join(" "), source: "Student-written", studentWritten: true, outcomeId: "students", outcomeLabel: "Written by students" };
+    }
+
     // A passage set: the passage (text, optional table and image) and its questions, edited together.
     function PassagePanel({ passage, moduleNumber, onChange, redo, startOpen = false }) {
       const [open, setOpen] = useState(startOpen || Boolean(passage && passage.template));
@@ -4105,6 +4208,7 @@
           if (a && a.scenario && a.include?.scenario !== false) gradedItems.push({ edit: "scenario", title: "Module " + n + ": Applied case" + (a.scenario.dataset ? " (with data file)" : ""), open: { kind: "text", body: [a.scenario.context, a.scenario.studentPrompt, a.scenario.deliverable ? "Deliverable: " + a.scenario.deliverable : ""].filter(Boolean), dataset: a.scenario.dataset } });
           if (a && a.assignment && a.include?.assignment !== false) gradedItems.push({ edit: "writing", title: a.assignment.title || "Module " + n + " written assignment", open: { kind: "text", body: [a.assignment.prompt, ...window.CourseExtras.choiceText(a.assignment), a.assignment.deliverable && !window.CourseExtras.choiceOf(a.assignment).formats.length ? "Deliverable: " + a.assignment.deliverable : ""].filter(Boolean) } });
           if (a && a.skills && (a.skills.steps || []).length && a.include?.skills !== false) gradedItems.push({ edit: "writing", title: "Module " + n + ": " + (a.skills.title || "Lab / skills activity"), open: { kind: "text", body: [a.skills.purpose, ...(a.skills.equipment || []).length ? ["Equipment: " + a.skills.equipment.join("; ")] : [], ...(a.skills.safety || []).length ? ["Safety: " + a.skills.safety.join("; ")] : [], ...(a.skills.steps || []).map((x, i) => (i + 1) + ". " + x), "Check-off list: " + (a.skills.checklist || []).join("; ")].filter(Boolean) } });
+          if (a && a.studentQuestions && a.studentQuestions.on) gradedItems.push({ edit: "quiz", title: "Module " + n + ": Write questions for your classmates", open: { kind: "text", body: window.StudentQuestions.assignmentText(a.studentQuestions) } });
           if (a && a.discussion && a.include?.discussion !== false) gradedItems.push({ edit: "writing", title: "Module " + n + " discussion", open: { kind: "text", body: [a.discussion.prompt, ...window.CourseExtras.choiceText(a.discussion)].filter(Boolean) } });
         }
         {
@@ -4676,7 +4780,7 @@
         if (rebuildSet) {
           if (nQuiz > 0 && !(existing.quiz || []).length) rebuildSet.add("quiz");
           if (plan.include?.checkin !== false && !(existing.checkIn || []).length) rebuildSet.add("checkin");
-          if (bankWanted(plan) && !(existing.bank || []).length) rebuildSet.add("bank");
+          if (bankWanted(plan) && !(existing.bank || []).some((q) => !q.studentWritten)) rebuildSet.add("bank");
           if (plan.include?.passage && !existing.passage) rebuildSet.add("passage");
           if (plan.include?.exam && !((existing.exam && existing.exam.questions) || []).length) rebuildSet.add("exam");
           WRITTEN_KEYS.forEach((k) => { if (plan.include?.[k] && !existing[k]) rebuildSet.add(k); });
@@ -5302,6 +5406,10 @@
             };
           }
 
+          // Student-written questions, and the assignment that asks for them, outlive any rebuild.
+          if (existing && existing.studentQuestions) built.studentQuestions = existing.studentQuestions;
+          const byStudents = ((existing && existing.bank) || []).filter((q) => q.studentWritten);
+          if (byStudents.length) built.bank = [...(built.bank || []).filter((q) => !q.studentWritten), ...byStudents];
           // An instructor's student-choice settings outlive a rewrite of the piece.
           ["discussion", "assignment"].forEach((k) => { if (built[k]) built[k] = window.CourseExtras.keepChoice(existing && existing[k], built[k]); });
           built = {
@@ -8803,6 +8911,11 @@
                 html: skillsHtml(sk) + CE.rubricTableHtml(skillsRubric(sk), "Check-off rubric")
               });
             }
+            if (a.studentQuestions && a.studentQuestions.on) {
+              const SQ = window.StudentQuestions;
+              addGraded(m.moduleNumber, { kind: "assignment", id: "asg_questions_" + m.moduleNumber, title: "Module " + m.moduleNumber + ": Write questions for your classmates", dueAt,
+                rubric: SQ.rubric(), points: CE.rubricTotal(SQ.rubric()), html: SQ.assignmentHtml(a.studentQuestions) + CE.rubricTableHtml(SQ.rubric()) });
+            }
             if (a.discussion && a.discussion.prompt && a.include?.discussion !== false) {
               addGraded(m.moduleNumber, { kind: "discussion", id: "dt_" + m.moduleNumber, title: "Module " + m.moduleNumber + " discussion", html: "<p>" + CE.esc(a.discussion.prompt) + "</p>" + CE.choiceHtml(a.discussion) + CE.rubricTableHtml(a.discussion.rubric, "How this discussion is graded") });
             }
@@ -12172,6 +12285,13 @@
                                           onDownload={() => handleDownloadBankQti(mod)}
                                           onBuild={() => { setPlanOpenModNum(mod.moduleNumber); }}
                                           redo={redoMenu("bank", "question bank")}
+                                        />
+                                        <StudentQuestionsPanel
+                                          sq={activeAssessData.studentQuestions}
+                                          moduleNumber={mod.moduleNumber}
+                                          existing={examPoolFor(activeAssessData)}
+                                          onChange={(studentQuestions) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, studentQuestions })}
+                                          onApprove={(q, waiting) => updateInlineModuleAssessment(mod.moduleNumber, { ...activeAssessData, bank: [...(activeAssessData.bank || []), studentBankQuestion(q)], studentQuestions: { ...(activeAssessData.studentQuestions || {}), waiting } })}
                                         />
                                         {activeAssessData.passage && (
                                           <PassagePanel passage={activeAssessData.passage} moduleNumber={mod.moduleNumber}
