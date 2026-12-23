@@ -3,9 +3,12 @@
 //  - bold-only lines that act as headings become real headings
 //  - heading levels start at the right level for the destination and never skip
 //  - empty headings and paragraphs are removed
+//  - lists with stray content between their items are repaired
 //  - lines typed as bullets or numbers ("• ", "1. ") become real lists
 //  - underlined text that isn't a link becomes emphasis
 //  - table header rows get <th scope="col">; first-column headers get scope="row"
+//  - header cells with nothing in them become ordinary cells
+//  - links that can't work once the text leaves its book are completed, repaired or made plain text
 //  - leftover font tags and inline font/color styles are removed
 // Reported only: images without alt text, links with vague text ("click here"),
 // tables without a header row.
@@ -31,9 +34,47 @@
     return t.replace(/:\s*$/, "");
   }
 
+  // Links in a reading that's leaving its book. pageUrl: the reading's own web address, when it has one.
+  //  - relative links ("../glossary") get the book's full address; links to this same page become in-page links
+  //  - "www.example.org" and doubled "http://https://" are repaired
+  //  - links to nowhere (no address, a missing footnote, a file on someone's computer) become plain text
+  // Whether another website still has the page can't be checked from a browser; Canvas's link validator does that.
+  function fixLinks(root, pageUrl, fixes) {
+    const doc = root.ownerDocument;
+    const base = /^https?:/i.test(pageUrl) ? pageUrl.split("#")[0] : "";
+    const hasTarget = (id) => { if (!id) return false; let d = id; try { d = decodeURIComponent(id); } catch (e) { /* as typed */ } return Array.from(root.querySelectorAll("[id], a[name]")).some((el) => el.id === d || el.id === id || el.getAttribute("name") === d); };
+    const unlink = (a) => {
+      fixes.deadLinks++;
+      if (a.id || a.getAttribute("name")) { a.removeAttribute("href"); a.removeAttribute("target"); return; } // still a target for other links
+      a.replaceWith(...Array.from(a.childNodes));
+    };
+    root.querySelectorAll("a[href]").forEach((a) => {
+      const was = a.getAttribute("href");
+      let href = was.trim();
+      if (/^(mailto|tel):./i.test(href)) return;
+      if (/^page:/.test(href)) return; // the reader's own links
+      href = href.replace(/^https?:\/*(?=https?:\/\/)/i, "").replace(/^(https?):\/(?=[^/])/i, "$1://");
+      if (/^www\.[^\s/]+\.[a-z]{2,}/i.test(href)) href = "https://" + href;
+      if (href[0] !== "#" && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+        if (!href || !base) { unlink(a); return; }
+        try { href = new URL(href, base).href; } catch (e) { unlink(a); return; }
+      }
+      const at = href.indexOf("#");
+      if (base && at > 0 && href.slice(0, at).replace(/\/$/, "") === base.replace(/\/$/, "") && hasTarget(href.slice(at + 1))) href = href.slice(at);
+      if (href[0] === "#") {
+        if (!hasTarget(href.slice(1))) { if (base && href.length > 1) href = base + href; else { unlink(a); return; } }
+      } else {
+        let host = "";
+        try { const u = new URL(href); host = /^https?:$/.test(u.protocol) ? u.hostname : ""; } catch (e) { /* not an address */ }
+        if (!host || !(host.includes(".") || host.includes(":")) || host === "127.0.0.1") { unlink(a); return; }
+      }
+      if (href !== was) { a.setAttribute("href", href); fixes.links++; }
+    });
+  }
+
   function clean(html, opts = {}) {
     const base = Math.max(1, Math.min(6, opts.base || 2));
-    const fixes = { headings: 0, levels: 0, empty: 0, lists: 0, underline: 0, tables: 0, styles: 0 };
+    const fixes = { headings: 0, levels: 0, empty: 0, lists: 0, underline: 0, tables: 0, styles: 0, links: 0, deadLinks: 0 };
     const issues = [];
     if (!html || !String(html).trim()) return { html: html || "", fixes, issues };
     const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body><div id='root'>" + html + "</div></body></html>", "text/html");
@@ -112,6 +153,32 @@
       }
     });
 
+    // Lists hold only list items: wrappers go, a nested list joins the item before it, anything else becomes an item.
+    root.querySelectorAll("li").forEach((li) => {
+      if (/^(UL|OL|MENU)$/.test(li.parentElement.tagName)) return;
+      const box = li.parentElement;
+      if (/^(UL|OL)$/.test((box.parentElement || {}).tagName || "") && Array.from(box.children).every((c) => c.tagName === "LI")) { box.replaceWith(...Array.from(box.childNodes)); fixes.lists++; return; }
+      const ul = doc.createElement("ul");
+      li.before(ul);
+      let n = li;
+      while (n && ((n.nodeType === 1 && n.tagName === "LI") || (n.nodeType === 3 && !n.nodeValue.trim()))) { const after = n.nextSibling; ul.appendChild(n); n = after; }
+      fixes.lists++;
+    });
+    root.querySelectorAll("ul, ol").forEach((list) => {
+      let fixed = false;
+      Array.from(list.childNodes).forEach((c) => {
+        if (c.nodeType === 8 || (c.nodeType === 3 && !c.nodeValue.trim()) || (c.nodeType === 1 && c.tagName === "LI")) return;
+        fixed = true;
+        if (c.nodeType === 1 && c.tagName === "BR") { c.remove(); return; }
+        const prev = c.previousElementSibling;
+        if (c.nodeType === 1 && /^(UL|OL)$/.test(c.tagName) && prev && prev.tagName === "LI") { prev.appendChild(c); return; }
+        const li = doc.createElement("li");
+        c.before(li);
+        li.appendChild(c);
+      });
+      if (fixed) fixes.lists++;
+    });
+
     // Typed bullets and numbers → real lists.
     const BULLET = /^\s*[•●▪◦■□–\-*]\s+/;
     const NUMBER = /^\s*\(?(\d{1,2})[.)]\s+(?=\S)/;
@@ -176,8 +243,21 @@
         th.setAttribute("scope", inHead ? "col" : "row");
         changed = true;
       });
+      // A header cell with nothing in it is announced as a blank heading (often the empty top-left corner).
+      const blank = Array.from(table.querySelectorAll("th")).filter((th) => !textOf(th) && !th.querySelector("img[alt]:not([alt='']), math, svg"));
+      const unnamed = blank.filter((th) => th.cellIndex > 0 && th.getAttribute("scope") !== "row" && rows.some((row) => row !== th.parentElement && row.cells[th.cellIndex] && textOf(row.cells[th.cellIndex]))).length;
+      blank.forEach((th) => {
+        const td = doc.createElement("td");
+        Array.from(th.attributes).forEach((a) => { if (a.name !== "scope") td.setAttribute(a.name, a.value); });
+        td.append(...Array.from(th.childNodes));
+        th.replaceWith(td);
+        changed = true;
+      });
+      if (unnamed) issues.push({ kind: "table", text: "a table has " + (unnamed === 1 ? "a column" : unnamed + " columns") + " with no heading" });
       if (changed) fixes.tables++;
     });
+
+    fixLinks(root, opts.pageUrl || "", fixes);
 
     // Report what needs a person.
     root.querySelectorAll("img").forEach((img) => {
@@ -222,8 +302,10 @@
   const FIX_LABELS = {
     headings: ["bold line made a heading", "bold lines made headings"],
     levels: ["heading level corrected", "heading levels corrected"],
-    lists: ["typed list made a real list", "typed lists made real lists"],
-    tables: ["table given header cells", "tables given header cells"],
+    lists: ["list repaired", "lists repaired"],
+    tables: ["table's header cells corrected", "tables' header cells corrected"],
+    links: ["link repaired", "links repaired"],
+    deadLinks: ["link that led nowhere made plain text", "links that led nowhere made plain text"],
     underline: ["underline changed to emphasis", "underlines changed to emphasis"],
     empty: ["empty paragraph or heading removed", "empty paragraphs or headings removed"],
     styles: ["font or color style removed", "font or color styles removed"]

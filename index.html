@@ -7,30 +7,30 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-03-05" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-06" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-03-05"></script>
+  <script defer src="assets/theme.js?v=2027-03-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-03-05"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <script defer src="assets/curriculum-engine.js?v=2027-03-05"></script>
-  <script defer src="assets/ai-providers.js?v=2027-03-05"></script>
-  <script defer src="assets/studio-store.js?v=2027-03-05"></script>
-  <script defer src="assets/studio-shell.js?v=2027-03-05"></script>
-  <script defer src="assets/oer-remix-core.js?v=2027-03-05"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-03-05"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-03-05"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-03-05"></script>
-  <script defer src="assets/oer-coverage.js?v=2027-03-05"></script>
-  <script defer src="assets/syllabus-outcomes.js?v=2027-03-05"></script>
-  <script defer src="assets/reading-text.js?v=2027-03-05"></script>
-  <script defer src="assets/openstax-content.js?v=2027-03-05"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-03-05"></script>
-  <script defer src="assets/slide-design.js?v=2027-03-05"></script>
-  <script defer src="assets/course-extras.js?v=2027-03-05"></script>
-  <script defer src="assets/student-questions.js?v=2027-03-05"></script>
-  <script defer src="assets/canvas-cartridge.js?v=2027-03-05"></script>
+  <script defer src="assets/curriculum-engine.js?v=2027-03-06"></script>
+  <script defer src="assets/ai-providers.js?v=2027-03-06"></script>
+  <script defer src="assets/studio-store.js?v=2027-03-06"></script>
+  <script defer src="assets/studio-shell.js?v=2027-03-06"></script>
+  <script defer src="assets/oer-remix-core.js?v=2027-03-06"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-06"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-06"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-06"></script>
+  <script defer src="assets/oer-coverage.js?v=2027-03-06"></script>
+  <script defer src="assets/syllabus-outcomes.js?v=2027-03-06"></script>
+  <script defer src="assets/reading-text.js?v=2027-03-06"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-06"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-06"></script>
+  <script defer src="assets/slide-design.js?v=2027-03-06"></script>
+  <script defer src="assets/course-extras.js?v=2027-03-06"></script>
+  <script defer src="assets/student-questions.js?v=2027-03-06"></script>
+  <script defer src="assets/canvas-cartridge.js?v=2027-03-06"></script>
   <style>
     html, body, #root { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     /* Notes and study guides shown in the app (Tailwind's reset removes heading, paragraph and list styles). */
@@ -8991,6 +8991,9 @@
           }
           mods.push({ moduleNumber: m.moduleNumber, title: m.title, pacing: m.pacing, items });
         }
+        const web = await P.bringInWebImages({ modules: mods, sources: srcs, onProgress: onStep });
+        notes.push(...web.notes);
+        if (web.linked) notes.push(web.linked + " image" + (web.linked === 1 ? " is" : "s are") + " shown from the book's own website, which doesn't allow copying, so " + (web.linked === 1 ? "it needs" : "they need") + " that site to stay online.");
         const assemble = () => P.assembleCourseReader({ courseCode: studio.courseCode, courseTitle: studio.courseTitle, modules: mods, sources: srcs, settings: remix.remixSettings || {} });
         let book = await assemble();
         // Images with no description: ask before exporting (the answers are saved with the course's reader).
@@ -9006,6 +9009,8 @@
           const left = book.a11y.images.length;
           if (left) notes.push(left + " image" + (left === 1 ? " in the readings has" : "s in the readings have") + " no description for screen readers.");
         }
+        const dead = (book.a11y.fixes || {}).deadLinks || 0;
+        if (dead) notes.push(dead + " link" + (dead === 1 ? " in the readings led nowhere and is" : "s in the readings led nowhere and are") + " now plain text. To check the rest after importing, use Canvas's Settings → Validate Links in Content.");
         const out = P.canvasReadingPages(book);
         const linkedNow = mods.flatMap((m) => m.items.filter((i) => i && i.type === "oer" && !i.hasContent).map((i) => "Module " + m.moduleNumber + ": " + (i.section || i.title)));
         modules.forEach((m) => {
@@ -9342,7 +9347,7 @@
 
           // Graded items by module.
           const gradedByModule = {};
-          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry); };
+          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry.html ? { ...entry, html: CC.headingLevels(entry.html) } : entry); };
           const datasetsMissing = [];
           if (graded) {
             courseProjects.forEach((p, pi) => {
@@ -13652,7 +13657,7 @@
                           )}
                           {linkCheck.kind === "pressbooks" && (
                             <>
-                              <strong>✓ Pressbooks book: {linkCheck.title}</strong>, {linkCheck.chapterCount} chapters{linkCheck.license ? ", " + linkCheck.license : ", license not stated in its metadata"}. The app will read the chapters&rsquo; text (images stay on the Pressbooks site).
+                              <strong>✓ Pressbooks book: {linkCheck.title}</strong>, {linkCheck.chapterCount} chapters{linkCheck.license ? ", " + linkCheck.license : ", license not stated in its metadata"}. The app will read the chapters&rsquo; text. Images come in when you export the readings you assign.
                               <button type="button" onClick={handleAddCheckedLink} className="mt-2 w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Read chapters &amp; add to course</button>
                             </>
                           )}
