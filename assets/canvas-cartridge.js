@@ -19,6 +19,19 @@
   const quizLink = (id) => "$CANVAS_OBJECT_REFERENCE$/quizzes/" + id;
   const assignmentLink = (id) => "$CANVAS_OBJECT_REFERENCE$/assignments/" + id;
   const discussionLink = (id) => "$CANVAS_OBJECT_REFERENCE$/discussion_topics/" + id;
+  // Canvas shows an item's title as its top heading, so the text under it starts at h2 and never skips a level.
+  function headingLevels(html) {
+    const stack = [];
+    let level = 0;
+    return String(html || "").replace(/<(\/?)h([1-6])(\b[^>]*)>/gi, (m, slash, n, rest) => {
+      if (slash) return "</h" + level + ">";
+      const was = Number(n);
+      while (stack.length && stack[stack.length - 1][0] >= was) stack.pop();
+      level = Math.min(6, stack.length ? stack[stack.length - 1][1] + 1 : 2);
+      stack.push([was, level]);
+      return "<h" + level + rest + ">";
+    });
+  }
   const fileLink = (path) => "$IMS-CC-FILEBASE$/" + String(path).replace(/^web_resources\//, "");
 
   function pageHtml(title, identifier, body, { published = true } = {}) {
@@ -32,7 +45,7 @@
       '<meta name="workflow_state" content="' + (published ? "active" : "unpublished") + '">',
       "</head>",
       "<body>",
-      body,
+      headingLevels(body),
       "</body>",
       "</html>"
     ].join(NL);
@@ -745,7 +758,7 @@
   // Does text ask students to work with data they'd need to be given?
   const mentionsData = (t) => /\b(data ?set|the data|this data|these data|data (?:below|provided|given|from)|table (?:below|provided)|spreadsheet|csv|sample of \d+|the following (?:data|values|observations|table))\b/i.test(String(t || ""));
 
-  global.CanvasCartridge = {
+  global.CanvasCartridge = { headingLevels,
     asMatching, mixed, passageQuestions, passageAsItems, passageReady,
     createPackage, pageHtml, qtiXml, quizFiles, questionItem, moduleMetaXml, slugify,
     pageLink, quizLink, assignmentLink, discussionLink, fileLink, imageHtml,

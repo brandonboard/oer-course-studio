@@ -9009,6 +9009,8 @@
           const left = book.a11y.images.length;
           if (left) notes.push(left + " image" + (left === 1 ? " in the readings has" : "s in the readings have") + " no description for screen readers.");
         }
+        const dead = (book.a11y.fixes || {}).deadLinks || 0;
+        if (dead) notes.push(dead + " link" + (dead === 1 ? " in the readings led nowhere and is" : "s in the readings led nowhere and are") + " now plain text. To check the rest after importing, use Canvas's Settings → Validate Links in Content.");
         const out = P.canvasReadingPages(book);
         const linkedNow = mods.flatMap((m) => m.items.filter((i) => i && i.type === "oer" && !i.hasContent).map((i) => "Module " + m.moduleNumber + ": " + (i.section || i.title)));
         modules.forEach((m) => {
@@ -9345,7 +9347,7 @@
 
           // Graded items by module.
           const gradedByModule = {};
-          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry); };
+          const addGraded = (modNum, entry) => { (gradedByModule[modNum] = gradedByModule[modNum] || []).push(entry.html ? { ...entry, html: CC.headingLevels(entry.html) } : entry); };
           const datasetsMissing = [];
           if (graded) {
             courseProjects.forEach((p, pi) => {
@@ -13655,7 +13657,7 @@
                           )}
                           {linkCheck.kind === "pressbooks" && (
                             <>
-                              <strong>✓ Pressbooks book: {linkCheck.title}</strong>, {linkCheck.chapterCount} chapters{linkCheck.license ? ", " + linkCheck.license : ", license not stated in its metadata"}. The app will read the chapters&rsquo; text (images stay on the Pressbooks site).
+                              <strong>✓ Pressbooks book: {linkCheck.title}</strong>, {linkCheck.chapterCount} chapters{linkCheck.license ? ", " + linkCheck.license : ", license not stated in its metadata"}. The app will read the chapters&rsquo; text. Images come in when you export the readings you assign.
                               <button type="button" onClick={handleAddCheckedLink} className="mt-2 w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Read chapters &amp; add to course</button>
                             </>
                           )}

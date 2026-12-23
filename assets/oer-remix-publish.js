@@ -455,8 +455,9 @@
               const rec = record.images && record.images[im.key];
               undescribed.set(im.key, { ...im, blob: (rec && rec.blob) || null, src: im.src || (rec && rec.url) || "", where: "Module " + m.moduleNumber + ", “" + label + "”" });
             });
-            const forPb = A ? A.clean(stripped, { base: 2 }) : { html: demoteHeadings(stripped, 2), fixes: {}, issues: [] };
-            const forBook = A ? A.clean(stripped, { base: 3 }) : { html: demoteHeadings(stripped, 2) };
+            const pageUrl = chapter.link || chapter.url || "";
+            const forPb = A ? A.clean(stripped, { base: 2, pageUrl }) : { html: demoteHeadings(stripped, 2), fixes: {}, issues: [] };
+            const forBook = A ? A.clean(stripped, { base: 3, pageUrl }) : { html: demoteHeadings(stripped, 2) };
             rawHtml = forPb.html;
             if (A) {
               A.addFixes(a11yFixes, forPb.fixes);
