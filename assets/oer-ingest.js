@@ -126,7 +126,44 @@
     return { objectives: objectives.filter(Boolean).slice(0, 20), headings: headings.slice(0, 30), terms: [...terms].slice(0, 60) };
   }
 
+  // ---------- Images in Pressbooks chapters ----------
+  // The chapter keeps a placeholder for each image, and the record keeps its web address:
+  // images = { key: { name, type, url } }. The pictures themselves are fetched only for readings that are
+  // exported (oer-remix-publish.js, bringInWebImages): a book can have thousands.
+  function webImageKeeper(images, base) {
+    return (src) => {
+      let url = "";
+      try { url = new URL(src, base).href.replace(/^http:/, "https:"); } catch (e) { return null; }
+      if (!/^https:/.test(url)) return null;
+      let h = 5381;
+      for (let i = 0; i < url.length; i++) h = ((h * 33) ^ url.charCodeAt(i)) >>> 0;
+      const key = "pbimg_" + h.toString(36) + "_" + url.length;
+      images[key] = { name: decodeURIComponentSafe(url.split(/[?#]/)[0].split("/").pop()) || "image", type: "", url };
+      return key;
+    };
+  }
+  function decodeURIComponentSafe(t) { try { return decodeURIComponent(t); } catch (e) { return t; } }
+  function chapterBody(raw) {
+    const body = new DOMParser().parseFromString("<body>" + raw + "</body>", "text/html").body;
+    // Images a site loads as you scroll keep their address in data-src.
+    body.querySelectorAll("img[data-src]").forEach((img) => { if (!/^https?:/i.test(img.getAttribute("src") || "")) img.setAttribute("src", img.getAttribute("data-src")); });
+    return body;
+  }
+  // For chapters imported before images were kept: reads the chapter again and returns its cleaned HTML, used only
+  // to learn which images go where (the saved text isn't replaced). Adds the addresses to `images`.
+  async function pressbooksChapterImages(chapter, images) {
+    const link = String(chapter.link || "");
+    const at = link.search(/\/(chapter|front-matter|back-matter)\//);
+    const id = String(chapter.id || "").replace(/^pb/, "");
+    if (at < 0 || !/^\d+$/.test(id)) return null;
+    const r = await fetchJson(link.slice(0, at) + "/wp-json/pressbooks/v2/chapters/" + id + "?_fields=id,content", 20000);
+    const raw = r.ok && r.data && r.data.content && r.data.content.rendered;
+    if (typeof raw !== "string") return null;
+    return P().sanitizeImportedChapter(chapterBody(raw), webImageKeeper(images, link));
+  }
+
   async function importPressbooks(info, onProgress) {
+    const images = {};
     // Each chapter with its part's title, so repeated chapter titles ("Introduction" in every part) can be told apart.
     const order = info.toc.parts.flatMap((p) => (p.chapters || []).map((c) => ({ ...c, partTitle: P().htmlToText(p.title || "").trim() }))).filter((c) => c.has_post_content !== false);
     const titleOf = (t, c) => P().htmlToText((c && c.title && c.title.rendered) || t.title || "").trim();
@@ -161,8 +198,8 @@
       if (!c) return;
       const raw = c.content?.rendered || "";
       const enrich = enrichFromHtml(raw);
-      const body = new DOMParser().parseFromString("<body>" + raw + "</body>", "text/html").body;
-      const html = P().sanitizeImportedChapter(body, () => null); // images stay on the Pressbooks site
+      const body = chapterBody(raw);
+      const html = P().sanitizeImportedChapter(body, webImageKeeper(images, c.link || info.base + "/"));
       const text = body.textContent.replace(/\s+/g, " ").trim();
       const lower = text.toLowerCase();
       chapters.push({
@@ -177,12 +214,13 @@
         // Pressbooks chapters can carry their own license (pb_section_license).
         license: (window.OerRemixCore && OerRemixCore.licenseFromPressbooksSlug(c.meta && c.meta.pb_section_license)) || "",
         html,
+        imagesKept: true,
         text,
         ...enrich,
         glossary: glossary.filter(([term]) => lower.includes(term.toLowerCase())).slice(0, 40)
       });
     });
-    return { format: "Pressbooks", title: info.title, author: info.author, license: info.license, chapters, images: {} };
+    return { format: "Pressbooks", title: info.title, author: info.author, license: info.license, chapters, images };
   }
 
   // PDF: sections come from the PDF's bookmarks (outline). Without bookmarks the book is
@@ -296,5 +334,5 @@
     };
   }
 
-  global.OerIngest = { analyzeLink, importPressbooks, parseFile, saveAsSource, enrichFromHtml };
+  global.OerIngest = { analyzeLink, importPressbooks, parseFile, saveAsSource, enrichFromHtml, pressbooksChapterImages };
 })(window);

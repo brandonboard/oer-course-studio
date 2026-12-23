@@ -374,7 +374,9 @@
         if (!imagePathByKey.has(key)) {
           const rec = record.images && record.images[key];
           const portable = rec ? await toPortableImage(rec) : null;
-          if (!portable) {
+          if (!portable && rec && rec.url) {
+            imagePathByKey.set(key, rec.url); // shown from the book's own website
+          } else if (!portable) {
             imagePathByKey.set(key, null);
             warnings.push("An image in “" + readingLabel + "” couldn't be converted and was replaced by its description.");
           } else {
@@ -451,7 +453,7 @@
             described.todo.forEach((im) => {
               if (undescribed.has(im.key)) return;
               const rec = record.images && record.images[im.key];
-              undescribed.set(im.key, { ...im, blob: (rec && rec.blob) || null, where: "Module " + m.moduleNumber + ", “" + label + "”" });
+              undescribed.set(im.key, { ...im, blob: (rec && rec.blob) || null, src: im.src || (rec && rec.url) || "", where: "Module " + m.moduleNumber + ", “" + label + "”" });
             });
             const forPb = A ? A.clean(stripped, { base: 2 }) : { html: demoteHeadings(stripped, 2), fixes: {}, issues: [] };
             const forBook = A ? A.clean(stripped, { base: 3 }) : { html: demoteHeadings(stripped, 2) };
@@ -775,6 +777,24 @@
     });
   }
 
+  // An EPUB can't show images from a website, so those become links that say what the image is.
+  function webImagesAsLinks(html) {
+    if (!/<img\b[^>]*\bsrc=["']https?:/i.test(html)) return html;
+    const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body><div id='x'>" + html + "</div></body></html>", "text/html");
+    const root = doc.getElementById("x");
+    root.querySelectorAll("img").forEach((img) => {
+      const src = img.getAttribute("src") || "";
+      if (!/^https?:/i.test(src)) return;
+      const label = (img.getAttribute("alt") || "").trim();
+      const inLink = img.closest("a");
+      const el = doc.createElement(inLink ? "span" : "a");
+      if (!inLink) el.setAttribute("href", src);
+      el.textContent = label ? "View image online: " + label : "View image online";
+      img.replaceWith(el);
+    });
+    return root.innerHTML;
+  }
+
   // EPUB 3, with an EPUB 2 table of contents (toc.ncx) for older readers. The layout keeps to what Pressbooks'
   // EPUB importer reads: META-INF/container.xml → OEBPS/content.opf, a <title> in every page, and JPG/PNG/GIF
   // images referenced relative to the page. The metadata tells libraries and reading apps what accessibility
@@ -796,7 +816,7 @@
     const matter = { front: "frontmatter", chapter: "bodymatter", back: "backmatter" };
     const props = {};
     book.pages.forEach((pg) => {
-      const body = toXhtmlFragment(linkPages(pg.bodyHtml, (slug) => slug + ".xhtml"));
+      const body = toXhtmlFragment(webImagesAsLinks(linkPages(pg.bodyHtml, (slug) => slug + ".xhtml")));
       const has = [/<math[\s>]/.test(body) && "mathml", /<svg[\s>]/.test(body) && "svg"].filter(Boolean);
       if (has.length) props[pg.slug] = has.join(" ");
       zip.file("OEBPS/" + pg.slug + ".xhtml", page(pg.title, body, matter[pg.kind]));
@@ -997,7 +1017,7 @@
       if (!rec) continue;
       const images = {};
       for (const [key, im] of Object.entries(rec.images || {})) {
-        if (im.blob) images[key] = { name: im.name, type: im.type, url: im.url, b64: await blobToBase64(im.blob) };
+        if (im.blob || im.url) images[key] = { name: im.name, type: im.type, url: im.url, ...(im.blob ? { b64: await blobToBase64(im.blob) } : {}) };
       }
       contents[contentId] = { chapters: rec.chapters, images, fileName: rec.fileName, format: rec.format };
     }
@@ -1020,7 +1040,7 @@
     if (data.kind !== "oer-course-reader-backup" || !data.remix) throw new Error("This isn't a course reader backup file.");
     for (const [id, rec] of Object.entries(data.contents || {})) {
       const images = {};
-      for (const [key, im] of Object.entries(rec.images || {})) images[key] = { name: im.name, type: im.type, ...(im.url ? { url: im.url } : {}), blob: base64ToBlob(im.b64, im.type) };
+      for (const [key, im] of Object.entries(rec.images || {})) images[key] = { name: im.name, type: im.type, ...(im.url ? { url: im.url } : {}), ...(im.b64 ? { blob: base64ToBlob(im.b64, im.type) } : {}) };
       await OerContentStore.put(id, { chapters: rec.chapters, images, fileName: rec.fileName, format: rec.format });
     }
     const remix = JSON.parse(JSON.stringify(data.remix));
@@ -1089,6 +1109,107 @@
     const inherited = item.edited && item.edited.storeKey ? await OerContentStore.get(item.edited.storeKey) : null;
     return inherited ? inherited.html : null;
   }
+  // ---------- Images that live on a book's own website (Pressbooks) ----------
+  const IMAGE_NOTE = /^\[Image: ([\s\S]*)\]$/;
+  const sameAlt = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();
+  // Older imports left "[Image: description]" where a picture was. Puts the pictures back, matching them in order.
+  // known: [{ key, alt (null when it had none) }]
+  function putImagesBack(html, known) {
+    if (!known.length || !/<span\b/i.test(html)) return html;
+    const doc = new DOMParser().parseFromString("<!DOCTYPE html><html><body><div id='x'>" + html + "</div></body></html>", "text/html");
+    const root = doc.getElementById("x");
+    let next = 0, changed = false;
+    root.querySelectorAll("span").forEach((span) => {
+      if (span.children.length) return;
+      const t = span.textContent.trim();
+      const m = t.match(IMAGE_NOTE);
+      if (t && !m) return;
+      const at = known.findIndex((im, i) => i >= next && sameAlt(im.alt, m ? m[1] : ""));
+      if (at < 0) return;
+      const img = doc.createElement("img");
+      img.setAttribute("data-oer-img", known[at].key);
+      if (known[at].alt !== null) img.setAttribute("alt", known[at].alt);
+      span.replaceWith(img);
+      next = at + 1;
+      changed = true;
+    });
+    return changed ? root.innerHTML : html;
+  }
+  function imagesIn(html) {
+    const doc = new DOMParser().parseFromString("<body>" + html + "</body>", "text/html");
+    return [...doc.querySelectorAll("img[data-oer-img]")].map((im) => ({ key: im.getAttribute("data-oer-img"), alt: im.getAttribute("alt") }));
+  }
+  const EXT_BY_TYPE = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/svg+xml": "svg", "image/webp": "webp" };
+  // Before an export: finds the images of the assigned Pressbooks chapters and saves copies in this browser. Where the
+  // site doesn't allow copying, the image keeps its web address and exports show it from there.
+  // modules: as for assembleCourseReader; an edited reading's text (editedHtml) gets its images back too.
+  // Returns { notes, linked }: linked is how many images are shown from the book's website.
+  async function bringInWebImages({ modules, sources, onProgress }) {
+    const byContent = new Map(); // contentId → { title, ids, items }
+    (modules || []).forEach((m) => (m.items || []).forEach((item) => {
+      const src = item && item.type === "oer" && item.contentChapterId && (sources || []).find((x) => x.id === item.sourceId);
+      if (!src || !src.contentId) return;
+      if (!byContent.has(src.contentId)) byContent.set(src.contentId, { title: src.title, ids: new Set(), items: [] });
+      byContent.get(src.contentId).ids.add(item.contentChapterId);
+      byContent.get(src.contentId).items.push(item);
+    }));
+    const notes = [];
+    let linked = 0;
+    for (const [contentId, use] of byContent) {
+      const record = await OerContentStore.get(contentId);
+      if (!record || record.format !== "Pressbooks") continue;
+      const images = { ...(record.images || {}) };
+      let changed = false;
+      const chapters = [];
+      const lost = [];
+      for (const c of record.chapters || []) {
+        if (!use.ids.has(c.id) || c.imagesKept) { chapters.push(c); continue; }
+        if (!/\[Image: |<span><\/span>/.test(c.html)) { chapters.push({ ...c, imagesKept: true }); changed = true; continue; }
+        if (onProgress) onProgress("Finding the images in “" + c.title + "”…");
+        const fresh = global.OerIngest ? await global.OerIngest.pressbooksChapterImages(c, images).catch(() => null) : null;
+        if (fresh === null) { lost.push(c.title); chapters.push(c); continue; }
+        chapters.push({ ...c, html: putImagesBack(c.html, imagesIn(fresh)), imagesKept: true });
+        changed = true;
+      }
+      if (lost.length) notes.push("Couldn't reach " + use.title + " for the images in " + lost.map((t) => "“" + t + "”").join(", ") + "; their descriptions are there instead. Try the export again.");
+      use.items.forEach((item) => {
+        const c = typeof item.editedHtml === "string" && chapters.find((x) => x.id === item.contentChapterId);
+        if (c) item.editedHtml = putImagesBack(item.editedHtml, imagesIn(c.html));
+      });
+
+      const wanted = [...new Set(chapters.filter((c) => use.ids.has(c.id)).flatMap((c) => imagesIn(c.html).map((x) => x.key)))].filter((k) => images[k] && images[k].url);
+      const queue = wanted.filter((k) => !images[k].blob);
+      const tries = {}; // by site: after two refusals with nothing copied, the rest are linked without asking
+      let done = 0;
+      const copyOne = async (key) => {
+        const im = images[key];
+        const site = new URL(im.url).host;
+        const t = (tries[site] = tries[site] || { ok: 0, no: 0 });
+        if (t.ok || t.no < 2) {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 20000);
+          try {
+            const res = await fetch(im.url, { credentials: "omit", signal: ctrl.signal });
+            const blob = res.ok ? await res.blob() : null;
+            const type = blob ? String(blob.type || "").split(";")[0] : "";
+            if (!blob || !EXT_BY_TYPE[type]) throw new Error("not an image");
+            images[key] = { ...im, type, name: im.name.replace(/\.[a-z0-9]{2,5}$/i, "") + "." + EXT_BY_TYPE[type], blob };
+            t.ok += 1;
+            changed = true;
+          } catch (e) { t.no += 1; }
+          finally { clearTimeout(timer); }
+        }
+        done += 1;
+        if (onProgress) onProgress("Getting images from " + use.title + ": " + done + " of " + queue.length + "…");
+      };
+      const lanes = queue.slice();
+      await Promise.all([0, 1, 2, 3].map(async () => { while (lanes.length) await copyOne(lanes.shift()); }));
+      linked += wanted.filter((k) => !images[k].blob).length;
+      if (changed) await OerContentStore.put(contentId, { ...record, chapters, images });
+    }
+    return { notes, linked };
+  }
+
   // One Canvas page per module with the readings' text, from an assembled reader.
   // Returns { pages: { moduleNumber: html }, images: [{ path, blob }] }; image paths are relative to the page.
   function canvasReadingPages(book) {
@@ -1182,7 +1303,7 @@
 
   global.OerRemixPublish = {
     interactiveKinds, interactiveCallouts, pressbooksPartsPlan,
-    pressbooksChapterSlug, pressbooksChapterLinks, bookBaseUrl, websiteReadingLink, loadEditHtml, canvasReadingPages,
+    pressbooksChapterSlug, pressbooksChapterLinks, bookBaseUrl, websiteReadingLink, loadEditHtml, canvasReadingPages, bringInWebImages,
     openStaxSectionForLabel, pullOpenStaxText, openStaxSummary, readerSources,
     OerContentStore, parseEpubFile, parseDocxFile, detectLicenseInText, sanitizeImportedChapter,
     assembleCourseReader, buildEpub, buildPressbooksWxr, buildWebsiteZip, defaultBookTitle,

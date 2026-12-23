@@ -7,21 +7,21 @@
   <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <link href="assets/fonts/inter.css?v=2027-03-05" rel="stylesheet" />
+  <link href="assets/fonts/inter.css?v=2027-03-06" rel="stylesheet" />
   <script defer src="https://cdn.tailwindcss.com"></script>
-  <script defer src="assets/theme.js?v=2027-03-05"></script>
+  <script defer src="assets/theme.js?v=2027-03-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script defer src="assets/lazy-libs.js?v=2027-03-05"></script>
+  <script defer src="assets/lazy-libs.js?v=2027-03-06"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
   <script defer src="assets/curriculum-engine.js?v=2026-12-22"></script>
   <script defer src="assets/oer-remix-core.js?v=2026-12-22"></script>
-  <script defer src="assets/oer-remix-publish.js?v=2027-03-05"></script>
+  <script defer src="assets/oer-remix-publish.js?v=2027-03-06"></script>
   <script defer src="assets/oer-coverage.js?v=2026-12-22"></script>
-  <script defer src="assets/openstax-content.js?v=2027-03-05"></script>
-  <script defer src="assets/a11y-cleanup.js?v=2027-03-05"></script>
-  <script defer src="assets/image-descriptions.js?v=2027-03-05"></script>
-  <script defer src="assets/oer-ingest.js?v=2027-03-05"></script>
+  <script defer src="assets/openstax-content.js?v=2027-03-06"></script>
+  <script defer src="assets/a11y-cleanup.js?v=2027-03-06"></script>
+  <script defer src="assets/image-descriptions.js?v=2027-03-06"></script>
+  <script defer src="assets/oer-ingest.js?v=2027-03-06"></script>
   <style>
     .reader-editor [data-locked] { outline: 1px dashed #94a3b8; outline-offset: 2px; }
     .reader-editor table[data-locked], .reader-editor pre[data-locked] { display: block; overflow-x: auto; }
@@ -116,7 +116,7 @@
             const u = URL.createObjectURL(rec.blob);
             urls.current.push(u);
             img.setAttribute("src", u);
-          }
+          } else if (rec?.url) img.setAttribute("src", rec.url);
         });
         el.querySelectorAll("math,table,svg,pre").forEach((n) => {
           n.setAttribute("contenteditable", "false");
@@ -683,14 +683,16 @@
         return { item: i, rule, mergeCheck, mergedTitles: (i.edited?.mergedSourceIds || []).map((id) => findSource(id)?.title).filter(Boolean) };
       });
 
-      const assemble = async (r = remix) => {
+      const assemble = async (r = remix, web = {}) => {
         const srcs = sourcesFor(r);
-        return P.assembleCourseReader({
-          courseCode, courseTitle,
-          modules: await Promise.all(modules.map(async (m) => ({
+        const mods = await Promise.all(modules.map(async (m) => ({
             moduleNumber: m.moduleNumber, title: m.title, pacing: m.pacing,
             items: await withEdits(((r.remixPlan || {})[m.moduleNumber] || []).map((i) => C.resolveRemixItem(i, srcs)))
-          }))),
+          })));
+        Object.assign(web, await P.bringInWebImages({ modules: mods, sources: srcs, onProgress: setBanner }));
+        return P.assembleCourseReader({
+          courseCode, courseTitle,
+          modules: mods,
           sources: srcs,
           settings: { ...settings, ...((r && r.remixSettings) || {}) }
         });
@@ -725,8 +727,11 @@
           const extra = (pulled.added ? " Included the text of " + pulled.added + " OpenStax section" + (pulled.added === 1 ? "" : "s") + "." : "") +
             (pulled.notes.length ? " " + pulled.notes.join(" ") : "");
           const setBannerBase = setBanner;
-          const setBanner2 = (msg) => setBannerBase(msg + extra);
-          let book = await assemble(pulled.current);
+          const setBanner2 = (msg) => setBannerBase(msg + extra + ((web.notes || []).length ? " " + web.notes.join(" ") : "") +
+            (web.linked && kind === "epub" ? " " + web.linked + " image" + (web.linked === 1 ? " is a link" : "s are links") + ", because the book's website doesn't allow copying. To include " + (web.linked === 1 ? "it" : "them") + ", import the book's EPUB file instead of its link."
+              : web.linked && kind !== "pressbooks" ? " " + web.linked + " image" + (web.linked === 1 ? " is" : "s are") + " shown from the book's own website." : ""));
+          const web = {};
+          let book = await assemble(pulled.current, web);
           // Images with no description: ask before exporting (the answers are saved with the reader).
           if (book.a11y.images.length) {
             const alts = await new Promise((resolve) => setImageAsk({ images: book.a11y.images, resolve }));
