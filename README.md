@@ -125,7 +125,13 @@ Time-on-task estimates use reading and writing rates from the Rice University / 
 
 ## Releasing changes
 
-Local scripts are loaded with a version tag (`assets/…js?v=YYYY-MM-DD`, currently 2026-12-26, in `index.html` and `remix.html`). Bump it whenever an asset changes, so browsers don't combine a new page with old cached scripts (GitHub Pages lets browsers cache files for about 10 minutes).
+Merging to `main` builds the site and publishes it (`.github/workflows/pages.yml`, about a minute; progress is on the repository's **Actions** tab). Pull requests run the same build as a check without publishing. This needs **Settings → Pages → Source** set to **GitHub Actions**.
+
+- **The source stays as it is:** edit `index.html`, `remix.html` and `assets/` as before. They still run unbuilt from the repository root, compiling in the browser, so publishing from the branch also works, only slower to open.
+- **What the build does** (`tools/build.mjs`, output in `dist/`, never committed): compiles each page's code once, makes one stylesheet from the class names the pages use (`tools/tailwind.config.js`, with the look from `assets/theme.js`), shrinks the scripts, and tags every local file with a `?v=` made from its contents. It stops with an error rather than publish a half-built page.
+- **Class names must appear whole** in the source (`"bg-rose-50"`, not `"bg-" + color + "-50"`), or their styles won't be in the stylesheet.
+- **Try it locally:** `npm ci && npm run build`, then serve `dist/`.
+- **Version tags in the source** (`?v=YYYY-MM-DD`) only matter when the unbuilt pages are published; the build replaces them.
 
 ### Notes, study guides and math
 
