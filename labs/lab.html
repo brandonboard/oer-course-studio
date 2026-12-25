@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Lab</title>
+  <link rel="stylesheet" href="assets/lab.css" />
+</head>
+<body class="lb">
+  <main id="lab"><p style="padding:24px">Loading the lab…</p></main>
+  <noscript><p style="padding:24px">This lab needs JavaScript turned on.</p></noscript>
+  <script src="assets/lab-engine.js"></script>
+  <script src="assets/lab-player.js"></script>
+  <script>
+    // The lab itself is in the part of the address after #. ?s=3 opens sample 3.
+    (function () {
+      var root = document.getElementById("lab");
+      function fail(t) { root.innerHTML = ""; var p = document.createElement("p"); p.style.padding = "24px"; p.textContent = t; root.append(p); }
+      function open() {
+        var code = location.hash.slice(1);
+        if (!code) return fail("This page opens labs from a link. The link you used is missing the lab. Ask your instructor for it again.");
+        LabEngine.unpack(code).then(function (spec) {
+          document.title = spec.title || "Lab";
+          LabPlayer.mount(root, spec, { sample: Number(new URLSearchParams(location.search).get("s")) || 0, link: window.self !== window.top ? location.href : "" });
+        }).catch(function () { fail("This lab's link is incomplete, so the lab can't open. Ask your instructor for the link again. If your browser is several years old, updating it may also help."); });
+      }
+      window.addEventListener("hashchange", open);
+      open();
+    })();
+  </script>
+</body>
+</html>

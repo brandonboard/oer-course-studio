@@ -64,5 +64,15 @@ for (const page of PAGES) {
   writeFileSync(path.join(dist, page), html);
   console.log(page + ": " + Math.round(html.length / 1024) + " KB page, " + Math.round(code.length / 1024) + " KB code");
 }
+// The Lab Builder (labs/) stands alone: plain files that share nothing with the pages above. They're minified and tagged.
+cpSync(path.join(root, "labs"), path.join(dist, "labs"), { recursive: true });
+for (const f of readdirSync(path.join(dist, "labs/assets"))) {
+  const p = path.join(dist, "labs/assets", f);
+  writeFileSync(p, transformSync(readFileSync(p, "utf8"), { minify: true, charset: "utf8", target: "es2020", loader: f.endsWith(".css") ? "css" : "js", sourcefile: f }).code);
+}
+for (const page of ["index.html", "lab.html"]) {
+  const p = path.join(dist, "labs", page);
+  writeFileSync(p, readFileSync(p, "utf8").replace(/((?:src|href)=")(assets\/[^"?]+)"/g, (_, a, file) => a + file + "?v=" + hash("labs/" + file) + '"'));
+}
 writeFileSync(path.join(dist, ".nojekyll"), "");
 console.log("Styles: " + Math.round(readFileSync(css).length / 1024) + " KB. Built into dist/.");
