@@ -1,0 +1,23 @@
+/* The builder's own layout. Shared pieces are in lab.css. */
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 22px; background: #fff; border-bottom: 1px solid var(--line); }
+.lb .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.1rem; color: var(--brand-ink); text-decoration: none; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 34px 22px 70px; } .wrap section { margin-bottom: 40px; }
+.intro h1 { font-size: 2rem; } .intro p { font-size: 1.08rem; margin-bottom: 18px; } .lb button.big { min-height: 46px; font-size: 1rem; padding: .5em 1.2em; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; } .lb .cards .card { margin: 0; display: flex; flex-direction: column; } .cards h3 { margin: 4px 0 6px; } .cards p { font-size: .93rem; flex: 1; }
+.lb .mine { list-style: none; padding: 0; max-width: none; display: grid; gap: 8px; } .lb .mine li { margin: 0; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .lb .mine .card + .card { margin: 0; }
+.studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.pane { padding: 18px 24px 80px; max-width: 860px; width: 100%; justify-self: end; } .crumb { font-size: .92rem; margin-bottom: 12px; }
+.pane nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid var(--line); margin-bottom: 18px; } .lb .pane nav a { padding: .5em .8em; text-decoration: none; color: var(--soft); font-weight: 600; font-size: .95rem; border-bottom: 3px solid transparent; margin-bottom: -2px; } .lb .pane nav a[aria-current] { color: var(--brand-ink); border-color: var(--brand); }
+.count { background: var(--bad); color: #fff; border-radius: 9px; font-size: .75rem; padding: 1px 7px; margin-left: 6px; }
+.prev { position: sticky; top: 0; height: 100vh; overflow: auto; background: #e6ebe9; border-left: 1px solid var(--line); } .prev-head { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 9px 16px; background: #dbe3e0; border-bottom: 1px solid #c5d0cc; } .prev-head button { margin-left: auto; }
+@media (max-width: 1080px) { .studio { grid-template-columns: minmax(0, 1fr); } .pane { justify-self: center; } .prev { position: static; height: auto; border-left: 0; border-top: 6px solid #c5d0cc; } }
+.fld { margin-bottom: 14px; min-width: 0; } .fld > label { display: block; } .fld .hint { margin: 1px 0 4px; } .lb .fld input:not([type=checkbox]), .lb .fld select { width: 100%; } .lb .code { font-family: var(--mono); font-size: .9rem; }
+.grid { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: flex-end; } .grid > .fld { flex: 1 1 170px; } .grid > .fld.s { flex: 0 1 118px; } .grid > .fld.wide { flex: 3 1 260px; }
+.lb .check { display: flex; gap: 9px; align-items: flex-start; font-weight: 500; padding: 8px 0; margin-bottom: 10px; } .check input { margin-top: .25em; flex: none; }
+.group { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 0 0 16px; } .group .group { border-style: dashed; background: none; padding: 12px; }
+.item { border-top: 1px solid var(--line); padding: 14px 0 6px; } .tools { justify-content: flex-end; gap: 2px; } .opts { border: 0; padding: 0; margin: 0 0 14px; } .opts legend { font-weight: 600; font-size: .92rem; padding: 0; margin-bottom: 4px; } .opts .row { margin-bottom: 6px; flex-wrap: nowrap; } .opts .grow { min-width: 0; }
+.lb code { font-family: var(--mono); font-size: .88em; background: var(--faint); padding: 1px 5px; border-radius: 4px; }
+.dlg { border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(620px, calc(100vw - 24px)); max-height: 92vh; color: var(--ink); } .dlg::backdrop { background: rgba(18, 35, 31, .55); } .dlg.wide { width: min(1240px, calc(100vw - 24px)); height: 94vh; background: var(--paper); }
+.kinds { display: grid; gap: 8px; } .lb .kinds button { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 90px); visibility: hidden; background: var(--panel); color: #fff; padding: 11px 18px; border-radius: 8px; z-index: 50; max-width: calc(100vw - 32px); transition: transform .2s, visibility .2s; } .toast.on { transform: translate(-50%, 0); visibility: visible; }
+.lb .group h2 { font-size: 1.08rem; } .lb .group h3 { font-size: 1rem; }
