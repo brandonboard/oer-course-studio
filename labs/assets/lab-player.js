@@ -172,7 +172,7 @@
     const gated = () => !st.opened && ((spec.predict && !st.predicted) || spec.prelab.some((q, i) => !st.preSeen[i]));
     function go(tab, focus = true) { st.tab = tab; save(); draw(); if (focus) { body.focus({ preventScroll: true }); const top = root.getBoundingClientRect().top; if (top < 0) root.scrollIntoView(); } }
     function draw() {
-      const done = { read: !gated() && (spec.prelab.length || spec.predict), lab: progress().done, ask: spec.analysis.every((q, i) => String(st.ans[i] == null ? "" : st.ans[i]).trim() !== "") };
+      const done = { read: (spec.prelab.length || spec.predict) && (!spec.predict || st.predicted) && spec.prelab.every((q, i) => st.preSeen[i]), lab: progress().done, ask: spec.analysis.every((q, i) => String(st.ans[i] == null ? "" : st.ans[i]).trim() !== "") };
       fill(tabsEl, TABS.map(([k, label]) => h("button", { role: "tab", id: "tab-" + k, "aria-selected": String(st.tab === k), tabindex: st.tab === k ? 0 : -1, onclick: () => go(k, false), onkeydown: (e) => { const i = TABS.findIndex((t) => t[0] === k), j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null; if (j != null) { e.preventDefault(); go(TABS[(j + TABS.length) % TABS.length][0], false); tabsEl.querySelector("[aria-selected=true]").focus(); } } }, label, done[k] ? h("span", { class: "done" }, "✓", h("span", { class: "sr" }, " (done)")) : null)));
       body.setAttribute("aria-labelledby", "tab-" + st.tab);
       fill(body, { read: readTab, lab: labTab, ask: askTab, report: reportTab }[st.tab]());

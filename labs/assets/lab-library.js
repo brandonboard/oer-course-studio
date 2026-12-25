@@ -296,7 +296,7 @@
       objectives: ["Test how gravitational force depends on mass and distance.", "Show that the force follows an inverse-square relationship."],
       background: "Newton's law of gravitation says the force between two objects is F = Gm₁m₂/d², where d is the distance between their centers.\n\nThe simulation is PhET's Gravity Force Lab. Drag the two spheres and change their masses, and it shows the force on each one. You'll record your readings in the table beside it.",
       limits: "The simulation shows the force between two spheres and nothing else. The force on each sphere is always the same size.",
-      steps: ["Set both masses to 100 kg. Record the force at six distances.", "Add a column for 1/d² and graph the force against it.", "Set the distance to 4 m. Change mass 1 and record the force five times.", "Compare the two relationships."],
+      steps: ["Set both masses to 100 kg. Record the force at six distances. The table uses nanonewtons: 0.000 000 042 N is 42 nN.", "Add a column for 1/d² and graph the force against it.", "Set the distance to 4 m. Change mass 1 and record the force five times.", "Compare the two relationships."],
       prelab: [choice("If the distance doubles, the force becomes:", ["Half", "One quarter", "Double", "Four times as large"], 1, "The force depends on 1/d², and ½ squared is ¼.")],
       predict: "Which matters more: doubling one mass or halving the distance?", minRows: 10,
       embed: { url: "https://phet.colorado.edu/sims/html/gravity-force-lab/latest/gravity-force-lab_en.html", title: "Gravity Force Lab", credit: "PhET Interactive Simulations, University of Colorado Boulder (https://phet.colorado.edu)", license: "CC BY-NC 4.0", height: 520 },
